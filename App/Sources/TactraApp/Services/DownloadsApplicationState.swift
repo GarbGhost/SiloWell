@@ -1,0 +1,174 @@
+import Combine
+import Foundation
+
+enum TactraMainSection: Hashable {
+    case downloads
+    case apps
+    case appearance
+}
+
+enum TactraMenuScreen: Equatable {
+    case home
+    case settings
+    case appearance
+}
+
+enum DownloadsMenuStatus: Equatable {
+    case unavailable
+    case processing
+    case waiting
+    case failed
+    case disabled
+
+    func title(locale: Locale) -> String {
+        return switch self {
+        case .unavailable: SiloWellLocalization.text("menu.status.unavailable", locale: locale)
+        case .processing: SiloWellLocalization.text("menu.status.processing", locale: locale)
+        case .waiting: SiloWellLocalization.text("menu.status.waiting", locale: locale)
+        case .failed: SiloWellLocalization.text("menu.status.failed", locale: locale)
+        case .disabled: SiloWellLocalization.text("menu.status.disabled", locale: locale)
+        }
+    }
+
+    var title: String { title(locale: Locale(identifier: "ru")) }
+
+    var symbol: String {
+        switch self {
+        case .unavailable, .failed: "exclamationmark.triangle.fill"
+        case .processing: "arrow.triangle.2.circlepath"
+        case .waiting: "checkmark.circle.fill"
+        case .disabled: "pause.circle"
+        }
+    }
+
+    var isError: Bool {
+        self == .unavailable || self == .failed
+    }
+}
+
+@MainActor
+final class DownloadsApplicationState: ObservableObject {
+    let context: DownloadsRuntimeContext?
+    @Published var selectedMainSection: TactraMainSection? = .downloads
+    @Published private(set) var menuScreen: TactraMenuScreen = .home
+    let sandboxWatcher: SandboxWatcher?
+    let liveDownloadsWatcher: SandboxWatcher?
+
+    private var watcherSubscription: AnyCancellable?
+
+    var activeWatcher: SandboxWatcher? {
+        guard let context else { return nil }
+        return context.isIsolatedTest ? sandboxWatcher : liveDownloadsWatcher
+    }
+
+    var menuStatus: DownloadsMenuStatus {
+        guard context != nil, let watcher = activeWatcher else { return .unavailable }
+        if watcher.isMonitoring {
+            return watcher.sortingInProgress ? .processing : .waiting
+        }
+        if watcher.automaticSortingEnabled || watcher.sortingInProgress { return .failed }
+        return .disabled
+    }
+
+    var statusText: String {
+        guard let context, let watcher = activeWatcher else {
+            return "Ошибка · безопасная конфигурация недоступна"
+        }
+        if watcher.sortingInProgress { return "Сортировка · \(watcher.lastCompletedDownload)" }
+        if watcher.isMonitoring { return "Включено · наблюдение активно" }
+        if watcher.automaticSortingEnabled { return "Ошибка · наблюдатель не запущен" }
+        return context.isIsolatedTest ? "Выключено · тестовая песочница" : "Выключено"
+    }
+
+    var menuSymbol: String {
+        guard let watcher = activeWatcher else { return "exclamationmark.triangle" }
+        if watcher.isMonitoring { return "arrow.down.circle.fill" }
+        if watcher.automaticSortingEnabled { return "exclamationmark.triangle" }
+        return "arrow.down.circle"
+    }
+
+    init(context: DownloadsRuntimeContext?) {
+        self.context = context
+        guard let context else {
+            sandboxWatcher = nil
+            liveDownloadsWatcher = nil
+            return
+        }
+
+        let isolatedContext: DownloadsRuntimeContext?
+        if context.isIsolatedTest {
+            isolatedContext = context
+        } else {
+            isolatedContext = try? DownloadsRuntimeContext.isolatedTest(
+                projectRoot: context.projectRoot,
+                sorterScript: context.sorterScript
+            )
+        }
+
+        let sandbox = SandboxWatcher(
+            downloadsDirectory: isolatedContext?.downloadsDirectory ?? URL(fileURLWithPath: "/"),
+            sorterScript: isolatedContext?.sorterScript ?? context.sorterScript,
+            dataDirectory: isolatedContext?.dataDirectory ?? URL(fileURLWithPath: "/"),
+            projectRoot: isolatedContext?.projectRoot ?? context.projectRoot,
+            preferences: IsolatedDownloadsPreferenceStore()
+        )
+        sandboxWatcher = sandbox
+
+        if context.isIsolatedTest {
+            // In test mode there is no second watcher and no access to live preferences.
+            liveDownloadsWatcher = sandbox
+        } else {
+            liveDownloadsWatcher = SandboxWatcher(
+                downloadsDirectory: context.downloadsDirectory,
+                sorterScript: context.sorterScript,
+                dataDirectory: context.dataDirectory,
+                projectRoot: context.projectRoot,
+                realDownloadsMode: true,
+                preferences: UserDefaults.standard
+            )
+        }
+
+        if let watcher = context.isIsolatedTest ? sandboxWatcher : liveDownloadsWatcher {
+            watcherSubscription = watcher.objectWillChange.sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            if watcher.automaticSortingEnabled { watcher.start() }
+        }
+    }
+
+    func setAutomaticSorting(_ enabled: Bool) {
+        guard let watcher = activeWatcher else { return }
+        watcher.automaticSortingEnabled = enabled
+        if enabled { watcher.start() } else { watcher.stop() }
+    }
+
+    func showAppearanceSettings() {
+        selectedMainSection = .appearance
+    }
+
+    func showMenuAppearanceSettings() {
+        menuScreen = .appearance
+    }
+
+    func showMenuSettings() {
+        menuScreen = .settings
+    }
+
+    func showMenuHome() {
+        menuScreen = .home
+    }
+
+    func mainWindowDidClose() {
+        // The menu bar app owns the watcher for its entire process lifetime.
+    }
+
+    func stopForApplicationTermination() {
+        guard let watcher = activeWatcher else { return }
+        watcher.automaticSortingEnabled = false
+        watcher.stop()
+        if let sandboxWatcher, sandboxWatcher !== watcher {
+            sandboxWatcher.automaticSortingEnabled = false
+            sandboxWatcher.stop()
+        }
+    }
+}

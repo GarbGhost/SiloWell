@@ -1,0 +1,51 @@
+# macOS and editor noise
+.DS_Store
+**/.DS_Store
+.vscode/
+.idea/
+*.xcuserstate
+*.swp
+*.swo
+
+# SwiftPM and local build/runtime data
+/.build/
+**/.build/
+**/.swiftpm/
+**/DerivedData/
+**/__pycache__/
+*.py[cod]
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+
+# Local test data, caches, archived builds, and backups
+/Tests/DownloadsSandbox/
+/App/Tests/DownloadsSandbox/
+/Backups/
+**/Backups/
+**/InstallBackup/
+**/InstallBackup*/
+**/*Backup*/
+
+# Private credentials, certificates, and signing material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+*.token
+*.secret
+
+# Packaged or generated artifacts
+*.app/
+*.dmg
+*.pkg
+*.xcarchive/
+*.zip
+/App/Sources/TactraApp/Resources/AppIcon.iconset/

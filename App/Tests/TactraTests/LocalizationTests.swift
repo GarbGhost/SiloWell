@@ -1,0 +1,135 @@
+import XCTest
+@testable import TactraApp
+
+@MainActor
+final class LocalizationTests: XCTestCase {
+    private final class MemoryPreferences: LanguagePreferenceStore {
+        var values: [String: Any] = [:]
+        func string(forKey key: String) -> String? { values[key] as? String }
+        func set(_ value: Any?, forKey key: String) { values[key] = value }
+    }
+
+    func testLanguageOverridePersistsAndSystemDefaultClearsIt() {
+        let preferences = MemoryPreferences()
+        let settings = LanguageSettings(isIsolatedTest: false, preferences: preferences)
+        XCTAssertEqual(settings.language, .system)
+        settings.language = .english
+        XCTAssertEqual(preferences.string(forKey: LanguageSettings.defaultsKey), "english")
+        XCTAssertEqual(LanguageSettings(isIsolatedTest: false, preferences: preferences).language, .english)
+        settings.language = .system
+        XCTAssertNil(preferences.string(forKey: LanguageSettings.defaultsKey))
+    }
+
+    func testIsolatedLanguageSettingsNeverWritePreferences() {
+        let settings = LanguageSettings(isIsolatedTest: true)
+        settings.language = .english
+        XCTAssertEqual(settings.language, .english)
+        XCTAssertEqual(settings.locale.identifier, "en")
+        settings.language = .russian
+        XCTAssertEqual(settings.locale.identifier, "ru")
+        settings.language = .system
+        XCTAssertNil(IsolatedLanguagePreferenceStore().string(forKey: LanguageSettings.defaultsKey))
+    }
+
+    func testSystemDefaultUsesCurrentSystemLocale() {
+        XCTAssertEqual(InterfaceLanguage.system.resolvedLocale.identifier, Locale.autoupdatingCurrent.identifier)
+    }
+
+    func testCompactMenuAndAppearanceLabelsResolveForEnglishAndRussian() {
+        let en = Locale(identifier: "en")
+        let ru = Locale(identifier: "ru")
+        let keys = [
+            "compact.openApp", "compact.settings", "compact.openDownloads", "compact.quit",
+            "compact.settingsTitle", "compact.settingsSubtitle", "compact.openFullSettings", "compact.back", "compact.backToMenu", "language.title",
+            "appearance.palette", "appearance.background", "appearance.material", "appearance.mode"
+        ]
+        let expectedEnglish = [
+            "Open SiloWell", "Settings", "Open Downloads", "Quit SiloWell",
+            "Settings", "Changes apply immediately", "Open full settings", "Back", "Back to menu", "Interface language",
+            "Color Palette", "Background", "Material", "Appearance Mode"
+        ]
+        let expectedRussian = [
+            "Открыть SiloWell", "Настройки", "Открыть Загрузки", "Выйти из SiloWell",
+            "Настройки", "Изменения применяются сразу", "Открыть все настройки", "Назад", "Назад в меню", "Язык интерфейса",
+            "Цветовая палитра", "Фон", "Материал", "Режим оформления"
+        ]
+        XCTAssertEqual(keys.map { SiloWellLocalization.text($0, locale: en) }, expectedEnglish)
+        XCTAssertEqual(keys.map { SiloWellLocalization.text($0, locale: ru) }, expectedRussian)
+    }
+
+    func testHistorySortControlsHaveCompactEnglishAndRussianLabels() {
+        let en = Locale(identifier: "en")
+        let ru = Locale(identifier: "ru")
+        XCTAssertEqual(SiloWellLocalization.text("history.sortLabel", locale: ru), "Сортировка")
+        XCTAssertEqual(SiloWellLocalization.text("history.newest", locale: ru), "Сначала новые")
+        XCTAssertEqual(SiloWellLocalization.text("history.oldest", locale: ru), "Сначала старые")
+        XCTAssertEqual(SiloWellLocalization.text("history.fileType", locale: ru), "Тип файла (А—Я)")
+        XCTAssertEqual(SiloWellLocalization.text("history.sortLabel", locale: en), "Sort order")
+        XCTAssertEqual(SiloWellLocalization.text("history.newest", locale: en), "Newest first")
+        XCTAssertEqual(SiloWellLocalization.text("history.oldest", locale: en), "Oldest first")
+        XCTAssertEqual(SiloWellLocalization.text("history.fileType", locale: en), "File type (A–Z)")
+    }
+
+    @MainActor
+    func testCompactSettingsNavigationKeepsFullAppearanceSettingsAccessible() {
+        let appState = DownloadsApplicationState(context: nil)
+        appState.showMenuSettings()
+        XCTAssertEqual(appState.menuScreen, .settings)
+        appState.showMenuAppearanceSettings()
+        XCTAssertEqual(appState.menuScreen, .appearance)
+        appState.showMenuSettings()
+        appState.showMenuHome()
+        XCTAssertEqual(appState.menuScreen, .home)
+    }
+
+    func testManagedCategoryNamesRemainPhysicalFolderNames() {
+        XCTAssertEqual(DownloadsCategory.managed.map(\.name), [
+            "Документы", "Изображения", "Видео", "Аудио", "Архивы",
+            "Программы", "Торренты", "Код", "Остальное"
+        ])
+        XCTAssertEqual(SiloWellLocalization.categoryName(for: "Документы", locale: Locale(identifier: "en")), "Documents")
+        XCTAssertEqual(SiloWellLocalization.categoryName(for: "Документы", locale: Locale(identifier: "ru")), "Документы")
+    }
+
+    func testRussianAndEnglishFilePluralFormsAndDecimalUnits() {
+        let ru = Locale(identifier: "ru")
+        let en = Locale(identifier: "en")
+        XCTAssertEqual(SiloWellLocalization.fileCount(1, locale: ru), "1 файл")
+        XCTAssertEqual(SiloWellLocalization.fileCount(2, locale: ru), "2 файла")
+        XCTAssertEqual(SiloWellLocalization.fileCount(5, locale: ru), "5 файлов")
+        XCTAssertEqual(SiloWellLocalization.fileCount(21, locale: ru), "21 файл")
+        XCTAssertEqual(SiloWellLocalization.fileCount(1, locale: en), "1 file")
+        XCTAssertEqual(SiloWellLocalization.fileCount(2, locale: en), "2 files")
+        XCTAssertTrue(SiloWellLocalization.bytes(1_500, locale: en).contains("KB"))
+        XCTAssertTrue(SiloWellLocalization.bytes(1_500, locale: ru).contains("КБ"))
+    }
+
+    func testEnglishAndRussianCatalogsHaveTheSameCompleteKeySet() throws {
+        func catalog(_ language: String) throws -> [String: String] {
+            let directory = try XCTUnwrap(Bundle.module.path(forResource: language, ofType: "lproj"))
+            let file = URL(fileURLWithPath: directory).appendingPathComponent("Localizable.strings")
+            return try XCTUnwrap(NSDictionary(contentsOf: file) as? [String: String])
+        }
+        let english = try catalog("en")
+        let russian = try catalog("ru")
+        XCTAssertEqual(Set(english.keys), Set(russian.keys))
+        XCTAssertTrue(english.values.allSatisfy { !$0.isEmpty })
+        XCTAssertTrue(russian.values.allSatisfy { !$0.isEmpty })
+    }
+
+    func testLoginItemUiStatusIsLocalizedWithoutRegisteringService() {
+        let model = LoginItemSettingsModel(
+            isTestMode: true,
+            bundleURL: URL(fileURLWithPath: "/tmp/SiloWell.app"),
+            bundleIdentifier: "com.tactra.app"
+        )
+        XCTAssertEqual(model.localizedStatusMessage(locale: Locale(identifier: "en")), "Available only in the installed app")
+        XCTAssertEqual(model.localizedStatusMessage(locale: Locale(identifier: "ru")), "Доступно только в установленной версии")
+    }
+
+    func testHistoryDateFormattingUsesTheSelectedLocale() throws {
+        let json = Data(#"{"id":"fixture","old_name":"old.txt","new_name":"new.txt","category":"Документы","timestamp":"2026-10-27T12:15:00.000Z","event":"applied","undoable":false}"#.utf8)
+        let item = try JSONDecoder().decode(SortHistoryItem.self, from: json)
+        XCTAssertNotEqual(item.formattedDate(locale: Locale(identifier: "ru")), item.formattedDate(locale: Locale(identifier: "en")))
+    }
+}
