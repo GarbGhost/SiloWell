@@ -143,6 +143,110 @@ final class AppsInventoryTests: XCTestCase {
         XCTAssertEqual(Set(items.map(\.path)).count, 2)
     }
 
+    func testSearchHandlesCaseDiacriticsEmojiAndEmptyQuery() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-search-unicode")
+        _ = try makeApp(in: root, directoryName: "Café.app", metadata: [
+            "CFBundleIdentifier": "test.example.cafe", "CFBundleDisplayName": "Café Atelier"
+        ])
+        _ = try makeApp(in: root, directoryName: "Emoji.app", metadata: [
+            "CFBundleIdentifier": "test.example.emoji", "CFBundleDisplayName": "🎧 Sound Garden"
+        ])
+        let items = AppsInventoryScanner.scan(roots: [root], locale: english).items
+
+        XCTAssertEqual(AppsInventorySearch.filter(items, query: "CAFE").map(\.displayName), ["Café Atelier"])
+        XCTAssertEqual(AppsInventorySearch.filter(items, query: "café").map(\.displayName), ["Café Atelier"])
+        XCTAssertEqual(AppsInventorySearch.filter(items, query: "🎧").map(\.displayName), ["🎧 Sound Garden"])
+        XCTAssertEqual(AppsInventorySearch.filter(items, query: "  "), items)
+        XCTAssertTrue(AppsInventorySearch.filter(items, query: "no such app").isEmpty)
+    }
+
+    func testUtilitiesStyleAppsAreListedWithTheirActualContainingFolder() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-utilities")
+        let utilities = root.appendingPathComponent("Utilities", isDirectory: true)
+        try FileManager.default.createDirectory(at: utilities, withIntermediateDirectories: true)
+        _ = try makeApp(in: utilities, directoryName: "Inspector.app", metadata: [
+            "CFBundleIdentifier": "test.example.inspector", "CFBundleDisplayName": "Inspector"
+        ])
+
+        let result = AppsInventoryScanner.scan(roots: [root], locale: english, utilitiesRoots: [root.path])
+
+        XCTAssertEqual(result.items.count, 1)
+        XCTAssertEqual(result.items[0].sourcePath, utilities.path)
+    }
+
+    func testMissingBothVersionFieldsUsesFallbackDash() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-no-version")
+        _ = try makeApp(in: root, directoryName: "Versionless.app", metadata: [
+            "CFBundleIdentifier": "test.example.versionless", "CFBundleName": "Versionless"
+        ])
+
+        XCTAssertEqual(AppsInventoryScanner.scan(roots: [root]).items.first?.version, "—")
+    }
+
+    func testReviewBuildUsesMonotonicVersionDefaults() throws {
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let script = projectRoot.appendingPathComponent("Scripts/build-installable-review-app.sh")
+        let source = try String(contentsOf: script, encoding: .utf8)
+
+        XCTAssertTrue(source.contains("VERSION=\"${SILOWELL_VERSION:-1.0.9}\""))
+        XCTAssertTrue(source.contains("BUILD_NUMBER=\"${SILOWELL_BUILD_NUMBER:-11}\""))
+    }
+
+    func testGeneratedManualReviewFixturesStayInsideTestModeAndPresentExpectedRows() throws {
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let sandbox = projectRoot.appendingPathComponent("Tests/DownloadsSandbox", isDirectory: true)
+        let roots = AppsInventoryRoots.locations(isTestMode: true, sandboxRoot: sandbox)
+        let result = AppsInventoryScanner.scan(roots: roots, locale: russian,
+                                               utilitiesRoots: Set(roots.map(\.path)))
+
+        XCTAssertEqual(roots, [sandbox.appendingPathComponent("AppsInventoryReview/Fixtures", isDirectory: true)])
+        XCTAssertEqual(result.items.count, 10)
+        XCTAssertEqual(result.issues.filter { $0.message == "apps.error.metadata" }.count, 2)
+        XCTAssertEqual(result.issues.filter { $0.message == "apps.error.unsafe" }.count, 1)
+        XCTAssertTrue(result.items.contains { $0.displayName == "Планировщик «Маяк»" })
+        XCTAssertTrue(result.items.contains { $0.displayName == "🎧 Sound Garden" })
+        XCTAssertTrue(result.items.contains { $0.displayName.hasPrefix("Studio") && $0.displayName.count > 100 })
+        XCTAssertTrue(result.items.contains { $0.version == "build-042" })
+        XCTAssertTrue(result.items.contains { $0.version == "—" })
+        XCTAssertTrue(result.items.contains { $0.sourcePath.hasSuffix("/Utilities") })
+        XCTAssertTrue(result.items.contains { $0.path.count > 200 })
+
+        let twins = result.items.filter { $0.bundleIdentifier == "test.silowell.editor" }
+        XCTAssertEqual(twins.count, 2)
+        XCTAssertEqual(Set(twins.map(\.path)).count, 2)
+        XCTAssertEqual(AppsInventorySearch.filter(result.items, query: "ПЛАНИРОВЩИК").count, 1)
+        XCTAssertEqual(AppsInventorySearch.filter(result.items, query: "cafe").count, 1)
+        XCTAssertEqual(AppsInventorySearch.filter(result.items, query: "🎧").count, 1)
+        XCTAssertEqual(AppsInventorySearch.filter(result.items, query: " \n "), result.items)
+        XCTAssertEqual(AppsInventoryScanner.scan(roots: roots, locale: russian,
+                                                 utilitiesRoots: Set(roots.map(\.path))), result)
+    }
+
+    @MainActor
+    func testRefreshReplacesPreviouslyVisibleRowsWhenNewScanIsEmpty() async throws {
+        let calls = AppsRefreshCallCounter()
+        let stale = AppsInventoryItem(path: "/sandbox/Old.app", bundleIdentifier: "test.old",
+                                      displayName: "Old fixture", version: "1", sourcePath: "/sandbox")
+        let model = AppsInventoryModel(isTestMode: true, sandboxRoot: nil, scanner: { _, _, _ in
+            calls.next() == 1
+                ? AppsInventoryResult(items: [stale], issues: [])
+                : AppsInventoryResult(items: [], issues: [])
+        })
+
+        model.refresh(locale: english)
+        for _ in 0..<200 where !model.hasLoaded { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertEqual(model.items, [stale])
+
+        model.refresh(locale: russian)
+        for _ in 0..<200 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertTrue(model.items.isEmpty)
+        XCTAssertTrue(model.issues.isEmpty)
+    }
+
     func testStableSortUsesLocalizedNameThenBundleIdentifierThenPath() throws {
         let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-stable-sort")
         _ = try makeApp(in: root, directoryName: "z.app", metadata: [

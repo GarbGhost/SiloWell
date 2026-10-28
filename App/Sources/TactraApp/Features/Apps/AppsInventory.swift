@@ -141,7 +141,7 @@ enum AppsInventoryScanner {
             for child in try directoryReader(utilities) {
                 if isCancelled() { return }
                 if child.pathExtension.caseInsensitiveCompare("app") == .orderedSame {
-                    addApp(child, sourceRoot: sourceRoot, canonicalRoot: canonicalUtilities, locale: locale,
+                    addApp(child, sourceRoot: utilities, canonicalRoot: canonicalUtilities, locale: locale,
                            fileManager: fileManager, items: &items, issues: &issues)
                 }
             }
@@ -241,12 +241,14 @@ final class AppsInventoryModel: ObservableObject {
     init(
         isTestMode: Bool,
         sandboxRoot: URL?,
-        scanner: @escaping @Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult = { roots, locale, isCancelled in
-            AppsInventoryScanner.scan(roots: roots, locale: locale, isCancelled: isCancelled)
-        }
+        scanner: (@Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult)? = nil
     ) {
         roots = AppsInventoryRoots.locations(isTestMode: isTestMode, sandboxRoot: sandboxRoot)
-        self.scanner = scanner
+        self.scanner = scanner ?? { roots, locale, isCancelled in
+            let utilitiesRoots = isTestMode ? Set(roots.map(\.path)) : Set(["/System/Applications"])
+            return AppsInventoryScanner.scan(roots: roots, locale: locale,
+                                             isCancelled: isCancelled, utilitiesRoots: utilitiesRoots)
+        }
     }
 
     func refresh(locale: Locale) {
