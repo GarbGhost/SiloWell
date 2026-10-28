@@ -1,0 +1,304 @@
+import Foundation
+import XCTest
+@testable import TactraApp
+
+final class AppsInventoryTests: XCTestCase {
+    private let english = Locale(identifier: "en")
+    private let russian = Locale(identifier: "ru")
+
+    func testReadsBasicAppMetadataAndKeepsSourcePath() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-basic")
+        let app = try makeApp(in: root, directoryName: "Example.app", metadata: [
+            "CFBundleIdentifier": "org.example.app",
+            "CFBundleDisplayName": "Example Display",
+            "CFBundleShortVersionString": "2.4"
+        ])
+
+        let result = AppsInventoryScanner.scan(roots: [root], locale: english)
+
+        XCTAssertEqual(result.items.count, 1)
+        XCTAssertEqual(result.items[0].displayName, "Example Display")
+        XCTAssertEqual(result.items[0].bundleIdentifier, "org.example.app")
+        XCTAssertEqual(result.items[0].version, "2.4")
+        XCTAssertEqual(result.items[0].path, app.resolvingSymlinksInPath().path)
+        XCTAssertEqual(result.items[0].sourcePath, root.path)
+        XCTAssertTrue(result.issues.isEmpty)
+    }
+
+    func testMissingAndMalformedInfoPlistsAreReportedAndSkipped() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-bad-plist")
+        let missing = root.appendingPathComponent("Missing.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: missing.appendingPathComponent("Contents", isDirectory: true), withIntermediateDirectories: true)
+        let malformed = try makeApp(in: root, directoryName: "Malformed.app", metadata: nil)
+        try Data("not a plist".utf8).write(to: malformed.appendingPathComponent("Contents/Info.plist"))
+
+        let result = AppsInventoryScanner.scan(roots: [root])
+
+        XCTAssertTrue(result.items.isEmpty)
+        XCTAssertEqual(result.issues.count, 2)
+        XCTAssertTrue(result.issues.allSatisfy { $0.message == "apps.error.metadata" })
+    }
+
+    func testBundleVersionIsUsedWhenShortVersionIsMissingOrEmpty() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-version-fallback")
+        _ = try makeApp(in: root, directoryName: "Fallback.app", metadata: [
+            "CFBundleIdentifier": "org.example.fallback",
+            "CFBundleDisplayName": "Fallback",
+            "CFBundleShortVersionString": " ",
+            "CFBundleVersion": "build-19"
+        ])
+
+        XCTAssertEqual(AppsInventoryScanner.scan(roots: [root]).items.first?.version, "build-19")
+    }
+
+    func testLocalizedDisplayNameUsesRequestedLocaleThenBaseName() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-localized")
+        let app = try makeApp(in: root, directoryName: "Names.app", metadata: [
+            "CFBundleIdentifier": "org.example.names",
+            "CFBundleName": "Generic Name"
+        ])
+        try writeStrings(["CFBundleDisplayName": "Русское имя"], to: app, localization: "ru")
+        try writeStrings(["CFBundleDisplayName": "Base Name"], to: app, localization: "Base")
+
+        XCTAssertEqual(AppsInventoryScanner.scan(roots: [root], locale: russian).items.first?.displayName, "Русское имя")
+        XCTAssertEqual(AppsInventoryScanner.scan(roots: [root], locale: Locale(identifier: "fr")).items.first?.displayName, "Base Name")
+    }
+
+    func testSymlinkLoopsAndSymlinkAppsAreSkippedWithoutTraversal() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-symlink-loop")
+        let utilities = root.appendingPathComponent("Utilities", isDirectory: true)
+        try FileManager.default.createDirectory(at: utilities, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: utilities.appendingPathComponent("Loop"), withDestinationURL: utilities)
+        let external = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-symlink-target")
+        let app = try makeApp(in: external, directoryName: "Outside.app", metadata: [
+            "CFBundleIdentifier": "org.example.outside", "CFBundleName": "Outside"
+        ])
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("Linked.app"), withDestinationURL: app)
+
+        let result = AppsInventoryScanner.scan(roots: [root], utilitiesRoots: [root.path])
+
+        XCTAssertTrue(result.items.isEmpty)
+        XCTAssertTrue(result.issues.contains { $0.message == "apps.error.unsafe" })
+    }
+
+    func testPathTraversalSymlinkCannotExposeAppOutsideAllowedRoot() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-path-guard")
+        let outside = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-outside")
+        let app = try makeApp(in: outside, directoryName: "Escaped.app", metadata: [
+            "CFBundleIdentifier": "org.example.escaped", "CFBundleName": "Escaped"
+        ])
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("Escape.app"), withDestinationURL: app)
+
+        let result = AppsInventoryScanner.scan(roots: [root])
+
+        XCTAssertTrue(result.items.isEmpty)
+        XCTAssertEqual(result.issues.filter { $0.message == "apps.error.unsafe" }.count, 1)
+    }
+
+    func testSymlinkedInventoryRootIsRejected() throws {
+        let container = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-root-guard")
+        let actual = container.appendingPathComponent("Actual", isDirectory: true)
+        try FileManager.default.createDirectory(at: actual, withIntermediateDirectories: true)
+        _ = try makeApp(in: actual, directoryName: "Hidden.app", metadata: [
+            "CFBundleIdentifier": "org.example.hidden", "CFBundleName": "Hidden"
+        ])
+        let alias = container.appendingPathComponent("Alias", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: actual)
+
+        let result = AppsInventoryScanner.scan(roots: [alias])
+
+        XCTAssertTrue(result.items.isEmpty)
+        XCTAssertEqual(result.issues.first?.message, "apps.error.unsafe")
+    }
+
+    func testUtilitiesDirectoryReturnedOutsideRootIsRejected() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-utilities-root")
+        let outside = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-utilities-outside")
+        let utilities = outside.appendingPathComponent("Utilities", isDirectory: true)
+        try FileManager.default.createDirectory(at: utilities, withIntermediateDirectories: true)
+        _ = try makeApp(in: utilities, directoryName: "Escaped.app", metadata: [
+            "CFBundleIdentifier": "org.example.escaped", "CFBundleName": "Escaped"
+        ])
+
+        let result = AppsInventoryScanner.scan(roots: [root], utilitiesRoots: [root.path], directoryReader: { _ in [utilities] })
+
+        XCTAssertTrue(result.items.isEmpty)
+        XCTAssertEqual(result.issues.first?.message, "apps.error.unsafe")
+    }
+
+    func testDistinctPathsWithSameBundleIdentifierAndVersionsRemainVisible() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-duplicates")
+        _ = try makeApp(in: root, directoryName: "Editor 1.app", metadata: [
+            "CFBundleIdentifier": "org.example.editor", "CFBundleDisplayName": "Editor", "CFBundleVersion": "1"
+        ])
+        _ = try makeApp(in: root, directoryName: "Editor 2.app", metadata: [
+            "CFBundleIdentifier": "org.example.editor", "CFBundleDisplayName": "Editor", "CFBundleVersion": "2"
+        ])
+
+        let items = AppsInventoryScanner.scan(roots: [root], locale: english).items
+
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(Set(items.map(\.bundleIdentifier)), ["org.example.editor"])
+        XCTAssertEqual(Set(items.map(\.version)), ["1", "2"])
+        XCTAssertEqual(Set(items.map(\.path)).count, 2)
+    }
+
+    func testStableSortUsesLocalizedNameThenBundleIdentifierThenPath() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-stable-sort")
+        _ = try makeApp(in: root, directoryName: "z.app", metadata: [
+            "CFBundleIdentifier": "org.z", "CFBundleDisplayName": "Same"
+        ])
+        _ = try makeApp(in: root, directoryName: "b.app", metadata: [
+            "CFBundleIdentifier": "org.a", "CFBundleDisplayName": "Same"
+        ])
+        _ = try makeApp(in: root, directoryName: "a.app", metadata: [
+            "CFBundleIdentifier": "org.a", "CFBundleDisplayName": "Same"
+        ])
+        _ = try makeApp(in: root, directoryName: "zulu.app", metadata: [
+            "CFBundleIdentifier": "org.zulu", "CFBundleDisplayName": "Zulu"
+        ])
+
+        let first = AppsInventoryScanner.scan(roots: [root], locale: english).items
+        let second = AppsInventoryScanner.scan(roots: [root], locale: english).items
+
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(first.map(\.bundleIdentifier), ["org.a", "org.a", "org.z", "org.zulu"])
+        XCTAssertEqual(first.map(\.path), first.map(\.path).sorted())
+    }
+
+    func testScannerDoesNotRecurseIntoUnapprovedSubfolders() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-depth-limit")
+        let nested = root.appendingPathComponent("Other/Deep", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        _ = try makeApp(in: nested, directoryName: "Nested.app", metadata: [
+            "CFBundleIdentifier": "org.example.nested", "CFBundleName": "Nested"
+        ])
+
+        XCTAssertTrue(AppsInventoryScanner.scan(roots: [root]).items.isEmpty)
+    }
+
+    func testDirectoryReadPermissionFailureReturnsGracefulIssue() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-read-error")
+        let result = AppsInventoryScanner.scan(roots: [root], directoryReader: { _ in
+            throw CocoaError(.fileReadNoPermission)
+        })
+
+        XCTAssertTrue(result.items.isEmpty)
+        XCTAssertEqual(result.issues, [AppsInventoryIssue(path: root.path, message: "apps.error.read")])
+    }
+
+    func testUnicodeCyrillicSearchMatchesDisplayNameBundleIDAndPath() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-search")
+        _ = try makeApp(in: root, directoryName: "Почта.app", metadata: [
+            "CFBundleIdentifier": "ru.example.poisk", "CFBundleDisplayName": "Почта"
+        ])
+        let items = AppsInventoryScanner.scan(roots: [root], locale: russian).items
+
+        XCTAssertEqual(AppsInventorySearch.filter(items, query: "ПОЧТА").count, 1)
+        XCTAssertEqual(AppsInventorySearch.filter(items, query: "EXAMPLE.POISK").count, 1)
+        XCTAssertEqual(AppsInventorySearch.filter(items, query: root.lastPathComponent).count, 1)
+        XCTAssertTrue(AppsInventorySearch.filter(items, query: "  ").isEmpty == false)
+    }
+
+    func testScannerDoesNotModifyApplicationBundles() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-read-only")
+        let app = try makeApp(in: root, directoryName: "Read Only.app", metadata: [
+            "CFBundleIdentifier": "org.example.readonly", "CFBundleName": "Read Only", "CFBundleVersion": "1"
+        ])
+        let before = try snapshot(app)
+
+        _ = AppsInventoryScanner.scan(roots: [root], locale: english)
+
+        XCTAssertEqual(try snapshot(app), before)
+    }
+
+    func testTestModeSelectsOnlySandboxFixturesAndNeverStandardApplicationRoots() throws {
+        let sandbox = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-test-mode")
+        let roots = AppsInventoryRoots.locations(isTestMode: true, sandboxRoot: sandbox)
+
+        XCTAssertEqual(roots, [sandbox.appendingPathComponent("AppsInventoryReview/Fixtures", isDirectory: true)])
+        XCTAssertFalse(roots.contains(URL(fileURLWithPath: "/Applications", isDirectory: true)))
+        XCTAssertFalse(roots.contains(URL(fileURLWithPath: "/System/Applications", isDirectory: true)))
+        XCTAssertTrue(AppsInventoryRoots.locations(isTestMode: true, sandboxRoot: nil).isEmpty)
+    }
+
+    @MainActor
+    func testOverlappingRefreshCancelsOlderWorkAndAppliesLatestError() async throws {
+        let box = AppsRefreshCallCounter()
+        let issue = AppsInventoryIssue(path: "fixture", message: "apps.error.read")
+        let model = AppsInventoryModel(isTestMode: true, sandboxRoot: nil, scanner: { _, _, isCancelled in
+            let call = box.next()
+            if call == 1 {
+                while !isCancelled() { Thread.sleep(forTimeInterval: 0.002) }
+                return AppsInventoryResult(items: [], issues: [])
+            }
+            return AppsInventoryResult(items: [], issues: [issue])
+        })
+
+        model.refresh(locale: english)
+        while box.value == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        model.refresh(locale: russian)
+        for _ in 0..<100 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
+
+        XCTAssertTrue(box.value >= 2)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertTrue(model.hasLoaded)
+        XCTAssertEqual(model.issues, [issue])
+    }
+
+    @MainActor
+    func testCancelRefreshStopsLoadingAndDoesNotPublishCancelledResult() async throws {
+        let started = AppsRefreshCallCounter()
+        let model = AppsInventoryModel(isTestMode: true, sandboxRoot: nil, scanner: { _, _, isCancelled in
+            started.increment()
+            while !isCancelled() { Thread.sleep(forTimeInterval: 0.002) }
+            return AppsInventoryResult(items: [], issues: [AppsInventoryIssue(path: "cancelled", message: "apps.error.read")])
+        })
+
+        model.refresh(locale: english)
+        while started.value == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        model.cancelRefresh()
+        try await Task.sleep(for: .milliseconds(10))
+
+        XCTAssertFalse(model.isLoading)
+        XCTAssertFalse(model.hasLoaded)
+        XCTAssertTrue(model.issues.isEmpty)
+    }
+
+    private func makeApp(in root: URL, directoryName: String, metadata: [String: Any]?) throws -> URL {
+        let app = root.appendingPathComponent(directoryName, isDirectory: true)
+        let contents = app.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        if let metadata {
+            let data = try PropertyListSerialization.data(fromPropertyList: metadata, format: .xml, options: 0)
+            try data.write(to: contents.appendingPathComponent("Info.plist"))
+        }
+        return app
+    }
+
+    private func writeStrings(_ values: [String: String], to app: URL, localization: String) throws {
+        let directory = app.appendingPathComponent("Contents/Resources/\(localization).lproj", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let content = values.map { "\"\($0.key)\" = \"\($0.value)\";" }.joined(separator: "\n")
+        let data = Data(content.utf8)
+        try data.write(to: directory.appendingPathComponent("InfoPlist.strings"))
+    }
+
+    private func snapshot(_ root: URL) throws -> [String: Data] {
+        let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+        var result: [String: Data] = [:]
+        for case let url as URL in enumerator where !url.hasDirectoryPath {
+            result[url.path] = try Data(contentsOf: url)
+        }
+        return result
+    }
+}
+
+private final class AppsRefreshCallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func next() -> Int { lock.lock(); defer { lock.unlock() }; count += 1; return count }
+    func increment() { _ = next() }
+}

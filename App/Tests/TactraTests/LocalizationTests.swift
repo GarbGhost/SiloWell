@@ -57,6 +57,19 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(keys.map { SiloWellLocalization.text($0, locale: ru) }, expectedRussian)
     }
 
+    func testAppsInventoryLabelsResolveInEnglishAndRussian() {
+        let en = Locale(identifier: "en")
+        let ru = Locale(identifier: "ru")
+        XCTAssertEqual(SiloWellLocalization.text("apps.title", locale: en), "Apps")
+        XCTAssertEqual(SiloWellLocalization.text("apps.title", locale: ru), "Приложения")
+        XCTAssertEqual(SiloWellLocalization.text("apps.search", locale: en), "Search installed apps")
+        XCTAssertEqual(SiloWellLocalization.text("apps.search", locale: ru), "Поиск приложений")
+        XCTAssertEqual(String(format: SiloWellLocalization.text("apps.count", locale: en), 4), "4 installed apps")
+        XCTAssertEqual(String(format: SiloWellLocalization.text("apps.count", locale: ru), 4), "Установлено приложений: 4")
+        XCTAssertEqual(String(format: SiloWellLocalization.text("apps.version", locale: en), "1.2"), "v1.2")
+        XCTAssertEqual(String(format: SiloWellLocalization.text("apps.version", locale: ru), "1.2"), "версия 1.2")
+    }
+
     func testHistorySortControlsHaveCompactEnglishAndRussianLabels() {
         let en = Locale(identifier: "en")
         let ru = Locale(identifier: "ru")

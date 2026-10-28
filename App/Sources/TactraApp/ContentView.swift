@@ -63,7 +63,10 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                 }
             case .apps:
-                AppsView()
+                AppsView(
+                    isTestMode: appState.context?.isIsolatedTest ?? CommandLine.arguments.contains(DownloadsRuntimeContext.testModeArgument),
+                    sandboxRoot: appState.context?.sandboxRoot
+                )
             case .appearance:
                 AppearanceSettingsView()
             case nil:

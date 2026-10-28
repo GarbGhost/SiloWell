@@ -1,17 +1,124 @@
+import AppKit
 import SwiftUI
 
 struct AppsView: View {
+    @Environment(\.locale) private var locale
+    @StateObject private var inventory: AppsInventoryModel
+    @State private var searchText = ""
+
+    init(isTestMode: Bool, sandboxRoot: URL?) {
+        _inventory = StateObject(wrappedValue: AppsInventoryModel(isTestMode: isTestMode, sandboxRoot: sandboxRoot))
+    }
+
+    private var filteredItems: [AppsInventoryItem] {
+        AppsInventorySearch.filter(inventory.items, query: searchText)
+    }
+
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "square.grid.2x2")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-            Text("Apps")
-                .font(.title2)
-            Text("This section will be added in a later version.")
-                .foregroundStyle(.secondary)
+        VStack(spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(SiloWellLocalization.text("apps.title", locale: locale))
+                    .font(.title2.weight(.semibold))
+                Text(String(format: SiloWellLocalization.text("apps.count", locale: locale), inventory.items.count))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                if inventory.isLoading && inventory.hasLoaded {
+                    ProgressView().controlSize(.small)
+                }
+                Spacer()
+                Button { inventory.refresh(locale: locale) } label: {
+                    Label("apps.refresh", systemImage: "arrow.clockwise")
+                }
+                .labelStyle(.iconOnly)
+                .help(SiloWellLocalization.text("apps.refresh", locale: locale))
+                .disabled(inventory.isLoading)
+            }
+
+            TextField(SiloWellLocalization.text("apps.search", locale: locale), text: $searchText)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel(SiloWellLocalization.text("apps.search", locale: locale))
+
+            if inventory.isLoading && !inventory.hasLoaded {
+                Spacer()
+                ProgressView(SiloWellLocalization.text("apps.loading", locale: locale))
+                Spacer()
+            } else if filteredItems.isEmpty {
+                Spacer()
+                VStack(spacing: 8) {
+                    Image(systemName: searchText.isEmpty ? "square.grid.2x2" : "magnifyingglass")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                    Text(searchText.isEmpty ? SiloWellLocalization.text("apps.empty", locale: locale)
+                         : SiloWellLocalization.text("apps.noMatches", locale: locale))
+                        .font(.headline)
+                    Text(SiloWellLocalization.text("apps.sourcesHint", locale: locale))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(filteredItems) { item in
+                            appRow(item)
+                            if item.id != filteredItems.last?.id { Divider().padding(.leading, 58) }
+                        }
+                    }
+                    .padding(.horizontal, 2)
+                }
+            }
+
+            if !inventory.issues.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(inventory.issues.enumerated()), id: \.offset) { _, issue in
+                        Label(String(format: SiloWellLocalization.text(issue.message, locale: locale), issue.path), systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .textSelection(.enabled)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("Apps")
+        .padding(18)
+        .navigationTitle(SiloWellLocalization.text("apps.title", locale: locale))
+        .onAppear { inventory.refresh(locale: locale) }
+        .onChange(of: locale.identifier) { _ in inventory.refresh(locale: locale) }
+        .onDisappear { inventory.cancelRefresh() }
+    }
+
+    private func appRow(_ item: AppsInventoryItem) -> some View {
+        HStack(spacing: 12) {
+            Image(nsImage: AppsIconCache.shared.icon(at: item.path))
+                .resizable()
+                .frame(width: 36, height: 36)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
+                    Text(item.displayName).font(.body.weight(.medium)).lineLimit(1)
+                    Text(String(format: SiloWellLocalization.text("apps.version", locale: locale), item.version))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Text(item.path)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(item.path)
+                Text(String(format: SiloWellLocalization.text("apps.sourceFolder", locale: locale), item.sourcePath))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }

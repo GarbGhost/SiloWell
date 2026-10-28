@@ -1,18 +1,20 @@
 # SiloWell
 
-SiloWell is a macOS menu bar app with an on-demand main window for organizing files in Downloads. The menu bar provides the automatic sorting status and toggle, an **Open SiloWell** command, and a safe **Quit SiloWell** command. The **Downloads** screen remains the main feature; **Apps** is a placeholder for future work.
+SiloWell is a macOS menu bar app with an on-demand main window for organizing files in Downloads. The menu bar provides the automatic sorting status and toggle, an **Open SiloWell** command, and a safe **Quit SiloWell** command. The **Apps** screen provides a read-only inventory of `.app` bundles found directly in `/Applications`, `/System/Applications`, and `~/Applications`, plus apps directly inside `/System/Applications/Utilities`.
 
 ## Project layout
 
 - `App/` — SwiftUI app and app resources
 - `App/Sources/TactraApp/Features/Downloads/` — Downloads screen
-- `App/Sources/TactraApp/Features/Apps/` — Apps placeholder
+- `App/Sources/TactraApp/Features/Apps/` — read-only installed app inventory
 - `App/Sources/TactraApp/Services/` — app services
 - `Engine/` — Python sorter invoked only with explicit sandbox paths from the app
 - `Tests/` — isolated Downloads sandbox and Python integration tests
 - `docs/` — project notes
 
-The Downloads view lists the top level of `~/Downloads` read-only. Completion monitoring and automatic sorting of new, completed files in the real Downloads folder begin only after the user explicitly enables the live sorting toggle. Files present when monitoring starts are left untouched. Automatic sorting is off by default. Closing the main window keeps SiloWell and its watcher running; quitting SiloWell stops the watcher. The `--downloads-test-mode` launch argument confines file operations and Python temporary files to `Tests/DownloadsSandbox`; watcher settings are process-local and do not access regular user preferences. Login launch is off by default and is registered only after the user enables it from an installed copy in `/Applications`.
+The Downloads view lists the top level of `~/Downloads` read-only. Completion monitoring and automatic sorting of new, completed files in the real Downloads folder begin only after the user explicitly enables the live sorting toggle. Files present when monitoring starts are left untouched. Automatic sorting is off by default. Closing the main window keeps SiloWell and its watcher running; quitting SiloWell stops the watcher. The `--downloads-test-mode` launch argument confines file operations and Python temporary files to `Tests/DownloadsSandbox`; Apps inventory in this mode reads only the sandbox's `AppsInventoryReview/Fixtures` directory and never scans installed applications. Watcher settings are process-local and do not access regular user preferences. Login launch is off by default and is registered only after the user enables it from an installed copy in `/Applications`.
+
+Apps is limited to application bundles in those folders. It does not inventory Homebrew command-line formulas, npm tools, or applications outside the listed roots; no installation or removal actions are available.
 
 ## Build
 
