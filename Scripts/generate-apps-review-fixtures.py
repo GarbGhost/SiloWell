@@ -15,9 +15,9 @@ FIXTURES = SANDBOX / "Fixtures"
 EXTERNAL_TARGETS = SANDBOX / "ExternalTargets"
 
 
-def png(color: tuple[int, int, int]) -> bytes:
+def png(color: tuple[int, int, int], size: int = 16) -> bytes:
     """Return a tiny deterministic RGB PNG; no external artwork or libraries."""
-    width = height = 16
+    width = height = size
     row = b"\x00" + bytes(color) * width
     raw = row * height
 
@@ -31,6 +31,13 @@ def png(color: tuple[int, int, int]) -> bytes:
         + chunk(b"IDAT", zlib.compress(raw, 9))
         + chunk(b"IEND", b"")
     )
+
+
+def icns(color: tuple[int, int, int]) -> bytes:
+    """Wrap a generated 128px PNG in the standard 128px ICNS image chunk."""
+    payload = png(color, size=128)
+    image_chunk = b"ic07" + struct.pack(">I", len(payload) + 8) + payload
+    return b"icns" + struct.pack(">I", len(image_chunk) + 8) + image_chunk
 
 
 def make_app(
@@ -50,6 +57,15 @@ def make_app(
     resolved_app = app.resolve(strict=False)
     if SANDBOX.resolve() not in resolved_app.parents:
         raise SystemExit(f"Refusing app bundle outside sandbox: {app}")
+    macos = app / "Contents" / "MacOS"
+    if macos.is_symlink():
+        raise SystemExit(f"Refusing symlinked executable folder: {macos}")
+    macos.mkdir(parents=True, exist_ok=True)
+    executable = macos / "FixtureStub"
+    if executable.is_symlink():
+        raise SystemExit(f"Refusing symlinked fixture executable: {executable}")
+    executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    executable.chmod(0o755)
     resources = app / "Contents" / "Resources"
     resources.mkdir(parents=True, exist_ok=True)
     info: dict[str, str] = {
@@ -57,6 +73,8 @@ def make_app(
         "CFBundleName": name,
         "CFBundleDisplayName": name,
         "CFBundlePackageType": "APPL",
+        "CFBundleExecutable": "FixtureStub",
+        "CFBundleIconFile": "AppIcon.icns",
     }
     if short_version is not None:
         info["CFBundleShortVersionString"] = short_version
@@ -65,6 +83,7 @@ def make_app(
     with (app / "Contents" / "Info.plist").open("wb") as stream:
         plistlib.dump(info, stream, sort_keys=True)
     (resources / "AppIcon.png").write_bytes(png(color))
+    (resources / "AppIcon.icns").write_bytes(icns(color))
     for language, display_name in (localized or {}).items():
         locale_dir = resources / f"{language}.lproj"
         if locale_dir.is_symlink():

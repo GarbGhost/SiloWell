@@ -214,6 +214,16 @@ final class AppsInventoryTests: XCTestCase {
         XCTAssertTrue(result.items.contains { $0.version == "—" })
         XCTAssertTrue(result.items.contains { $0.sourcePath.hasSuffix("/Utilities") })
         XCTAssertTrue(result.items.contains { $0.path.count > 200 })
+        for item in result.items {
+            let resources = URL(fileURLWithPath: item.path).appendingPathComponent("Contents/Resources")
+            let infoData = try Data(contentsOf: URL(fileURLWithPath: item.path).appendingPathComponent("Contents/Info.plist"))
+            let info = try XCTUnwrap(PropertyListSerialization.propertyList(from: infoData, options: [], format: nil) as? [String: Any])
+            XCTAssertEqual(info["CFBundleIconFile"] as? String, "AppIcon.icns")
+            XCTAssertEqual(info["CFBundleExecutable"] as? String, "FixtureStub")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: resources.appendingPathComponent("AppIcon.icns").path))
+            XCTAssertTrue(FileManager.default.isExecutableFile(atPath: URL(fileURLWithPath: item.path)
+                .appendingPathComponent("Contents/MacOS/FixtureStub").path))
+        }
 
         let twins = result.items.filter { $0.bundleIdentifier == "test.silowell.editor" }
         XCTAssertEqual(twins.count, 2)
