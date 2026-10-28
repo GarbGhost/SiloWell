@@ -1,0 +1,171 @@
+import XCTest
+@testable import TactraApp
+
+final class AppsBackupTests: XCTestCase {
+    private let date = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func item(_ name: String = "Editor", id: String = "test.editor", version: String = "1") -> AppsInventoryItem {
+        AppsInventoryItem(path: "/synthetic/Private Name/\(name).app", bundleIdentifier: id,
+                          displayName: name, version: version, sourcePath: "/synthetic/Private Name")
+    }
+
+    private func document(_ items: [AppsInventoryItem]) throws -> AppsBackupDocument {
+        try AppsBackupCodec.document(items: items, date: date)
+    }
+
+    private func statuses(_ saved: [AppsInventoryItem], _ current: [AppsInventoryItem]) throws -> [AppsBackupStatus] {
+        AppsBackupMatcher.compare(try document(saved), with: current).map(\.status)
+    }
+
+    func testRoundTripAndPortableFields() throws {
+        let original = try document([item()])
+        let data = try AppsBackupCodec.encode(original)
+        XCTAssertEqual(try AppsBackupCodec.decode(data), original)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(Set(json.keys), ["schemaVersion", "createdAt", "applications"])
+        let entries = try XCTUnwrap(json["applications"] as? [[String: Any]])
+        XCTAssertEqual(Set(entries[0].keys), ["name", "bundleIdentifier", "version"])
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("/synthetic"))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("Private Name"))
+    }
+
+    func testEmptyListRoundTrip() throws {
+        let empty = try document([])
+        XCTAssertEqual(try AppsBackupCodec.decode(AppsBackupCodec.encode(empty)), empty)
+        XCTAssertTrue(AppsBackupMatcher.compare(empty, with: []).isEmpty)
+    }
+
+    func testUnicodeNormalizationEmojiAndLongName() throws {
+        let name = "Планировщик 🎧 Cafe\u{301} " + String(repeating: "Я", count: 400)
+        let decoded = try AppsBackupCodec.decode(AppsBackupCodec.encode(document([item(name)])))
+        XCTAssertEqual(decoded.applications[0].name, name.precomposedStringWithCanonicalMapping)
+        XCTAssertTrue(decoded.applications[0].name.contains("Café"))
+    }
+
+    func testMissingIdentifierRoundTripAndNameOnlyReview() throws {
+        let saved = item(id: "")
+        let decoded = try AppsBackupCodec.decode(AppsBackupCodec.encode(document([saved])))
+        XCTAssertNil(decoded.applications[0].bundleIdentifier)
+        XCTAssertEqual(AppsBackupMatcher.compare(decoded, with: [item()])[0].status, .review)
+        XCTAssertEqual(AppsBackupMatcher.compare(decoded, with: [])[0].status, .missing)
+    }
+
+    func testInstalledUsesIdentifierEvenWhenNameChanges() throws {
+        XCTAssertEqual(try statuses([item()], [item("Renamed")]), [.installed])
+    }
+
+    func testMissing() throws { XCTAssertEqual(try statuses([item()], []), [.missing]) }
+
+    func testDifferentVersion() throws {
+        XCTAssertEqual(try statuses([item()], [item(version: "2")]), [.differentVersion])
+    }
+
+    func testSameNameDifferentIdentifierRequiresReview() throws {
+        XCTAssertEqual(try statuses([item()], [item(id: "test.other")]), [.review])
+    }
+
+    func testDuplicateSavedIdentifiersRemainVisibleAndRequireReview() throws {
+        let decoded = try AppsBackupCodec.decode(AppsBackupCodec.encode(document([item(), item("Other", id: "TEST.EDITOR")])))
+        XCTAssertEqual(decoded.applications.count, 2)
+        XCTAssertEqual(AppsBackupMatcher.compare(decoded, with: [item()]).map(\.status), [.review, .review])
+    }
+
+    func testDuplicateInstalledIdentifiersRequireReview() throws {
+        XCTAssertEqual(try statuses([item()], [item(), item("Copy", version: "2")]), [.review])
+    }
+
+    func testUnknownVersionRequiresReview() throws {
+        XCTAssertEqual(try statuses([item(version: "—")], [item(version: "—")]), [.review])
+    }
+
+    func testMalformedEmptyAndWrongTypes() {
+        for json in ["", "{", "[]", "null", "{\"schemaVersion\":1}",
+                     "{\"schemaVersion\":1,\"createdAt\":\"2023-11-14T22:13:20Z\",\"applications\":[{\"name\":4,\"version\":\"1\"}]}"] {
+            XCTAssertThrowsError(try AppsBackupCodec.decode(Data(json.utf8)))
+        }
+    }
+
+    func testUnsupportedVersion() throws {
+        let invalid = AppsBackupDocument(schemaVersion: 2, createdAt: date, applications: [])
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        XCTAssertThrowsError(try AppsBackupCodec.decode(encoder.encode(invalid))) {
+            XCTAssertEqual($0 as? AppsBackupError, .unsupported)
+        }
+    }
+
+    func testByteAndEntryLimits() throws {
+        XCTAssertThrowsError(try AppsBackupCodec.decode(Data(repeating: 32, count: AppsBackupCodec.maxBytes + 1))) {
+            XCTAssertEqual($0 as? AppsBackupError, .tooLarge)
+        }
+        XCTAssertThrowsError(try document(Array(repeating: item(), count: AppsBackupCodec.maxEntries + 1)))
+    }
+
+    func testStringLimitsAndControls() {
+        for value in ["", "  ", "bad\u{0000}name", String(repeating: "Я", count: 1025)] {
+            XCTAssertThrowsError(try document([item(value)]))
+        }
+    }
+
+    func testDeterministicSorting() throws {
+        let items = [item("Я"), item("A", id: "test.z"), item("A", id: "test.a", version: "2"), item("A", id: "test.a")]
+        XCTAssertEqual(try AppsBackupCodec.encode(document(items)), try AppsBackupCodec.encode(document(items.reversed())))
+        XCTAssertEqual(try document(items).applications.map(\.version), ["1", "2", "1", "1"])
+    }
+
+    func testRepeatedImportReplacesSnapshotAndComparisonRefreshes() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-backup-repeat")
+        let store = AppsBackupFileStore(isTestMode: true, sandboxRoot: root)
+        let url = root.appendingPathComponent("backup.json")
+        try store.write(document([item()]), to: url)
+        var loaded = try store.read(from: url)
+        XCTAssertEqual(AppsBackupMatcher.compare(loaded, with: []).map(\.status), [.missing])
+        XCTAssertEqual(AppsBackupMatcher.compare(loaded, with: [item()]).map(\.status), [.installed])
+        try store.write(document([]), to: url)
+        loaded = try store.read(from: url)
+        XCTAssertTrue(loaded.applications.isEmpty)
+    }
+
+    func testTestModeRejectsOutsidePathsBeforeReadOrWrite() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-backup-safe")
+        let outside = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-backup-outside")
+        let url = outside.appendingPathComponent("must-not-exist.json")
+        let store = AppsBackupFileStore(isTestMode: true, sandboxRoot: root)
+        XCTAssertThrowsError(try store.read(from: url))
+        XCTAssertThrowsError(try store.write(document([]), to: url))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertThrowsError(try AppsBackupFileStore(isTestMode: true, sandboxRoot: nil).validate(root.appendingPathComponent("x")))
+        XCTAssertThrowsError(try store.validate(URL(fileURLWithPath: root.path + "-sibling/x.json")))
+        XCTAssertThrowsError(try store.validate(URL(string: "https://example.invalid/file.json")!))
+    }
+
+    func testTestModeRejectsSymlinkAndTraversal() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-backup-links")
+        let outside = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-backup-target")
+        let link = root.appendingPathComponent("escape")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        let store = AppsBackupFileStore(isTestMode: true, sandboxRoot: root)
+        XCTAssertThrowsError(try store.write(document([]), to: link.appendingPathComponent("backup.json")))
+        XCTAssertThrowsError(try store.validate(URL(fileURLWithPath: root.path + "/../escape.json")))
+        XCTAssertThrowsError(try AppsBackupFileStore(isTestMode: true, sandboxRoot: link).validate(link.appendingPathComponent("x")))
+    }
+
+    func testFileSizeBoundAndDirectoryRejection() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-backup-size")
+        let store = AppsBackupFileStore(isTestMode: true, sandboxRoot: root)
+        let file = root.appendingPathComponent("large.json")
+        try Data(repeating: 32, count: AppsBackupCodec.maxBytes + 1).write(to: file)
+        XCTAssertThrowsError(try store.read(from: file)) { XCTAssertEqual($0 as? AppsBackupError, .tooLarge) }
+        XCTAssertThrowsError(try store.read(from: root))
+    }
+
+    func testUnknownJSONPathFieldsAreIgnoredNotAccessed() throws {
+        let json = """
+        {"schemaVersion":1,"createdAt":"2023-11-14T22:13:20Z","path":"/never/read/this",
+        "applications":[{"name":"$(do-not-execute)","version":"1","path":"/never/read/this"}]}
+        """
+        let loaded = try AppsBackupCodec.decode(Data(json.utf8))
+        XCTAssertEqual(loaded.applications.first?.name, "$(do-not-execute)")
+        XCTAssertFalse(String(decoding: try AppsBackupCodec.encode(loaded), as: UTF8.self).contains("/never/read"))
+    }
+}

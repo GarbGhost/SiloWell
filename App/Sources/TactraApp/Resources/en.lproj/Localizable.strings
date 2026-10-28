@@ -408,3 +408,26 @@
 "apps.error.unsafe" = "Unsafe folder or app skipped: %@";
 "apps.error.metadata" = "App metadata could not be read: %@";
 "apps.error.read" = "Folder could not be read: %@";
+
+/* Apps backup and comparison */
+"apps.backup.export" = "Back up app list";
+"apps.backup.import" = "Load app list";
+"apps.backup.back" = "Back to installed apps";
+"apps.backup.hint" = "Only the app list is saved, without applications or their data.";
+"apps.backup.saved" = "App list saved.";
+"apps.backup.error.title" = "Unable to process app list";
+"apps.backup.ok" = "OK";
+"apps.backup.error.invalid" = "The file is damaged or contains invalid data. Check the format and string lengths (up to 2048 bytes).";
+"apps.backup.error.unsupported" = "This format version is not supported. Expected schemaVersion: 1.";
+"apps.backup.error.tooLarge" = "The list is too large. The limits are 8 MiB and 10,000 entries.";
+"apps.backup.error.unsafePath" = "In test mode, select a file inside Tests/DownloadsSandbox without symbolic links.";
+"apps.backup.error.io" = "Unable to read or save the file. Check access to the selected folder.";
+"apps.backup.status.installed" = "Installed";
+"apps.backup.status.missing" = "Not installed";
+"apps.backup.status.review" = "Needs review";
+"apps.backup.status.differentVersion" = "Different version";
+"apps.backup.summary" = "Saved: %d · Found: %d · Missing: %d · Needs review: %d";
+"apps.backup.empty" = "No apps to display.";
+"apps.backup.noID" = "No Bundle ID";
+"apps.backup.versions" = "Saved: %@ · Installed: %@";
+"apps.backup.title" = "Backup list comparison";

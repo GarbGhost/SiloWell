@@ -408,3 +408,26 @@
 "apps.error.unsafe" = "Небезопасная папка или приложение пропущено: %@";
 "apps.error.metadata" = "Не удалось прочитать данные приложения: %@";
 "apps.error.read" = "Не удалось прочитать папку: %@";
+
+/* Apps backup and comparison */
+"apps.backup.export" = "Создать резервную копию списка";
+"apps.backup.import" = "Загрузить список приложений";
+"apps.backup.back" = "К установленным приложениям";
+"apps.backup.hint" = "Сохраняется только список программ, без самих приложений и их данных.";
+"apps.backup.saved" = "Список приложений сохранён.";
+"apps.backup.error.title" = "Не удалось обработать список";
+"apps.backup.ok" = "ОК";
+"apps.backup.error.invalid" = "Файл повреждён или содержит недопустимые данные. Проверьте формат и длину строк (до 2048 байт).";
+"apps.backup.error.unsupported" = "Эта версия формата не поддерживается. Требуется schemaVersion: 1.";
+"apps.backup.error.tooLarge" = "Список слишком большой. Допускается до 8 МиБ и 10 000 записей.";
+"apps.backup.error.unsafePath" = "В тестовом режиме выбирайте файл внутри Tests/DownloadsSandbox без символических ссылок.";
+"apps.backup.error.io" = "Не удалось прочитать или сохранить файл. Проверьте доступ к выбранной папке.";
+"apps.backup.status.installed" = "Установлено";
+"apps.backup.status.missing" = "Не установлено";
+"apps.backup.status.review" = "Требует проверки";
+"apps.backup.status.differentVersion" = "Другая версия";
+"apps.backup.summary" = "В списке: %d · Найдено: %d · Отсутствует: %d · Требует проверки: %d";
+"apps.backup.empty" = "Нет приложений для отображения.";
+"apps.backup.noID" = "Bundle ID отсутствует";
+"apps.backup.versions" = "В списке: %@ · Установлено: %@";
+"apps.backup.title" = "Сравнение с резервным списком";

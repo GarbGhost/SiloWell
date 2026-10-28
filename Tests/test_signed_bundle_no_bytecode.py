@@ -34,8 +34,8 @@ class SignedBundleBytecodeRegressionTests(unittest.TestCase):
         with (APP / "Contents/Info.plist").open("rb") as stream:
             info = plistlib.load(stream)
         self.assertEqual(info["CFBundleIdentifier"], "com.tactra.app")
-        self.assertEqual(info["CFBundleShortVersionString"], "1.0.5")
-        self.assertEqual(info["CFBundleVersion"], "6")
+        self.assertEqual(info["CFBundleShortVersionString"], os.environ.get("SILOWELL_EXPECTED_VERSION", "1.0.5"))
+        self.assertEqual(info["CFBundleVersion"], os.environ.get("SILOWELL_EXPECTED_BUILD", "6"))
         self.assertEqual(info["CFBundleIconFile"], "AppIcon")
         icon = APP / "Contents/Resources/AppIcon.icns"
         self.assertTrue(icon.is_file())

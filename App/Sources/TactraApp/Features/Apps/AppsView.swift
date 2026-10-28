@@ -1,12 +1,18 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct AppsView: View {
     @Environment(\.locale) private var locale
     @StateObject private var inventory: AppsInventoryModel
     @State private var searchText = ""
+    @State private var backup: AppsBackupDocument?
+    @State private var backupError: String?
+    @State private var backupSaved = false
+    private let backupStore: AppsBackupFileStore
 
     init(isTestMode: Bool, sandboxRoot: URL?) {
+        backupStore = AppsBackupFileStore(isTestMode: isTestMode, sandboxRoot: sandboxRoot)
         _inventory = StateObject(wrappedValue: AppsInventoryModel(isTestMode: isTestMode, sandboxRoot: sandboxRoot))
     }
 
@@ -34,6 +40,14 @@ struct AppsView: View {
                 .disabled(inventory.isLoading)
             }
 
+            backupActions
+            Text(SiloWellLocalization.text("apps.backup.hint", locale: locale))
+                .font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if backupSaved {
+                Text(SiloWellLocalization.text("apps.backup.saved", locale: locale)).font(.caption)
+            }
+
             TextField(SiloWellLocalization.text("apps.search", locale: locale), text: $searchText)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel(SiloWellLocalization.text("apps.search", locale: locale))
@@ -42,6 +56,8 @@ struct AppsView: View {
                 Spacer()
                 ProgressView(SiloWellLocalization.text("apps.loading", locale: locale))
                 Spacer()
+            } else if let backup {
+                AppsBackupResultsView(document: backup, items: inventory.items, query: searchText)
             } else if filteredItems.isEmpty {
                 Spacer()
                 VStack(spacing: 8) {
@@ -84,9 +100,68 @@ struct AppsView: View {
         }
         .padding(18)
         .navigationTitle(SiloWellLocalization.text("apps.title", locale: locale))
+        .alert(SiloWellLocalization.text("apps.backup.error.title", locale: locale),
+               isPresented: Binding(get: { backupError != nil }, set: { if !$0 { backupError = nil } })) {
+            Button(SiloWellLocalization.text("apps.backup.ok", locale: locale)) { backupError = nil }
+        } message: {
+            Text(SiloWellLocalization.text(backupError ?? "apps.backup.error.io", locale: locale))
+        }
         .onAppear { inventory.refresh(locale: locale) }
         .onChange(of: locale.identifier) { _ in inventory.refresh(locale: locale) }
         .onDisappear { inventory.cancelRefresh() }
+    }
+
+    private var backupActions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack { backupButtons }
+            VStack(alignment: .leading, spacing: 8) { backupButtons }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var backupButtons: some View {
+        Button(SiloWellLocalization.text("apps.backup.export", locale: locale), action: exportBackup)
+            .disabled(!inventory.hasLoaded || inventory.isLoading)
+        Button(SiloWellLocalization.text("apps.backup.import", locale: locale), action: importBackup)
+            .disabled(!inventory.hasLoaded || inventory.isLoading)
+        if backup != nil {
+            Button(SiloWellLocalization.text("apps.backup.back", locale: locale)) {
+                backup = nil
+                searchText = ""
+            }
+        }
+    }
+
+    private func exportBackup() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "SiloWell-Apps-Backup.json"
+        panel.directoryURL = backupStore.isTestMode ? backupStore.sandboxRoot : nil
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try backupStore.write(AppsBackupCodec.document(items: inventory.items), to: url)
+            backupSaved = true
+        } catch { showBackupError(error) }
+    }
+
+    private func importBackup() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.directoryURL = backupStore.isTestMode ? backupStore.sandboxRoot : nil
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let loaded = try backupStore.read(from: url)
+            backup = loaded
+            searchText = ""
+            backupSaved = false
+        } catch { showBackupError(error) }
+    }
+
+    private func showBackupError(_ error: Error) {
+        backupSaved = false
+        backupError = (error as? AppsBackupError ?? .io).localizationKey
     }
 
     private func appRow(_ item: AppsInventoryItem) -> some View {
