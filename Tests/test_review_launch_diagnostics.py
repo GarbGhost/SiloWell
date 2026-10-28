@@ -1,0 +1,63 @@
+"""Runs only the explicitly selected, marked review binary's non-GUI diagnostic entry point."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import subprocess
+import unittest
+
+PROJECT = Path(__file__).resolve().parents[1]
+SANDBOX = PROJECT / 'Tests/DownloadsSandbox'
+
+
+class ReviewLaunchDiagnosticsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        selected = os.environ.get('SILOWELL_LAUNCH_DIAGNOSTICS_APP')
+        if not selected:
+            raise unittest.SkipTest('No headless-capable review candidate explicitly selected')
+        cls.app = Path(selected).resolve()
+        cls.app.relative_to(SANDBOX)
+        info = plistlib.loads((cls.app / 'Contents/Info.plist').read_bytes())
+        if info.get('SiloWellReviewBuild') is not True:
+            raise RuntimeError('Refusing to invoke an unmarked or old candidate, which could start GUI')
+        Path(os.environ['TMPDIR']).resolve().relative_to(SANDBOX)
+
+    def invoke(self, *arguments):
+        before = self.snapshot()
+        result = subprocess.run(
+            [str(self.app / 'Contents/MacOS/Tactra'), '--diagnose-launch', *arguments],
+            capture_output=True, text=True, timeout=15,
+            env=os.environ | {'PYTHONDONTWRITEBYTECODE': '1'})
+        self.assertEqual(self.snapshot(), before)
+        return result
+
+    def snapshot(self):
+        return {str(p.relative_to(self.app)): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in self.app.rglob('*') if p.is_file()}
+
+    def assert_isolated(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['mode'], 'isolatedTest')
+        self.assertTrue(report['reviewBuild'])
+        for key in ('guiStarted', 'watcherStarted', 'preferencesAccessed'):
+            self.assertFalse(report[key])
+        for key, directory in [('downloads', 'Downloads'), ('data', 'Data'), ('temporary', 'Temp')]:
+            self.assertEqual(report[key], str(SANDBOX / directory))
+        self.assertEqual(report['appsRoots'], [str(SANDBOX / 'AppsInventoryReview/Fixtures')])
+        self.assertEqual(report['engine'], str(self.app / 'Contents/Resources/Engine/sort.py'))
+        self.assertEqual(report['managedCategoryCount'], 9)
+
+    def test_review_without_test_argument_is_still_isolated(self):
+        self.assert_isolated(self.invoke())
+
+    def test_explicit_test_argument_uses_the_same_isolated_routes(self):
+        self.assert_isolated(self.invoke('--downloads-test-mode'))
+
+    def test_malformed_test_argument_exits_before_swiftui(self):
+        result = self.invoke('--downloads-test-mode=false')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('--downloads-test-mode', result.stderr)
+        self.assertEqual(result.stdout, '')

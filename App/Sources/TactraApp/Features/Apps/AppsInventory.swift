@@ -43,7 +43,12 @@ enum AppsInventoryRoots {
     ) -> [URL] {
         if isTestMode {
             guard let sandboxRoot else { return [] }
-            return [sandboxRoot.appendingPathComponent("AppsInventoryReview/Fixtures", isDirectory: true)]
+            guard sandboxRoot.path.contains("/Tests/DownloadsSandbox/")
+                    || sandboxRoot.path.hasSuffix("/Tests/DownloadsSandbox") else { return [] }
+            let fixtures = sandboxRoot.appendingPathComponent("AppsInventoryReview/Fixtures", isDirectory: true)
+            guard fixtures.standardizedFileURL == fixtures,
+                  fixtures.resolvingSymlinksInPath().standardizedFileURL == fixtures.standardizedFileURL else { return [] }
+            return [fixtures]
         }
 
         var roots = [

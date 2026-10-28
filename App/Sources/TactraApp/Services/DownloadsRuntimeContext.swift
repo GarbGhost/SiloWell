@@ -23,19 +23,21 @@ struct DownloadsRuntimeContext {
 
     static let testModeArgument = "--downloads-test-mode"
 
-    static func launch(arguments: [String] = CommandLine.arguments) throws -> DownloadsRuntimeContext {
-        guard let resources = Bundle.main.resourceURL,
+    static func launch(
+        arguments: [String] = CommandLine.arguments,
+        configuration: TactraLaunchConfiguration? = nil,
+        resourcesDirectory: URL? = Bundle.main.resourceURL
+    ) throws -> DownloadsRuntimeContext {
+        let configuration = try configuration ?? TactraLaunchConfiguration.resolve(
+            arguments: arguments, bundleURL: Bundle.main.bundleURL, info: Bundle.main.infoDictionary ?? [:])
+        guard let resources = resourcesDirectory,
               let script = bundledSorter(in: resources) else {
             throw ContextError.engineUnavailable
         }
-        if arguments.contains(testModeArgument) {
-            let project = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Developer/Tactra", isDirectory: true)
-            return try isolatedTest(projectRoot: project, sorterScript: script)
+        if configuration.isIsolatedTest {
+            return try isolatedTest(projectRoot: configuration.projectRoot, sorterScript: script)
         }
-        let runtimeRoot = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Tactra/DownloadsAutomation/Runtime", isDirectory: true)
-        return regular(projectRoot: runtimeRoot, sorterScript: script)
+        return regular(projectRoot: configuration.projectRoot, sorterScript: script)
     }
 
     static func bundledSorter(in resourcesDirectory: URL) -> URL? {

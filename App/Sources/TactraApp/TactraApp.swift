@@ -233,7 +233,6 @@ enum TactraPopoverEventPolicy {
     }
 }
 
-@main
 struct TactraApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: TactraAppDelegate
     @StateObject private var appState: DownloadsApplicationState
@@ -243,28 +242,27 @@ struct TactraApp: App {
     private let launchAdmission: TactraInstanceAcquisition
 
     init() {
-        let arguments = CommandLine.arguments
-        let isTestMode = arguments.contains(DownloadsRuntimeContext.testModeArgument)
+        let configuration = try? TactraLaunchConfiguration.current.get()
+        let isTestMode = configuration?.isIsolatedTest ?? true
         let mode: TactraInstanceMode = isTestMode
             ? .isolatedTest
             : .regular
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let projectRoot = isTestMode
-            ? home.appendingPathComponent("Developer/Tactra", isDirectory: true)
-            : home.appendingPathComponent(
-                "Library/Application Support/Tactra/DownloadsAutomation/Runtime", isDirectory: true
-            )
-        let admission = TactraInstanceLease.acquire(mode: mode, projectRoot: projectRoot)
+        let admission: TactraInstanceAcquisition
+        if let configuration {
+            admission = TactraInstanceLease.acquire(mode: mode, projectRoot: configuration.projectRoot)
+        } else {
+            admission = .failed("Безопасная конфигурация запуска недоступна.")
+        }
         launchAdmission = admission
 
         let context = admission.runtimeContext {
-            try DownloadsRuntimeContext.launch(arguments: arguments)
+            try DownloadsRuntimeContext.launch(configuration: configuration)
         }
         let state = DownloadsApplicationState(context: context)
         let settings = AppearanceSettings(isIsolatedTest: mode == .isolatedTest || !admission.permitsLaunch)
         let language = LanguageSettings(isIsolatedTest: mode == .isolatedTest || !admission.permitsLaunch)
         let loginSettings = LoginItemSettingsModel(
-            isTestMode: isTestMode,
+            isTestMode: isTestMode || context == nil,
             bundleURL: Bundle.main.bundleURL,
             bundleIdentifier: Bundle.main.bundleIdentifier
         )

@@ -35,10 +35,11 @@ swift build \
   --cache-path "$CACHE" \
   --config-path "$CONFIG" \
   --security-path "$SECURITY" \
+  --triple arm64-apple-macosx13.0 \
   --configuration release \
   --product Tactra
 
-BIN_DIR="$(swift build --package-path "$ROOT/App" --scratch-path "$SCRATCH" --cache-path "$CACHE" --config-path "$CONFIG" --security-path "$SECURITY" --configuration release --show-bin-path)"
+BIN_DIR="$(swift build --package-path "$ROOT/App" --scratch-path "$SCRATCH" --cache-path "$CACHE" --config-path "$CONFIG" --security-path "$SECURITY" --triple arm64-apple-macosx13.0 --configuration release --show-bin-path)"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Engine"
 cp "$BIN_DIR/Tactra" "$APP/Contents/MacOS/Tactra"
 ditto "$BIN_DIR/Tactra_TactraApp.bundle" "$APP/Contents/Resources/Tactra_TactraApp.bundle"
@@ -74,6 +75,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
+  <key>SiloWellReviewBuild</key><true/>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
@@ -83,4 +85,6 @@ chmod 755 "$APP/Contents/MacOS/Tactra"
 plutil -lint "$APP/Contents/Info.plist"
 codesign --force --deep --sign - --timestamp=none "$APP"
 codesign --verify --deep --strict "$APP"
+PYTHONDONTWRITEBYTECODE=1 python3 -B "$ROOT/Scripts/verify-review-bundle.py" "$APP" --version "$VERSION" --build "$BUILD_NUMBER" > "$BUILD/bundle-verification.json"
+"$APP/Contents/MacOS/Tactra" --diagnose-launch --downloads-test-mode > "$BUILD/launch-diagnostics.json"
 print "Built and verified: $APP"

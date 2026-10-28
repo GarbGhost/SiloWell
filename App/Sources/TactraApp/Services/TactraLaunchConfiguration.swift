@@ -1,0 +1,90 @@
+import Foundation
+
+/// Resolves the mode before SwiftUI/AppKit, preferences or watchers are initialized.
+struct TactraLaunchConfiguration {
+    static let reviewKey = "SiloWellReviewBuild"
+    static let diagnosticsArgument = "--diagnose-launch"
+    static let current = Result {
+        try resolve(arguments: CommandLine.arguments, bundleURL: Bundle.main.bundleURL,
+                    info: Bundle.main.infoDictionary ?? [:])
+    }
+
+    let isIsolatedTest: Bool
+    let isReviewBuild: Bool
+    let projectRoot: URL
+
+    static func resolve(
+        arguments: [String], bundleURL: URL, info: [String: Any],
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) throws -> Self {
+        guard !arguments.contains(where: {
+            $0.hasPrefix(DownloadsRuntimeContext.testModeArgument)
+                && $0 != DownloadsRuntimeContext.testModeArgument
+        }) else { throw LaunchError.invalidTestArgument }
+
+        let components = bundleURL.standardizedFileURL.pathComponents
+        let sandboxIndex = components.indices.last {
+            components[$0] == "Tests" && $0 + 1 < components.count
+                && components[$0 + 1] == "DownloadsSandbox"
+        }
+        let markedReview = info[reviewKey] as? Bool == true
+        // A marked review copied outside the sandbox must fail closed.
+        guard !markedReview || sandboxIndex != nil else { throw LaunchError.reviewOutsideSandbox }
+        let isolated = markedReview || sandboxIndex != nil
+            || arguments.contains(DownloadsRuntimeContext.testModeArgument)
+        let project: URL
+        if isolated, let sandboxIndex {
+            project = URL(fileURLWithPath: NSString.path(withComponents: Array(components[..<sandboxIndex])),
+                          isDirectory: true)
+        } else if isolated {
+            project = homeDirectory.appendingPathComponent("Developer/Tactra", isDirectory: true)
+        } else {
+            project = homeDirectory.appendingPathComponent(
+                "Library/Application Support/Tactra/DownloadsAutomation/Runtime", isDirectory: true)
+        }
+        return Self(isIsolatedTest: isolated, isReviewBuild: markedReview || sandboxIndex != nil,
+                    projectRoot: project.standardizedFileURL)
+    }
+
+    enum LaunchError: LocalizedError {
+        case invalidTestArgument, reviewOutsideSandbox
+        var errorDescription: String? {
+            switch self {
+            case .invalidTestArgument: "Некорректный аргумент --downloads-test-mode. Запуск отменён."
+            case .reviewOutsideSandbox: "Review-сборку можно запускать только внутри Tests/DownloadsSandbox."
+            }
+        }
+    }
+}
+
+enum TactraLaunchDiagnostics {
+    /// Reads bundle metadata only; never creates NSApplication, a lock, a watcher or preferences.
+    static func report(configuration: TactraLaunchConfiguration, bundle: Bundle) throws -> Data {
+        guard let resources = bundle.resourceURL,
+              let engine = DownloadsRuntimeContext.bundledSorter(in: resources) else {
+            throw DownloadsRuntimeContext.ContextError.engineUnavailable
+        }
+        let categoriesURL = resources.appendingPathComponent(
+            "Tactra_TactraApp.bundle/Contents/Resources/managed_categories.json")
+        let categories = try JSONDecoder().decode([String].self, from: Data(contentsOf: categoriesURL))
+        guard categories.count == 9, Set(categories).count == 9 else {
+            throw DownloadsRuntimeContext.ContextError.engineUnavailable
+        }
+        let sandbox = configuration.projectRoot.appendingPathComponent("Tests/DownloadsSandbox")
+        let isolated = configuration.isIsolatedTest
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let payload: [String: Any] = [
+            "guiStarted": false, "watcherStarted": false, "preferencesAccessed": false,
+            "mode": isolated ? "isolatedTest" : "regular", "reviewBuild": configuration.isReviewBuild,
+            "bundlePath": bundle.bundleURL.path,
+            "version": bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+            "build": bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
+            "downloads": (isolated ? sandbox.appendingPathComponent("Downloads") : home.appendingPathComponent("Downloads")).path,
+            "data": (isolated ? sandbox.appendingPathComponent("Data") : home.appendingPathComponent("Library/Application Support/Tactra/DownloadsAutomation")).path,
+            "temporary": isolated ? sandbox.appendingPathComponent("Temp").path : "system",
+            "appsRoots": isolated ? AppsInventoryRoots.locations(isTestMode: true, sandboxRoot: sandbox).map(\.path) : [],
+            "engine": engine.path, "managedCategoryCount": categories.count
+        ]
+        return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+    }
+}

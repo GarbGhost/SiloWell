@@ -63,10 +63,12 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                 }
             case .apps:
-                AppsView(
-                    isTestMode: appState.context?.isIsolatedTest ?? CommandLine.arguments.contains(DownloadsRuntimeContext.testModeArgument),
-                    sandboxRoot: appState.context?.sandboxRoot
-                )
+                if let context = appState.context {
+                    AppsView(isTestMode: context.isIsolatedTest, sandboxRoot: context.sandboxRoot)
+                } else {
+                    Text("Безопасный запуск Downloads недоступен")
+                        .foregroundStyle(.secondary)
+                }
             case .appearance:
                 AppearanceSettingsView()
             case nil:

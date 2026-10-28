@@ -1,0 +1,81 @@
+import Foundation
+import XCTest
+@testable import TactraApp
+
+final class LaunchSafetyTests: XCTestCase {
+    func testReviewBundleWithoutArgumentsCannotSelectRealMode() throws {
+        let project = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-project")
+        let bundle = project.appendingPathComponent("Tests/DownloadsSandbox/Review/SiloWell.app")
+        let metadata: [[String: Any]] = [[:], [TactraLaunchConfiguration.reviewKey: true]]
+        for info in metadata {
+            let config = try TactraLaunchConfiguration.resolve(arguments: ["Tactra"], bundleURL: bundle, info: info)
+            XCTAssertTrue(config.isIsolatedTest)
+            XCTAssertTrue(config.isReviewBuild)
+            XCTAssertEqual(config.projectRoot.path, project.path)
+        }
+    }
+
+    func testExplicitArgumentUsesIsolatedModeAndRegularPolicyStaysRegular() throws {
+        let home = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-home")
+        let bundle = URL(fileURLWithPath: "/SyntheticLaunchHome/Applications/SiloWell.app")
+        let test = try TactraLaunchConfiguration.resolve(
+            arguments: ["Tactra", "--downloads-test-mode"], bundleURL: bundle, info: [:], homeDirectory: home)
+        XCTAssertTrue(test.isIsolatedTest)
+        XCTAssertEqual(test.projectRoot.path, home.appendingPathComponent("Developer/Tactra").path)
+        let regular = try TactraLaunchConfiguration.resolve(
+            arguments: ["Tactra"], bundleURL: bundle, info: [:], homeDirectory: home)
+        XCTAssertFalse(regular.isIsolatedTest)
+        XCTAssertFalse(regular.isReviewBuild)
+    }
+
+    func testMarkedReviewOutsideSandboxAndMalformedFlagFailClosed() throws {
+        let bundle = URL(fileURLWithPath: "/SyntheticLaunchHome/Applications/SiloWell.app")
+        XCTAssertThrowsError(try TactraLaunchConfiguration.resolve(
+            arguments: ["Tactra"], bundleURL: bundle, info: [TactraLaunchConfiguration.reviewKey: true]))
+        XCTAssertThrowsError(try TactraLaunchConfiguration.resolve(
+            arguments: ["Tactra", "--downloads-test-mode=false"], bundleURL: bundle, info: [:]))
+    }
+
+    func testReviewRuntimeUsesSameSandboxForDownloadsAppsAndEngineProcess() throws {
+        let project = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-integrated")
+        let bundle = project.appendingPathComponent("Tests/DownloadsSandbox/Review/SiloWell.app")
+        let resources = bundle.appendingPathComponent("Contents/Resources")
+        let engine = resources.appendingPathComponent("Engine")
+        try FileManager.default.createDirectory(at: engine, withIntermediateDirectories: true)
+        for name in ["sort", "rename_journal", "safe_rename", "independent_history", "metadata_reader",
+                     "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
+            try Data().write(to: engine.appendingPathComponent(name + ".py"))
+        }
+        let config = try TactraLaunchConfiguration.resolve(arguments: ["Tactra"], bundleURL: bundle,
+                                                          info: [TactraLaunchConfiguration.reviewKey: true])
+        let context = try DownloadsRuntimeContext.launch(configuration: config, resourcesDirectory: resources)
+        XCTAssertTrue(context.isIsolatedTest)
+        XCTAssertEqual(context.downloadsDirectory.path, project.appendingPathComponent("Tests/DownloadsSandbox/Downloads").path)
+        XCTAssertTrue(context.validate(context.dataDirectory))
+        let process = SortEngineClient(context: context).makeProcess(arguments: ["--history"])
+        XCTAssertEqual(process.environment?["SMART_DOWNLOADS_DOWNLOADS"], context.downloadsDirectory.path)
+        XCTAssertEqual(process.environment?["SMART_DOWNLOADS_DATA"], context.dataDirectory.path)
+        XCTAssertEqual(process.environment?["SMART_DOWNLOADS_TEST_MODE"], "1")
+        XCTAssertEqual(process.environment?["TMPDIR"], context.temporaryDirectory.path)
+        XCTAssertEqual(AppsInventoryRoots.locations(isTestMode: context.isIsolatedTest, sandboxRoot: context.sandboxRoot),
+                       [context.sandboxRoot.appendingPathComponent("AppsInventoryReview/Fixtures", isDirectory: true)])
+    }
+
+    func testMissingEngineCannotFallBackToRegularRuntime() throws {
+        let project = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-no-engine")
+        let config = try TactraLaunchConfiguration.resolve(
+            arguments: ["Tactra"], bundleURL: project.appendingPathComponent("Tests/DownloadsSandbox/Review/SiloWell.app"), info: [:])
+        XCTAssertThrowsError(try DownloadsRuntimeContext.launch(configuration: config, resourcesDirectory: project))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: project.appendingPathComponent("Tests/DownloadsSandbox/Downloads").path))
+    }
+
+    func testAppsRejectSymlinkedAncestorAndInvalidTestRoot() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-apps-root")
+        let target = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-apps-target")
+        try FileManager.default.createDirectory(at: target.appendingPathComponent("Fixtures"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("AppsInventoryReview"), withDestinationURL: target)
+        XCTAssertTrue(AppsInventoryRoots.locations(isTestMode: true, sandboxRoot: root).isEmpty)
+        XCTAssertTrue(AppsInventoryRoots.locations(isTestMode: true, sandboxRoot: nil).isEmpty)
+        XCTAssertTrue(AppsInventoryRoots.locations(isTestMode: true, sandboxRoot: URL(fileURLWithPath: "/Applications")).isEmpty)
+    }
+}
