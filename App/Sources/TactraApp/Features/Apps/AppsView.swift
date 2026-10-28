@@ -21,31 +21,17 @@ struct AppsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(SiloWellLocalization.text("apps.title", locale: locale))
-                    .font(.title2.weight(.semibold))
-                Text(String(format: SiloWellLocalization.text("apps.count", locale: locale), inventory.items.count))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                if inventory.isLoading && inventory.hasLoaded {
-                    ProgressView().controlSize(.small)
-                }
-                Spacer()
-                Button { inventory.refresh(locale: locale) } label: {
-                    Label("apps.refresh", systemImage: "arrow.clockwise")
-                }
-                .labelStyle(.iconOnly)
-                .help(SiloWellLocalization.text("apps.refresh", locale: locale))
-                .disabled(inventory.isLoading)
-            }
-
+        VStack(spacing: 10) {
+            header
             backupActions
-            Text(SiloWellLocalization.text("apps.backup.hint", locale: locale))
-                .font(.caption).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if backupSaved {
-                Text(SiloWellLocalization.text("apps.backup.saved", locale: locale)).font(.caption)
+            if backup == nil {
+                Text(SiloWellLocalization.text("apps.backup.hint", locale: locale))
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if backupSaved {
+                    Text(SiloWellLocalization.text("apps.backup.saved", locale: locale))
+                        .font(.caption).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
 
             TextField(SiloWellLocalization.text("apps.search", locale: locale), text: $searchText)
@@ -99,7 +85,7 @@ struct AppsView: View {
             }
         }
         .padding(18)
-        .navigationTitle(SiloWellLocalization.text("apps.title", locale: locale))
+        .navigationTitle(SiloWellLocalization.text(backup == nil ? "apps.title" : "apps.backup.title", locale: locale))
         .alert(SiloWellLocalization.text("apps.backup.error.title", locale: locale),
                isPresented: Binding(get: { backupError != nil }, set: { if !$0 { backupError = nil } })) {
             Button(SiloWellLocalization.text("apps.backup.ok", locale: locale)) { backupError = nil }
@@ -111,12 +97,45 @@ struct AppsView: View {
         .onDisappear { inventory.cancelRefresh() }
     }
 
-    private var backupActions: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack { backupButtons }
-            VStack(alignment: .leading, spacing: 8) { backupButtons }
+    private var header: some View {
+        HStack(spacing: 6) {
+            if backup == nil {
+                Text(String(format: SiloWellLocalization.text("apps.count", locale: locale), inventory.items.count))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                if inventory.isLoading && inventory.hasLoaded {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            Spacer(minLength: 0)
+            if backup == nil {
+                Button { inventory.refresh(locale: locale) } label: {
+                    Label("apps.refresh", systemImage: "arrow.clockwise")
+                }
+                .labelStyle(.iconOnly)
+                .help(SiloWellLocalization.text("apps.refresh", locale: locale))
+                .accessibilityLabel(SiloWellLocalization.text("apps.refresh", locale: locale))
+                .disabled(inventory.isLoading)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var backupActions: some View {
+        if backup != nil {
+            HStack {
+                Button(SiloWellLocalization.text("apps.backup.back", locale: locale)) {
+                    backup = nil
+                    searchText = ""
+                }
+                Spacer(minLength: 0)
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack { backupButtons }
+                VStack(alignment: .leading, spacing: 8) { backupButtons }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     @ViewBuilder private var backupButtons: some View {
@@ -171,13 +190,15 @@ struct AppsView: View {
                 .frame(width: 36, height: 36)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 7) {
-                    Text(item.displayName).font(.body.weight(.medium)).lineLimit(1)
-                    Text(String(format: SiloWellLocalization.text("apps.version", locale: locale), item.version))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                Text(item.displayName)
+                    .font(.body.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
+                Text(String(format: SiloWellLocalization.text("apps.version", locale: locale), item.version))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Text(item.path)
                     .font(.caption)
                     .foregroundStyle(.secondary)
