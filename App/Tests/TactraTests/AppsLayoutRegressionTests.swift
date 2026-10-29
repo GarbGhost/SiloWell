@@ -15,8 +15,25 @@ final class AppsLayoutRegressionTests: XCTestCase {
 
         XCTAssertTrue(appsView.contains(".navigationTitle(SiloWellLocalization.text(backup == nil ? \"apps.title\" : \"apps.backup.title\""))
         XCTAssertTrue(appsView.contains("Button(SiloWellLocalization.text(\"apps.backup.back\""))
+        XCTAssertTrue(appsView.contains(".accessibilityHint(SiloWellLocalization.text(\"apps.backup.back.hint\""))
         XCTAssertTrue(appsView.contains("backup = nil"))
+        let returnAction = try XCTUnwrap(appsView.range(of: "Button(SiloWellLocalization.text(\"apps.backup.back\""))
+        let returnActionEnd = try XCTUnwrap(appsView.range(of: ".frame(maxWidth: .infinity, alignment: .leading)", range: returnAction.upperBound..<appsView.endIndex))
+        XCTAssertFalse(appsView[returnAction.lowerBound..<returnActionEnd.upperBound].contains("searchText = \"\""),
+                       "Returning to the list must keep the existing search state.")
         XCTAssertFalse(resultsView.contains("apps.backup.title"), "The comparison screen must not repeat the parent navigation title.")
+    }
+
+    func testReturnToAppsActionStaysOutsideScrollableComparisonContent() throws {
+        let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
+        let actions = try XCTUnwrap(source.range(of: "@ViewBuilder private var backupActions"))
+        let importPanel = try XCTUnwrap(source.range(of: "private func importBackup()"))
+        let actionSource = String(source[actions.lowerBound..<importPanel.lowerBound])
+
+        XCTAssertTrue(actionSource.contains("Button(SiloWellLocalization.text(\"apps.backup.back\""))
+        XCTAssertTrue(actionSource.contains(".frame(maxWidth: .infinity, alignment: .leading)"))
+        XCTAssertFalse(actionSource.contains("ScrollView"), "The return action must remain visible while comparison rows scroll.")
+        XCTAssertTrue(source.contains("ViewThatFits(in: .horizontal)"), "Import/export actions must adapt to narrow windows.")
     }
 
     func testAppNamesWrapAndBothListsKeepTheirOwnScrollRegion() throws {

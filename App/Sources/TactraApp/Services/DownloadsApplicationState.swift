@@ -53,6 +53,7 @@ final class DownloadsApplicationState: ObservableObject {
     @Published private(set) var menuScreen: TactraMenuScreen = .home
     let sandboxWatcher: SandboxWatcher?
     let liveDownloadsWatcher: SandboxWatcher?
+    let appsInventory: AppsInventoryModel?
 
     private var watcherSubscription: AnyCancellable?
 
@@ -92,8 +93,14 @@ final class DownloadsApplicationState: ObservableObject {
         guard let context else {
             sandboxWatcher = nil
             liveDownloadsWatcher = nil
+            appsInventory = nil
             return
         }
+
+        appsInventory = AppsInventoryModel(
+            isTestMode: context.isIsolatedTest,
+            sandboxRoot: context.sandboxRoot
+        )
 
         let isolatedContext: DownloadsRuntimeContext?
         if context.isIsolatedTest {

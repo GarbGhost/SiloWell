@@ -402,6 +402,9 @@
 "apps.empty" = "Приложения не найдены";
 "apps.noMatches" = "Совпадений нет";
 "apps.sourcesHint" = "Просматриваются только папки приложений.";
+"apps.error.noSources" = "Не настроена безопасная папка для чтения приложений.";
+"apps.loadError.title" = "Не удалось обновить список приложений";
+"apps.retry" = "Повторить";
 "apps.version" = "версия %@";
 "apps.sourceFolder" = "Папка: %@";
 "apps.issues.summary" = "Ошибки проверки: %d";
@@ -413,7 +416,8 @@
 /* Apps backup and comparison */
 "apps.backup.export" = "Создать резервную копию списка";
 "apps.backup.import" = "Загрузить список приложений";
-"apps.backup.back" = "К установленным приложениям";
+"apps.backup.back" = "Назад к приложениям";
+"apps.backup.back.hint" = "Вернуться к основному списку приложений.";
 "apps.backup.hint" = "Сохраняется только список программ, без самих приложений и их данных.";
 "apps.backup.saved" = "Список приложений сохранён.";
 "apps.backup.error.title" = "Не удалось обработать список";

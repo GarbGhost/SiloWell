@@ -39,6 +39,22 @@ final class SortHistoryPresentationTests: XCTestCase {
         XCTAssertEqual(SortHistoryOrder.ordered(rows, by: .oldestFirst).map(\.id), ["old", "new", "bad"])
     }
 
+    func testLargeHistorySortEvaluatesPerEntryMetadataOnceAndKeepsEveryRow() throws {
+        let rows = try (0..<5_000).map { index in
+            try item("entry-\(index)", "report-\(index).pdf", "2026-10-27T10:00:00Z")
+        }
+        var sizeLookupCount = 0
+
+        let ordered = SortHistoryOrder.ordered(rows, by: .newestFirst, fileSize: { _ in
+            sizeLookupCount += 1
+            return nil
+        })
+
+        XCTAssertEqual(ordered.count, rows.count)
+        XCTAssertEqual(Set(ordered.map(\.id)).count, rows.count)
+        XCTAssertEqual(sizeLookupCount, rows.count, "Sort keys must be prepared once per record, not inside the comparator.")
+    }
+
     func testNameSortUsesCaseInsensitiveLocaleAwareAlphabeticalOrder() throws {
         let rows = [
             try item("s", "sukoji.pdf", "2026-10-27T12:00:00Z", newName: "sukoji.pdf"),

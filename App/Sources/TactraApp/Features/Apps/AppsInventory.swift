@@ -96,9 +96,7 @@ enum AppsInventoryScanner {
             if isCancelled() { break }
             var rootIsDirectory: ObjCBool = false
             guard fileManager.fileExists(atPath: root.path, isDirectory: &rootIsDirectory) else {
-                if root.path.hasPrefix("/System/") || root.path == "/Applications" {
-                    issues.append(AppsInventoryIssue(path: root.path, message: "apps.error.unavailable"))
-                }
+                issues.append(AppsInventoryIssue(path: root.path, message: "apps.error.unavailable"))
                 continue
             }
             guard rootIsDirectory.boolValue, !isSymbolicLink(root),
@@ -249,8 +247,10 @@ final class AppsInventoryModel: ObservableObject {
     @Published private(set) var issues: [AppsInventoryIssue] = []
     @Published private(set) var isLoading = false
     @Published private(set) var hasLoaded = false
+    @Published private(set) var loadError: AppsInventoryIssue?
 
     private let roots: [URL]
+    private let scannerWasInjected: Bool
     private let scanner: @Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult
     private var refreshTask: Task<Void, Never>?
     private var generation = 0
@@ -261,6 +261,7 @@ final class AppsInventoryModel: ObservableObject {
         scanner: (@Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult)? = nil
     ) {
         roots = AppsInventoryRoots.locations(isTestMode: isTestMode, sandboxRoot: sandboxRoot)
+        scannerWasInjected = scanner != nil
         self.scanner = scanner ?? { roots, locale, isCancelled in
             let utilitiesRoots = isTestMode ? Set(roots.map(\.path)) : Set(["/System/Applications"])
             return AppsInventoryScanner.scan(roots: roots, locale: locale,
@@ -273,10 +274,18 @@ final class AppsInventoryModel: ObservableObject {
         let requestedGeneration = generation
         refreshTask?.cancel()
         isLoading = true
+        loadError = nil
         let scanner = self.scanner
+        let scannerWasInjected = self.scannerWasInjected
         refreshTask = Task { [weak self, roots] in
             let worker = Task.detached(priority: .userInitiated) {
-                scanner(roots, locale, { Task.isCancelled })
+                guard !roots.isEmpty || scannerWasInjected else {
+                    return AppsInventoryResult(
+                        items: [],
+                        issues: [AppsInventoryIssue(path: "", message: "apps.error.noSources")]
+                    )
+                }
+                return scanner(roots, locale, { Task.isCancelled })
             }
             let result = await withTaskCancellationHandler {
                 await worker.value
@@ -284,8 +293,12 @@ final class AppsInventoryModel: ObservableObject {
                 worker.cancel()
             }
             guard let self, !Task.isCancelled, self.generation == requestedGeneration else { return }
-            self.items = result.items
+            let failedWithoutResults = result.items.isEmpty && !result.issues.isEmpty
+            if !failedWithoutResults || self.items.isEmpty {
+                self.items = result.items
+            }
             self.issues = result.issues
+            self.loadError = failedWithoutResults ? result.issues.first : nil
             self.hasLoaded = true
             self.isLoading = false
         }

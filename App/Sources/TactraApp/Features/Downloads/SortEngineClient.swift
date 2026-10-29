@@ -49,7 +49,7 @@ struct SortHistoryResponse: Decodable {
     let operations: [SortHistoryItem]
 }
 
-struct SortHistoryItem: Decodable, Identifiable {
+struct SortHistoryItem: Decodable, Identifiable, Sendable {
     let id: String
     let oldName: String
     let newName: String
@@ -350,33 +350,43 @@ struct SortHistoryOrder: Equatable {
         locale: Locale = .current,
         fileSize: (SortHistoryItem) -> Int64? = { _ in nil }
     ) -> [SortHistoryItem] {
-        let indexed = Array(entries.enumerated())
-        return indexed.sorted { lhs, rhs in
+        let fractionalFormatter = ISO8601DateFormatter()
+        fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let wholeSecondsFormatter = ISO8601DateFormatter()
+        wholeSecondsFormatter.formatOptions = [.withInternetDateTime]
+        let prepared = entries.enumerated().map { index, item in
+            (
+                index: index,
+                item: item,
+                name: name(item),
+                date: fractionalFormatter.date(from: item.timestamp)
+                    ?? wholeSecondsFormatter.date(from: item.timestamp),
+                size: fileSize(item),
+                type: type(item)
+            )
+        }
+        return prepared.sorted { lhs, rhs in
             let comparison: ComparisonResult
             switch order.column {
             case .name:
-                comparison = compare(name(lhs.element), name(rhs.element), locale: locale)
+                comparison = compare(lhs.name, rhs.name, locale: locale)
             case .date:
-                comparison = compareOptional(
-                    date(from: lhs.element.timestamp), date(from: rhs.element.timestamp), ascending: order.ascending
-                )
+                comparison = compareOptional(lhs.date, rhs.date, ascending: order.ascending)
             case .size:
-                comparison = compareOptional(fileSize(lhs.element), fileSize(rhs.element), ascending: order.ascending)
+                comparison = compareOptional(lhs.size, rhs.size, ascending: order.ascending)
             case .type:
-                comparison = compareOptionalStrings(
-                    type(lhs.element), type(rhs.element), ascending: order.ascending, locale: locale
-                )
+                comparison = compareOptionalStrings(lhs.type, rhs.type, ascending: order.ascending, locale: locale)
             }
 
             if comparison == .orderedSame {
-                let nameComparison = compare(name(lhs.element), name(rhs.element), locale: locale)
-                return nameComparison == .orderedSame ? lhs.offset < rhs.offset : nameComparison == .orderedAscending
+                let nameComparison = compare(lhs.name, rhs.name, locale: locale)
+                return nameComparison == .orderedSame ? lhs.index < rhs.index : nameComparison == .orderedAscending
             }
             if order.column == .date || order.column == .size || order.column == .type {
                 return comparison == .orderedAscending
             }
             return order.ascending ? comparison == .orderedAscending : comparison == .orderedDescending
-        }.map(\.element)
+        }.map(\.item)
     }
 
     static func date(from timestamp: String) -> Date? {

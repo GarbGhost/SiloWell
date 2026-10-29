@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 struct AppsView: View {
     @Environment(\.locale) private var locale
-    @StateObject private var inventory: AppsInventoryModel
+    @ObservedObject private var inventory: AppsInventoryModel
     @State private var searchText = ""
     @State private var backup: AppsBackupDocument?
     @State private var backupError: String?
@@ -12,9 +12,9 @@ struct AppsView: View {
     @State private var issuesExpanded = false
     private let backupStore: AppsBackupFileStore
 
-    init(isTestMode: Bool, sandboxRoot: URL?) {
+    init(inventory: AppsInventoryModel, isTestMode: Bool, sandboxRoot: URL?) {
         backupStore = AppsBackupFileStore(isTestMode: isTestMode, sandboxRoot: sandboxRoot)
-        _inventory = StateObject(wrappedValue: AppsInventoryModel(isTestMode: isTestMode, sandboxRoot: sandboxRoot))
+        _inventory = ObservedObject(wrappedValue: inventory)
     }
 
     private var filteredItems: [AppsInventoryItem] {
@@ -39,12 +39,53 @@ struct AppsView: View {
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel(SiloWellLocalization.text("apps.search", locale: locale))
 
-            if inventory.isLoading && !inventory.hasLoaded {
+            if let loadError = inventory.loadError, !inventory.items.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    Label(loadErrorDescription(loadError), systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        inventory.refresh(locale: locale)
+                    } label: {
+                        Label("apps.retry", systemImage: "arrow.clockwise")
+                    }
+                    .labelStyle(.iconOnly)
+                    .help(SiloWellLocalization.text("apps.retry", locale: locale))
+                    .accessibilityLabel(SiloWellLocalization.text("apps.retry", locale: locale))
+                    .disabled(inventory.isLoading)
+                }
+            }
+
+            if let backup {
+                AppsBackupResultsView(document: backup, items: inventory.items, query: searchText)
+            } else if inventory.isLoading && inventory.items.isEmpty {
                 Spacer()
                 ProgressView(SiloWellLocalization.text("apps.loading", locale: locale))
                 Spacer()
-            } else if let backup {
-                AppsBackupResultsView(document: backup, items: inventory.items, query: searchText)
+            } else if let loadError = inventory.loadError, filteredItems.isEmpty {
+                Spacer()
+                VStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                    Text(SiloWellLocalization.text("apps.loadError.title", locale: locale))
+                        .font(.headline)
+                    Text(loadErrorDescription(loadError))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+                    Button {
+                        inventory.refresh(locale: locale)
+                    } label: {
+                        Label("apps.retry", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(inventory.isLoading)
+                }
+                .frame(maxWidth: .infinity)
+                Spacer()
             } else if filteredItems.isEmpty {
                 Spacer()
                 VStack(spacing: 8) {
@@ -133,9 +174,9 @@ struct AppsView: View {
             HStack {
                 Button(SiloWellLocalization.text("apps.backup.back", locale: locale)) {
                     backup = nil
-                    searchText = ""
                 }
-                Spacer(minLength: 0)
+                .accessibilityHint(SiloWellLocalization.text("apps.backup.back.hint", locale: locale))
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
             ViewThatFits(in: .horizontal) {
@@ -189,6 +230,12 @@ struct AppsView: View {
     private func showBackupError(_ error: Error) {
         backupSaved = false
         backupError = (error as? AppsBackupError ?? .io).localizationKey
+    }
+
+    private func loadErrorDescription(_ issue: AppsInventoryIssue) -> String {
+        let message = SiloWellLocalization.text(issue.message, locale: locale)
+        guard !issue.path.isEmpty else { return message }
+        return String(format: message, locale: locale, issue.path)
     }
 
     private func appRow(_ item: AppsInventoryItem) -> some View {

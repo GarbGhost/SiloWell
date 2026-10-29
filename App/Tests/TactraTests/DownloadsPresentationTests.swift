@@ -2,6 +2,24 @@ import XCTest
 @testable import TactraApp
 
 final class DownloadsPresentationTests: XCTestCase {
+    func testFileSystemEventCounterDoesNotPublishToEntireDownloadsScreen() throws {
+        let source = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/TactraApp/Features/Downloads/DownloadsView.swift")
+        let text = try String(contentsOf: source, encoding: .utf8)
+
+        XCTAssertTrue(text.contains("private(set) var events = 0"))
+        XCTAssertFalse(text.contains("@Published private(set) var events = 0"))
+        XCTAssertTrue(text.contains("SortHistoryFileMetadata.sizeBytes(\n                        for: entry"),
+                      "File sizes are collected during history refresh, on its utility queue.")
+        let fileSizeFormatter = try XCTUnwrap(text.range(of: "private func historyFileSize"))
+        let nextHelper = try XCTUnwrap(text.range(of: "private func sortedHistoryEntries", range: fileSizeFormatter.upperBound..<text.endIndex))
+        XCTAssertFalse(text[fileSizeFormatter.lowerBound..<nextHelper.lowerBound].contains("SortHistoryFileMetadata"),
+                       "Visible row formatting must not read file metadata synchronously.")
+    }
+
     func testPrimarySectionsHaveTheSameRequiredOrderInBothModes() {
         XCTAssertEqual(
             DownloadsPrimarySection.allCases,

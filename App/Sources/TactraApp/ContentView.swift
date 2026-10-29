@@ -34,8 +34,8 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                 }
             case .apps:
-                if let context = appState.context {
-                    AppsView(isTestMode: context.isIsolatedTest, sandboxRoot: context.sandboxRoot)
+                if let context = appState.context, let inventory = appState.appsInventory {
+                    AppsView(inventory: inventory, isTestMode: context.isIsolatedTest, sandboxRoot: context.sandboxRoot)
                 } else {
                     Text("Безопасный запуск Downloads недоступен")
                         .foregroundStyle(.secondary)

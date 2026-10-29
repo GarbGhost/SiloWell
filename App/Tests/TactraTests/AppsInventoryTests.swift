@@ -272,6 +272,61 @@ final class AppsInventoryTests: XCTestCase {
         XCTAssertTrue(model.issues.isEmpty)
     }
 
+    @MainActor
+    func testRefreshFailureKeepsLastGoodRowsAndSuccessfulRetryClearsError() async throws {
+        let calls = AppsRefreshCallCounter()
+        let previous = AppsInventoryItem(path: "/sandbox/Previous.app", bundleIdentifier: "test.previous",
+                                          displayName: "Previous", version: "1", sourcePath: "/sandbox")
+        let updated = AppsInventoryItem(path: "/sandbox/Updated.app", bundleIdentifier: "test.updated",
+                                        displayName: "Updated", version: "2", sourcePath: "/sandbox")
+        let issue = AppsInventoryIssue(path: "/sandbox/Fixtures", message: "apps.error.read")
+        let model = AppsInventoryModel(isTestMode: true, sandboxRoot: nil, scanner: { _, _, _ in
+            switch calls.next() {
+            case 1: AppsInventoryResult(items: [previous], issues: [])
+            case 2: AppsInventoryResult(items: [], issues: [issue])
+            default: AppsInventoryResult(items: [updated], issues: [])
+            }
+        })
+
+        model.refresh(locale: english)
+        for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertEqual(model.items, [previous])
+
+        model.refresh(locale: english)
+        for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertEqual(model.items, [previous], "A failed refresh must keep the last complete list visible.")
+        XCTAssertEqual(model.loadError, issue)
+
+        model.refresh(locale: russian)
+        for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertEqual(model.items, [updated])
+        XCTAssertNil(model.loadError)
+        XCTAssertTrue(model.issues.isEmpty)
+    }
+
+    @MainActor
+    func testMissingSandboxRootsSetARecoverableLoadError() async throws {
+        let model = AppsInventoryModel(isTestMode: true, sandboxRoot: nil)
+
+        model.refresh(locale: english)
+        for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
+
+        XCTAssertTrue(model.hasLoaded)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertEqual(model.loadError?.message, "apps.error.noSources")
+    }
+
+    func testSearchAndBackupComparisonHandleLargeSyntheticInventory() throws {
+        let items = (0..<5_000).map { index in
+            AppsInventoryItem(path: "/sandbox/App-\(index).app", bundleIdentifier: "test.app.\(index)",
+                              displayName: "Synthetic App \(index)", version: "1", sourcePath: "/sandbox")
+        }
+        let matches = AppsInventorySearch.filter(items, query: "Synthetic App 49")
+        XCTAssertEqual(matches.count, 111)
+        let document = try AppsBackupCodec.document(items: Array(items.prefix(1_000)))
+        XCTAssertEqual(AppsBackupMatcher.compare(document, with: items).count, 1_000)
+    }
+
     func testStableSortUsesLocalizedNameThenBundleIdentifierThenPath() throws {
         let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-stable-sort")
         _ = try makeApp(in: root, directoryName: "z.app", metadata: [

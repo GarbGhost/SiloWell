@@ -402,6 +402,9 @@
 "apps.empty" = "No apps found";
 "apps.noMatches" = "No matching apps";
 "apps.sourcesHint" = "Only Applications folders are scanned.";
+"apps.error.noSources" = "No safe folder is configured for reading apps.";
+"apps.loadError.title" = "Could not refresh the app list";
+"apps.retry" = "Try Again";
 "apps.version" = "v%@";
 "apps.sourceFolder" = "Folder: %@";
 "apps.issues.summary" = "Inventory warnings: %d";
@@ -413,7 +416,8 @@
 /* Apps backup and comparison */
 "apps.backup.export" = "Back up app list";
 "apps.backup.import" = "Load app list";
-"apps.backup.back" = "Back to installed apps";
+"apps.backup.back" = "Back to Apps";
+"apps.backup.back.hint" = "Return to the main app list.";
 "apps.backup.hint" = "Only the app list is saved, without applications or their data.";
 "apps.backup.saved" = "App list saved.";
 "apps.backup.error.title" = "Unable to process app list";

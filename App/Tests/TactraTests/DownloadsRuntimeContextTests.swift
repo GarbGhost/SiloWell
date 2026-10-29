@@ -152,6 +152,36 @@ final class DownloadsRuntimeContextTests: XCTestCase {
     }
 
     @MainActor
+    func testAppsInventoryModelRemainsStableWhenMainSectionChanges() throws {
+        let project = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .standardizedFileURL
+        let sandbox = project.appendingPathComponent("Tests/DownloadsSandbox", isDirectory: true)
+        let context = DownloadsRuntimeContext(
+            mode: .isolatedTest,
+            projectRoot: project,
+            downloadsDirectory: sandbox.appendingPathComponent("Downloads", isDirectory: true),
+            dataDirectory: sandbox.appendingPathComponent("Data", isDirectory: true),
+            temporaryDirectory: sandbox.appendingPathComponent("Temp", isDirectory: true),
+            sorterScript: project.appendingPathComponent("Engine/sort.py")
+        )
+        let appState = DownloadsApplicationState(context: context)
+        let inventory = try XCTUnwrap(appState.appsInventory)
+
+        appState.selectedMainSection = .apps
+        appState.selectedMainSection = .downloads
+        appState.selectedMainSection = .apps
+
+        XCTAssertTrue(appState.appsInventory === inventory)
+        XCTAssertEqual(appState.selectedMainSection, .apps)
+        XCTAssertEqual(AppsInventoryRoots.locations(isTestMode: true, sandboxRoot: context.sandboxRoot),
+                       [context.sandboxRoot.appendingPathComponent("AppsInventoryReview/Fixtures", isDirectory: true)])
+    }
+
+    @MainActor
     func testEnabledButStoppedWatcherIsReportedAsFailure() throws {
         let project = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

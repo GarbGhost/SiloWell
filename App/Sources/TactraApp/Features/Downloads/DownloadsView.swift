@@ -30,7 +30,9 @@ struct IsolatedDownloadsPreferenceStore: DownloadsPreferenceStore {
 
 @MainActor
 final class SandboxWatcher: ObservableObject {
-    @Published private(set) var events = 0
+    // Diagnostic counter is intentionally not published: filesystem events can arrive in bursts,
+    // and the collapsed diagnostics row must not invalidate the entire Downloads screen per event.
+    private(set) var events = 0
     @Published private(set) var lastCompletedDownload = "Пока нет"
     @Published private(set) var readinessStatus = "Ожидание загрузки"
 
@@ -890,6 +892,8 @@ struct DownloadsView: View {
     @State private var isScanningForDuplicates = false
     @State private var liveSortHistory: [SortHistoryItem] = []
     @State private var sandboxSortHistory: [SortHistoryItem] = []
+    @State private var liveSortHistorySizes: [String: Int64] = [:]
+    @State private var sandboxSortHistorySizes: [String: Int64] = [:]
     @State private var independentSandboxHistory: [SandboxIndependentHistoryItem] = []
     @State private var independentSandboxHistoryError: String?
     @State private var independentSandboxStatuses: [String: String] = [:]
@@ -946,6 +950,7 @@ struct DownloadsView: View {
                         historySection(
                             title: "История сортировки",
                             entries: sortHistorySource == .sandbox ? sandboxSortHistory : liveSortHistory,
+                            fileSizes: sortHistorySource == .sandbox ? sandboxSortHistorySizes : liveSortHistorySizes,
                             realMode: sortHistorySource == .live
                         )
                     }
@@ -1351,7 +1356,7 @@ struct DownloadsView: View {
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 13))
     }
 
-    private func historySection(title: String, entries: [SortHistoryItem], realMode: Bool) -> some View {
+    private func historySection(title: String, entries: [SortHistoryItem], fileSizes: [String: Int64], realMode: Bool) -> some View {
         DisclosureGroup(isExpanded: Binding(
             get: { disclosureState.sortHistoryExpanded },
             set: { disclosureState.sortHistoryExpanded = $0 }
@@ -1390,7 +1395,7 @@ struct DownloadsView: View {
                         .accessibilityHint(SiloWellLocalization.text(realMode ? "history.clear.hint" : "history.clear.testMode", locale: locale))
                     }
                 }
-                historyEntries(entries: sortedHistoryEntries(entries), realMode: realMode)
+                historyEntries(entries: sortedHistoryEntries(entries, fileSizes: fileSizes), fileSizes: fileSizes, realMode: realMode)
             }
             .padding(14)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 13))
@@ -1462,32 +1467,17 @@ struct DownloadsView: View {
         .frame(maxWidth: .infinity).padding(.vertical, 23).padding(.horizontal, 18)
     }
 
-    private func historyFileSize(_ entry: SortHistoryItem) -> String {
-        guard let bytes = SortHistoryFileMetadata.sizeBytes(
-            for: entry,
-            root: context.downloadsDirectory,
-            managedCategories: Set(categories.map(\.name))
-        ) else { return "—" }
+    private func historyFileSize(_ entry: SortHistoryItem, fileSizes: [String: Int64]) -> String {
+        guard let bytes = fileSizes[entry.id] else { return "—" }
         return SiloWellLocalization.bytes(bytes, locale: locale)
     }
 
-    private func sortedHistoryEntries(_ entries: [SortHistoryItem]) -> [SortHistoryItem] {
-        let managedCategories = Set(categories.map(\.name))
-        let sizes = Dictionary(
-            entries.compactMap { entry in
-                SortHistoryFileMetadata.sizeBytes(
-                    for: entry,
-                    root: context.downloadsDirectory,
-                    managedCategories: managedCategories
-                ).map { (entry.id, $0) }
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
+    private func sortedHistoryEntries(_ entries: [SortHistoryItem], fileSizes: [String: Int64]) -> [SortHistoryItem] {
         return SortHistoryOrder.ordered(
             entries,
             by: historyOrder,
             locale: locale,
-            fileSize: { sizes[$0.id] }
+            fileSize: { fileSizes[$0.id] }
         )
     }
 
@@ -1575,6 +1565,7 @@ struct DownloadsView: View {
     @ViewBuilder
     private func historyEntries(
         entries: [SortHistoryItem],
+        fileSizes: [String: Int64],
         realMode: Bool
     ) -> some View {
         if let message = historyErrors[realMode ? "real" : "sandbox"] {
@@ -1614,7 +1605,7 @@ struct DownloadsView: View {
                             Text(String(format: SiloWellLocalization.text("history.row.metadata", locale: locale),
                                         locale: locale,
                                         entry.formattedDate(locale: locale),
-                                        historyFileSize(entry),
+                                        historyFileSize(entry, fileSizes: fileSizes),
                                         extensionName.isEmpty ? "—" : extensionName))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -1894,6 +1885,8 @@ struct DownloadsView: View {
         let output = Pipe()
         process.standardOutput = output
         process.standardError = output
+        let historyRoot = operationContext.downloadsDirectory
+        let managedCategories = Set(categories.map(\.name))
 
         do {
             try process.run()
@@ -1906,14 +1899,26 @@ struct DownloadsView: View {
             let bytes = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             let decoded = try? JSONDecoder().decode(SortHistoryResponse.self, from: bytes)
+            let sizes = Dictionary(
+                (decoded?.operations ?? []).compactMap { entry in
+                    SortHistoryFileMetadata.sizeBytes(
+                        for: entry,
+                        root: historyRoot,
+                        managedCategories: managedCategories
+                    ).map { (entry.id, $0) }
+                },
+                uniquingKeysWith: { first, _ in first }
+            )
             let message = String(data: bytes, encoding: .utf8) ?? ""
             DispatchQueue.main.async {
                 let key = realMode ? "real" : "sandbox"
                 if process.terminationStatus == 0, let decoded {
                     if realMode {
                         liveSortHistory = decoded.operations
+                        liveSortHistorySizes = sizes
                     } else {
                         sandboxSortHistory = decoded.operations
+                        sandboxSortHistorySizes = sizes
                     }
                     historyErrors.removeValue(forKey: key)
                 } else {
