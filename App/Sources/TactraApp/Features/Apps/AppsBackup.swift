@@ -12,6 +12,20 @@ struct AppsBackupDocument: Codable, Equatable, Sendable {
     let applications: [AppsBackupEntry]
 }
 
+struct AppsBackupNavigationState: Equatable {
+    private(set) var comparisonDocument: AppsBackupDocument?
+
+    var isComparing: Bool { comparisonDocument != nil }
+
+    mutating func showComparison(_ document: AppsBackupDocument) {
+        comparisonDocument = document
+    }
+
+    mutating func returnToAppsList() {
+        comparisonDocument = nil
+    }
+}
+
 enum AppsBackupError: String, Error {
     case invalid, unsupported, tooLarge, unsafePath, io
     var localizationKey: String { "apps.backup.error.\(rawValue)" }

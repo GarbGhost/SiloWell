@@ -35,6 +35,28 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertTrue(AppsBackupMatcher.compare(empty, with: []).isEmpty)
     }
 
+    func testRepeatedImportCompareBackCycleReturnsToInventoryEachTime() throws {
+        let firstBackup = try document([item("First editor", id: "test.first")])
+        let secondBackup = try document([item("Second editor", id: "test.second")])
+        var navigation = AppsBackupNavigationState()
+
+        navigation.showComparison(firstBackup)
+        XCTAssertTrue(navigation.isComparing)
+        XCTAssertEqual(navigation.comparisonDocument, firstBackup)
+        XCTAssertEqual(AppsBackupMatcher.compare(firstBackup, with: [item()]).map(\.status), [.missing])
+        navigation.returnToAppsList()
+        XCTAssertFalse(navigation.isComparing)
+        XCTAssertNil(navigation.comparisonDocument)
+
+        navigation.showComparison(secondBackup)
+        XCTAssertTrue(navigation.isComparing)
+        XCTAssertEqual(navigation.comparisonDocument, secondBackup)
+        XCTAssertEqual(AppsBackupMatcher.compare(secondBackup, with: [item()]).map(\.status), [.missing])
+        navigation.returnToAppsList()
+        XCTAssertFalse(navigation.isComparing)
+        XCTAssertNil(navigation.comparisonDocument)
+    }
+
     func testUnicodeNormalizationEmojiAndLongName() throws {
         let name = "Планировщик 🎧 Cafe\u{301} " + String(repeating: "Я", count: 400)
         let decoded = try AppsBackupCodec.decode(AppsBackupCodec.encode(document([item(name)])))

@@ -198,15 +198,15 @@ final class AppsInventoryTests: XCTestCase {
         XCTAssertEqual(AppsInventoryScanner.scan(roots: [root]).items.first?.version, "—")
     }
 
-    func testReviewBuildUsesMonotonicVersionDefaults() throws {
+    func testReviewBuildRequiresExplicitMonotonicVersionAndBuild() throws {
         let projectRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let script = projectRoot.appendingPathComponent("Scripts/build-installable-review-app.sh")
         let source = try String(contentsOf: script, encoding: .utf8)
 
-        XCTAssertTrue(source.contains("VERSION=\"${SILOWELL_VERSION:-1.0.9}\""))
-        XCTAssertTrue(source.contains("BUILD_NUMBER=\"${SILOWELL_BUILD_NUMBER:-11}\""))
+        XCTAssertTrue(source.contains(": \"${SILOWELL_VERSION:?Set SILOWELL_VERSION explicitly"))
+        XCTAssertTrue(source.contains(": \"${SILOWELL_BUILD_NUMBER:?Set SILOWELL_BUILD_NUMBER explicitly"))
     }
 
     func testGeneratedManualReviewFixturesStayInsideTestModeAndPresentExpectedRows() throws {

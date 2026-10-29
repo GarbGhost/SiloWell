@@ -6,7 +6,7 @@ struct AppsView: View {
     @Environment(\.locale) private var locale
     @ObservedObject private var inventory: AppsInventoryModel
     @State private var searchText = ""
-    @State private var backup: AppsBackupDocument?
+    @State private var backupNavigation = AppsBackupNavigationState()
     @State private var backupError: String?
     @State private var backupSaved = false
     @State private var issuesExpanded = false
@@ -20,6 +20,8 @@ struct AppsView: View {
     private var filteredItems: [AppsInventoryItem] {
         AppsInventorySearch.filter(inventory.items, query: searchText)
     }
+
+    private var backup: AppsBackupDocument? { backupNavigation.comparisonDocument }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -59,7 +61,12 @@ struct AppsView: View {
             }
 
             if let backup {
-                AppsBackupResultsView(document: backup, items: inventory.items, query: searchText)
+                AppsBackupResultsView(
+                    document: backup,
+                    items: inventory.items,
+                    query: searchText,
+                    onReturnToApps: returnToAppsList
+                )
             } else if inventory.isLoading && inventory.items.isEmpty {
                 Spacer()
                 ProgressView(SiloWellLocalization.text("apps.loading", locale: locale))
@@ -170,15 +177,7 @@ struct AppsView: View {
     }
 
     @ViewBuilder private var backupActions: some View {
-        if backup != nil {
-            HStack {
-                Button(SiloWellLocalization.text("apps.backup.back", locale: locale)) {
-                    backup = nil
-                }
-                .accessibilityHint(SiloWellLocalization.text("apps.backup.back.hint", locale: locale))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        } else {
+        if backup == nil {
             ViewThatFits(in: .horizontal) {
                 HStack { backupButtons }
                 VStack(alignment: .leading, spacing: 8) { backupButtons }
@@ -192,12 +191,10 @@ struct AppsView: View {
             .disabled(!inventory.hasLoaded || inventory.isLoading)
         Button(SiloWellLocalization.text("apps.backup.import", locale: locale), action: importBackup)
             .disabled(!inventory.hasLoaded || inventory.isLoading)
-        if backup != nil {
-            Button(SiloWellLocalization.text("apps.backup.back", locale: locale)) {
-                backup = nil
-                searchText = ""
-            }
-        }
+    }
+
+    private func returnToAppsList() {
+        backupNavigation.returnToAppsList()
     }
 
     private func exportBackup() {
@@ -221,7 +218,7 @@ struct AppsView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let loaded = try backupStore.read(from: url)
-            backup = loaded
+            backupNavigation.showComparison(loaded)
             searchText = ""
             backupSaved = false
         } catch { showBackupError(error) }

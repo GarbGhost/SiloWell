@@ -20,6 +20,31 @@ final class DownloadsPresentationTests: XCTestCase {
                        "Visible row formatting must not read file metadata synchronously.")
     }
 
+    func testCategoryHoverStateIsIsolatedFromDownloadsScreenAndHasPerformanceSignposts() throws {
+        let source = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/TactraApp/Features/Downloads/DownloadsView.swift")
+        let text = try String(contentsOf: source, encoding: .utf8)
+        let screen = try XCTUnwrap(text.range(of: "struct DownloadsView: View"))
+        let card = try XCTUnwrap(text.range(of: "private struct DownloadsCategoryCard: View"))
+        let screenSource = String(text[screen.lowerBound..<card.lowerBound])
+        let cardEnd = try XCTUnwrap(text.range(of: "private struct DownloadsCategoryCardButtonStyle", range: card.upperBound..<text.endIndex))
+        let cardSource = String(text[card.lowerBound..<cardEnd.lowerBound])
+
+        XCTAssertFalse(screenSource.contains("hoveredCategory"),
+                       "Pointer movement over category tiles must not invalidate the full Downloads screen.")
+        XCTAssertTrue(cardSource.contains("@State private var isHovered = false"))
+        XCTAssertTrue(cardSource.contains(".onHover { hovering in"))
+        XCTAssertTrue(text.contains("name: \"Downloads body\""),
+                      "Instruments should expose Downloads body recomputation intervals.")
+        XCTAssertTrue(text.contains("name: \"Category hover\""),
+                      "Instruments should expose category hover activity while scrolling.")
+        XCTAssertTrue(cardSource.contains(".animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)"),
+                      "The existing hover animation must remain intact.")
+    }
+
     func testPrimarySectionsHaveTheSameRequiredOrderInBothModes() {
         XCTAssertEqual(
             DownloadsPrimarySection.allCases,

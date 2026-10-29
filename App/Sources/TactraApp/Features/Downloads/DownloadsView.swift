@@ -3,6 +3,11 @@ import Foundation
 import Dispatch
 import Darwin
 import AppKit
+import os
+
+private enum DownloadsUISignposts {
+    static let log = OSLog(subsystem: "com.tactra.app", category: "DownloadsUI")
+}
 
 private final class ReadinessWorker: @unchecked Sendable {
     private var readiness = FileReadiness()
@@ -882,9 +887,6 @@ struct DownloadsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
     @State private var categoryStatistics: [String: DownloadsCategoryFileStatistics] = [:]
-    @State private var hoveredCategory: String?
-    @FocusState private var focusedCategory: String?
-    @AccessibilityFocusState(for: .voiceOver) private var voiceOverFocusedCategory: String?
     @State private var isRefreshingCategoryStatistics = false
     @State private var categoryStatisticsRefreshID = UUID()
     @State private var duplicateGroups: [DuplicateFileGroup] = []
@@ -931,7 +933,10 @@ struct DownloadsView: View {
     }
 
     var body: some View {
-        ScrollView {
+        let bodySignpost = OSSignpostID(log: DownloadsUISignposts.log)
+        os_signpost(.begin, log: DownloadsUISignposts.log, name: "Downloads body", signpostID: bodySignpost)
+        defer { os_signpost(.end, log: DownloadsUISignposts.log, name: "Downloads body", signpostID: bodySignpost) }
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
                 if context.isIsolatedTest { testModeBanner }
                 overviewHeader
@@ -1157,92 +1162,17 @@ struct DownloadsView: View {
     }
 
     private func categoryCard(_ category: DownloadsCategory) -> some View {
-        let isCelebrating = categoryPulse?.category == category.name
-        let isHovered = hoveredCategory == category.name
-        let isFocused = focusedCategory == category.name || voiceOverFocusedCategory == category.name
         let statistics = categoryStatistics[category.name] ?? DownloadsCategoryFileStatistics(fileCount: 0, totalBytes: 0)
-        return Button {
-            openCategory(category)
-        } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    ZStack(alignment: .leading) {
-                        Image(systemName: category.symbol)
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(category.tint)
-                            .frame(width: 27, height: 27)
-                        if isCelebrating && !reduceMotion {
-                            Image(systemName: categoryPulse?.symbol ?? "doc")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(category.tint)
-                                .offset(x: categoryPulseArrived ? 18 : -11)
-                                .opacity(categoryPulseArrived ? 0 : 0.95)
-                            Capsule().fill(category.tint.opacity(categoryPulseArrived ? 0 : 0.45))
-                                .frame(width: 13, height: 2)
-                                .offset(x: categoryPulseArrived ? 8 : -17, y: 9)
-                        }
-                        if isCelebrating && reduceMotion {
-                            Circle().stroke(category.tint.opacity(0.65), lineWidth: 1.5)
-                                .frame(width: 25, height: 25)
-                                .transition(.opacity)
-                        }
-                    }
-                    Text(SiloWellLocalization.categoryName(for: category.name, locale: locale))
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-                Text(statistics.summary(locale: locale))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                category.tint.opacity((colorSchemeIsDark ? 0.12 : 0.07) + (isHovered ? 0.055 : 0)),
-                in: RoundedRectangle(cornerRadius: 12)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(
-                        category.tint.opacity(isFocused ? 0.72 : (isHovered ? 0.42 : 0.10)),
-                        lineWidth: isFocused ? 2 : 1
-                    )
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 12))
-            .scaleEffect(isHovered && !reduceMotion ? 1.01 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.7), value: categoryPulseArrived)
-        }
-        .buttonStyle(CategoryCardButtonStyle())
-        .focused($focusedCategory, equals: category.name)
-        .accessibilityFocused($voiceOverFocusedCategory, equals: category.name)
-        .focusable()
-        .onHover { hovering in
-            hoveredCategory = hovering ? category.name : (hoveredCategory == category.name ? nil : hoveredCategory)
-            if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-        }
-        .help(String(format: SiloWellLocalization.text("category.open", locale: locale), locale: locale, SiloWellLocalization.categoryName(for: category.name, locale: locale)))
-        .accessibilityLabel("\(SiloWellLocalization.categoryName(for: category.name, locale: locale)), \(statistics.summary(locale: locale))")
-        .accessibilityHint("Открывает существующую папку. Если папки нет, она не создаётся.")
+        return DownloadsCategoryCard(
+            category: category,
+            statistics: statistics.summary(locale: locale),
+            isCelebrating: categoryPulse?.category == category.name,
+            pulseSymbol: categoryPulse?.symbol ?? "doc",
+            pulseArrived: categoryPulseArrived,
+            locale: locale,
+            onOpen: { openCategory(category) }
+        )
     }
-
-    private struct CategoryCardButtonStyle: ButtonStyle {
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .opacity(configuration.isPressed ? 0.82 : 1)
-                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
-        }
-    }
-
-    @Environment(\.colorScheme) private var colorScheme
-    private var colorSchemeIsDark: Bool { colorScheme == .dark }
 
     private var duplicatesSection: some View {
         DisclosureGroup(isExpanded: Binding(
@@ -2102,6 +2032,108 @@ struct DownloadsView: View {
         guard let process = activeOperation, process.isRunning else { return }
         previewText = "Запрошена остановка. Проверяю результат операции…"
         process.terminate()
+    }
+}
+
+private struct DownloadsCategoryCard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isHovered = false
+    @FocusState private var isFocused: Bool
+    @AccessibilityFocusState(for: .voiceOver) private var isVoiceOverFocused: Bool
+
+    let category: DownloadsCategory
+    let statistics: String
+    let isCelebrating: Bool
+    let pulseSymbol: String
+    let pulseArrived: Bool
+    let locale: Locale
+    let onOpen: () -> Void
+
+    private var isFocusedOrVoiceOverFocused: Bool { isFocused || isVoiceOverFocused }
+
+    var body: some View {
+        Button(action: onOpen) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    ZStack(alignment: .leading) {
+                        Image(systemName: category.symbol)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(category.tint)
+                            .frame(width: 27, height: 27)
+                        if isCelebrating && !reduceMotion {
+                            Image(systemName: pulseSymbol)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(category.tint)
+                                .offset(x: pulseArrived ? 18 : -11)
+                                .opacity(pulseArrived ? 0 : 0.95)
+                            Capsule().fill(category.tint.opacity(pulseArrived ? 0 : 0.45))
+                                .frame(width: 13, height: 2)
+                                .offset(x: pulseArrived ? 8 : -17, y: 9)
+                        }
+                        if isCelebrating && reduceMotion {
+                            Circle().stroke(category.tint.opacity(0.65), lineWidth: 1.5)
+                                .frame(width: 25, height: 25)
+                                .transition(.opacity)
+                        }
+                    }
+                    Text(SiloWellLocalization.categoryName(for: category.name, locale: locale))
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                Text(statistics)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                category.tint.opacity((colorScheme == .dark ? 0.12 : 0.07) + (isHovered ? 0.055 : 0)),
+                in: RoundedRectangle(cornerRadius: 12)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(
+                        category.tint.opacity(isFocusedOrVoiceOverFocused ? 0.72 : (isHovered ? 0.42 : 0.10)),
+                        lineWidth: isFocusedOrVoiceOverFocused ? 2 : 1
+                    )
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .scaleEffect(isHovered && !reduceMotion ? 1.01 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.7), value: pulseArrived)
+        }
+        .buttonStyle(DownloadsCategoryCardButtonStyle())
+        .focused($isFocused)
+        .accessibilityFocused($isVoiceOverFocused)
+        .focusable()
+        .onHover { hovering in
+            os_signpost(.event, log: DownloadsUISignposts.log, name: "Category hover")
+            isHovered = hovering
+            if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+        }
+        .help(String(
+            format: SiloWellLocalization.text("category.open", locale: locale),
+            locale: locale,
+            SiloWellLocalization.categoryName(for: category.name, locale: locale)
+        ))
+        .accessibilityLabel("\(SiloWellLocalization.categoryName(for: category.name, locale: locale)), \(statistics)")
+        .accessibilityHint("Открывает существующую папку. Если папки нет, она не создаётся.")
+    }
+}
+
+private struct DownloadsCategoryCardButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
