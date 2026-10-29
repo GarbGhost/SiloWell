@@ -57,7 +57,7 @@ enum AppsSystemApplicationPolicy {
     private static let systemRoots = ["/System/Applications", "/System/Applications/Utilities"]
     private static let bundledAppleIdentifiers: Set<String> = [
         "com.apple.safari", "com.apple.mail", "com.apple.ical", "com.apple.addressbook",
-        "com.apple.notes", "com.apple.reminders", "com.apple.maps", "com.apple.imessage",
+        "com.apple.notes", "com.apple.reminders", "com.apple.maps", "com.apple.imessage", "com.apple.ichat",
         "com.apple.facetime", "com.apple.photos", "com.apple.music", "com.apple.tv",
         "com.apple.podcasts", "com.apple.news", "com.apple.home", "com.apple.stocks",
         "com.apple.voicememos", "com.apple.findmy", "com.apple.shortcuts", "com.apple.freeform",

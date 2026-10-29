@@ -251,6 +251,8 @@ final class AppsBackupTests: XCTestCase {
     func testExportOmitsBundledMacAppsButKeepsUserInstalledAppleAppsAndPackages() throws {
         let safari = AppsInventoryItem(path: "/Applications/Safari.app", bundleIdentifier: "com.apple.Safari",
                                        displayName: "Safari", version: "1", sourcePath: "/Applications")
+        let messages = AppsInventoryItem(path: "/Applications/Messages.app", bundleIdentifier: "com.apple.iChat",
+                                         displayName: "Messages", version: "1", sourcePath: "/Applications")
         let xcode = AppsInventoryItem(path: "/Applications/Xcode.app", bundleIdentifier: "com.apple.dt.Xcode",
                                       displayName: "Xcode", version: "16", sourcePath: "/Applications")
         let pages = AppsInventoryItem(path: "/Applications/Pages.app", bundleIdentifier: "com.apple.iWork.Pages",
@@ -260,7 +262,7 @@ final class AppsBackupTests: XCTestCase {
                                         version: "2", sourcePath: "npm", kind: .npmGlobal,
                                         managerIdentifier: "example", installationManager: .npmGlobal)
 
-        let exported = try document([safari, xcode, pages, thirdParty, package])
+        let exported = try document([safari, messages, xcode, pages, thirdParty, package])
 
         XCTAssertEqual(Set(exported.applications.compactMap(\.bundleIdentifier)),
                        ["com.apple.dt.Xcode", "com.apple.iWork.Pages", "com.vendor.editor"])
@@ -287,6 +289,7 @@ final class AppsBackupTests: XCTestCase {
     func testSystemRootIsExcludedButApplicationFolderIsNotExcludedAsAWhole() {
         XCTAssertTrue(AppsSystemApplicationPolicy.shouldExclude(path: "/System/Applications/Mail.app", bundleIdentifier: "com.apple.mail"))
         XCTAssertTrue(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Mail.app", bundleIdentifier: "com.apple.mail"))
+        XCTAssertTrue(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Messages.app", bundleIdentifier: "com.apple.iChat"))
         XCTAssertFalse(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Xcode.app", bundleIdentifier: "com.apple.dt.Xcode"))
         XCTAssertFalse(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Pages.app", bundleIdentifier: "com.apple.iWork.Pages"))
         XCTAssertFalse(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Editor.app", bundleIdentifier: "com.vendor.editor"))
