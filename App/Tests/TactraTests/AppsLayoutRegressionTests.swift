@@ -9,24 +9,22 @@ final class AppsLayoutRegressionTests: XCTestCase {
         return projectRoot.appendingPathComponent("Sources/TactraApp/Features/Apps", isDirectory: true)
     }
 
-    func testComparisonOwnsOneLocalizedReturnActionOutsideItsScrollRegion() throws {
+    func testComparisonReturnActionClearsWindowToolbarAboveScrollableResults() throws {
         let appsView = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
         let resultsView = try String(contentsOf: sources.appendingPathComponent("AppsBackupResultsView.swift"), encoding: .utf8)
 
-        XCTAssertTrue(appsView.contains(".navigationTitle(SiloWellLocalization.text(backup == nil ? \"apps.title\" : \"apps.backup.title\""))
-        XCTAssertFalse(appsView.contains("apps.backup.back"), "The parent must not create a second return control.")
-        XCTAssertTrue(appsView.contains("onReturnToApps: returnToAppsList"))
+        XCTAssertTrue(appsView.contains("if let backup {\n                comparisonView(backup)"))
+        XCTAssertTrue(appsView.contains(".padding(.top, 112)"), "The comparison content must begin below the window toolbar overlay.")
+        XCTAssertTrue(appsView.contains("private var comparisonReturnButton: some View"))
+        XCTAssertTrue(appsView.contains("Button(action: returnToAppsList)"))
+        XCTAssertTrue(appsView.contains(".buttonStyle(.borderedProminent)"))
+        XCTAssertTrue(appsView.contains(".accessibilityIdentifier(\"apps.backup.return\")"))
+        XCTAssertTrue(appsView.contains(".accessibilityLabel(SiloWellLocalization.text(\"apps.backup.back\", locale: locale))"))
+        XCTAssertTrue(appsView.contains("AppsBackupResultsView(document: document, items: inventory.items, query: searchText)"))
+        XCTAssertFalse(resultsView.contains("Button(action:"), "The results scroller must not own or obscure the return action.")
+        XCTAssertTrue(resultsView.contains("ScrollView {"))
         XCTAssertTrue(appsView.contains("backupNavigation.returnToAppsList()"))
         XCTAssertTrue(appsView.contains("backupNavigation.showComparison(loaded)"))
-        XCTAssertTrue(resultsView.contains("Button(action: onReturnToApps)"))
-        XCTAssertTrue(resultsView.contains("apps.backup.back.hint"))
-        XCTAssertTrue(resultsView.contains("apps.backup.return"))
-        XCTAssertFalse(resultsView.contains("apps.backup.title"), "The comparison screen must not repeat the parent navigation title.")
-
-        let returnAction = try XCTUnwrap(resultsView.range(of: "Button(action: onReturnToApps)"))
-        let scrollRegion = try XCTUnwrap(resultsView.range(of: "ScrollView {"))
-        XCTAssertLessThan(returnAction.lowerBound, scrollRegion.lowerBound,
-                          "The return control must stay in the fixed comparison header, above its scroll region.")
     }
 
     func testImportActionsAdaptToNarrowWindowsAndBackKeepsSearchState() throws {
@@ -41,7 +39,7 @@ final class AppsLayoutRegressionTests: XCTestCase {
     func testRepeatedImportAndBackAreWiredThroughTheNavigationState() throws {
         let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
         XCTAssertTrue(source.contains("backupNavigation.showComparison(loaded)"), "Import must enter the comparison state.")
-        XCTAssertTrue(source.contains("onReturnToApps: returnToAppsList"), "The visible comparison button must invoke the parent action.")
+        XCTAssertTrue(source.contains("Button(action: returnToAppsList)"), "The pinned comparison button must invoke the parent action.")
         XCTAssertTrue(source.contains("backupNavigation.returnToAppsList()"), "The parent action must restore the inventory state.")
     }
 

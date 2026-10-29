@@ -5,7 +5,6 @@ struct AppsBackupResultsView: View {
     let document: AppsBackupDocument
     let items: [AppsInventoryItem]
     let query: String
-    let onReturnToApps: () -> Void
 
     var body: some View {
         let rows = AppsBackupMatcher.compare(document, with: items)
@@ -15,14 +14,6 @@ struct AppsBackupResultsView: View {
                 || ($0.entry.bundleIdentifier?.localizedStandardContains(query) ?? false)
         }
         VStack(alignment: .leading, spacing: 10) {
-            Button(action: onReturnToApps) {
-                Label(SiloWellLocalization.text("apps.backup.back", locale: locale), systemImage: "chevron.left")
-            }
-            .buttonStyle(.bordered)
-            .accessibilityHint(SiloWellLocalization.text("apps.backup.back.hint", locale: locale))
-            .accessibilityIdentifier("apps.backup.return")
-            .frame(maxWidth: .infinity, alignment: .leading)
-
             Text(document.createdAt, style: .date)
                 .font(.caption)
                 .foregroundStyle(.secondary)

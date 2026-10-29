@@ -24,17 +24,62 @@ struct AppsView: View {
     private var backup: AppsBackupDocument? { backupNavigation.comparisonDocument }
 
     var body: some View {
+        Group {
+            if let backup {
+                comparisonView(backup)
+            } else {
+                appsListView
+            }
+        }
+        .padding(18)
+        .navigationTitle(SiloWellLocalization.text(backup == nil ? "apps.title" : "apps.backup.title", locale: locale))
+        .alert(SiloWellLocalization.text("apps.backup.error.title", locale: locale),
+               isPresented: Binding(get: { backupError != nil }, set: { if !$0 { backupError = nil } })) {
+            Button(SiloWellLocalization.text("apps.backup.ok", locale: locale)) { backupError = nil }
+        } message: {
+            Text(SiloWellLocalization.text(backupError ?? "apps.backup.error.io", locale: locale))
+        }
+        .onAppear { inventory.refresh(locale: locale) }
+        .onChange(of: locale.identifier) { _ in inventory.refresh(locale: locale) }
+        .onDisappear { inventory.cancelRefresh() }
+    }
+
+    private var comparisonReturnButton: some View {
+        Button(action: returnToAppsList) {
+            Label(SiloWellLocalization.text("apps.backup.back", locale: locale), systemImage: "chevron.left")
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.borderedProminent)
+        .accessibilityLabel(SiloWellLocalization.text("apps.backup.back", locale: locale))
+        .accessibilityHint(SiloWellLocalization.text("apps.backup.back.hint", locale: locale))
+        .accessibilityIdentifier("apps.backup.return")
+    }
+
+    private func comparisonView(_ document: AppsBackupDocument) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            comparisonReturnButton
+            TextField(SiloWellLocalization.text("apps.search", locale: locale), text: $searchText)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel(SiloWellLocalization.text("apps.search", locale: locale))
+
+            AppsBackupResultsView(document: document, items: inventory.items, query: searchText)
+        }
+        .padding(.top, 112)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var appsListView: some View {
         VStack(spacing: 10) {
             header
             backupActions
-            if backup == nil {
-                Text(SiloWellLocalization.text("apps.backup.hint", locale: locale))
-                    .font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if backupSaved {
-                    Text(SiloWellLocalization.text("apps.backup.saved", locale: locale))
-                        .font(.caption).frame(maxWidth: .infinity, alignment: .leading)
-                }
+            Text(SiloWellLocalization.text("apps.backup.hint", locale: locale))
+                .font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if backupSaved {
+                Text(SiloWellLocalization.text("apps.backup.saved", locale: locale))
+                    .font(.caption).frame(maxWidth: .infinity, alignment: .leading)
             }
 
             TextField(SiloWellLocalization.text("apps.search", locale: locale), text: $searchText)
@@ -60,14 +105,7 @@ struct AppsView: View {
                 }
             }
 
-            if let backup {
-                AppsBackupResultsView(
-                    document: backup,
-                    items: inventory.items,
-                    query: searchText,
-                    onReturnToApps: returnToAppsList
-                )
-            } else if inventory.isLoading && inventory.items.isEmpty {
+            if inventory.isLoading && inventory.items.isEmpty {
                 Spacer()
                 ProgressView(SiloWellLocalization.text("apps.loading", locale: locale))
                 Spacer()
@@ -140,17 +178,6 @@ struct AppsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(18)
-        .navigationTitle(SiloWellLocalization.text(backup == nil ? "apps.title" : "apps.backup.title", locale: locale))
-        .alert(SiloWellLocalization.text("apps.backup.error.title", locale: locale),
-               isPresented: Binding(get: { backupError != nil }, set: { if !$0 { backupError = nil } })) {
-            Button(SiloWellLocalization.text("apps.backup.ok", locale: locale)) { backupError = nil }
-        } message: {
-            Text(SiloWellLocalization.text(backupError ?? "apps.backup.error.io", locale: locale))
-        }
-        .onAppear { inventory.refresh(locale: locale) }
-        .onChange(of: locale.identifier) { _ in inventory.refresh(locale: locale) }
-        .onDisappear { inventory.cancelRefresh() }
     }
 
     private var header: some View {

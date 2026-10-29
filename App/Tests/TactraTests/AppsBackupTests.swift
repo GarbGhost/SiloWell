@@ -35,6 +35,32 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertTrue(AppsBackupMatcher.compare(empty, with: []).isEmpty)
     }
 
+    func testTwelveSavedAppsComparedWithTenInstalledAppsAcrossTwoReturnCycles() throws {
+        let saved = (1...12).map { index in
+            item("Saved app \(index)", id: "test.saved.\(index)")
+        }
+        let installed = (1...10).map { index in
+            item("Installed app \(index)", id: "test.saved.\(index)")
+        }
+        let backup = try document(saved)
+        let encoded = try AppsBackupCodec.encode(backup)
+        let imported = try AppsBackupCodec.decode(encoded)
+        var navigation = AppsBackupNavigationState()
+
+        for _ in 0..<2 {
+            navigation.showComparison(imported)
+            XCTAssertTrue(navigation.isComparing)
+            let rows = AppsBackupMatcher.compare(try XCTUnwrap(navigation.comparisonDocument), with: installed)
+            XCTAssertEqual(rows.count, 12)
+            XCTAssertEqual(rows.filter { $0.status == .installed }.count, 10)
+            XCTAssertEqual(rows.filter { $0.status == .missing }.count, 2)
+
+            navigation.returnToAppsList()
+            XCTAssertFalse(navigation.isComparing)
+            XCTAssertNil(navigation.comparisonDocument)
+        }
+    }
+
     func testRepeatedImportCompareBackCycleReturnsToInventoryEachTime() throws {
         let firstBackup = try document([item("First editor", id: "test.first")])
         let secondBackup = try document([item("Second editor", id: "test.second")])
