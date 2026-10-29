@@ -435,6 +435,22 @@ final class AppsInventoryTests: XCTestCase {
         XCTAssertTrue(AppsInventoryRoots.locations(isTestMode: true, sandboxRoot: nil).isEmpty)
     }
 
+    func testScannerSkipsSystemApplicationRootsBeforeReadingDirectories() {
+        var inspected: [String] = []
+        let result = AppsInventoryScanner.scan(
+            roots: [URL(fileURLWithPath: "/System/Applications"),
+                    URL(fileURLWithPath: "/System/Applications/Utilities")],
+            directoryReader: { url in
+                inspected.append(url.path)
+                return []
+            }
+        )
+
+        XCTAssertTrue(inspected.isEmpty)
+        XCTAssertTrue(result.items.isEmpty)
+        XCTAssertTrue(result.issues.isEmpty)
+    }
+
     @MainActor
     func testOverlappingRefreshCancelsOlderWorkAndAppliesLatestError() async throws {
         let box = AppsRefreshCallCounter()

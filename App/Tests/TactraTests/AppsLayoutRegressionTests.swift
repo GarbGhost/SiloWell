@@ -9,43 +9,35 @@ final class AppsLayoutRegressionTests: XCTestCase {
         return projectRoot.appendingPathComponent("Sources/TactraApp/Features/Apps", isDirectory: true)
     }
 
-    func testComparisonReturnActionClearsWindowToolbarAboveScrollableResults() throws {
+    func testComparisonUsesInSectionPickerBelowStableAppsToolbarTitle() throws {
         let appsView = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
         let resultsView = try String(contentsOf: sources.appendingPathComponent("AppsBackupResultsView.swift"), encoding: .utf8)
 
-        XCTAssertTrue(appsView.contains("if let backup {\n                comparisonView(backup)"))
-        XCTAssertTrue(appsView.contains(".accessibilityIdentifier(\"apps.backup.pinnedHeader\")"))
-        XCTAssertFalse(appsView.contains(".padding(.top, 112)"), "The return action must not be hidden by a large offset below the toolbar.")
-        XCTAssertTrue(appsView.contains("private var comparisonReturnButton: some View"))
-        XCTAssertTrue(appsView.contains("Button(action: returnToAppsList)"))
-        XCTAssertTrue(appsView.contains(".buttonStyle(.borderedProminent)"))
-        XCTAssertTrue(appsView.contains(".accessibilityIdentifier(\"apps.backup.return\")"))
-        XCTAssertTrue(appsView.contains(".accessibilityLabel(SiloWellLocalization.text(\"apps.backup.back\", locale: locale))"))
+        XCTAssertTrue(appsView.contains("if backup != nil"))
+        XCTAssertTrue(appsView.contains(".pickerStyle(.segmented)"))
+        XCTAssertTrue(appsView.contains(".accessibilityIdentifier(\"apps.backup.sectionPicker\")"))
+        XCTAssertTrue(appsView.contains(".navigationTitle(SiloWellLocalization.text(\"apps.title\", locale: locale))"))
+        XCTAssertFalse(appsView.contains("apps.backup.return"), "Comparison must not depend on a toolbar-overlapped back button.")
         XCTAssertTrue(appsView.contains("AppsBackupResultsView(document: document, items: inventory.items, query: searchText, issues: inventory.issues)"))
-        let pinnedHeader = try XCTUnwrap(appsView.range(of: "apps.backup.pinnedHeader"))
         let resultScroll = try XCTUnwrap(resultsView.range(of: "ScrollView {"))
-        XCTAssertLessThan(pinnedHeader.lowerBound, appsView.endIndex)
         XCTAssertLessThan(resultScroll.lowerBound, resultsView.endIndex)
-        XCTAssertFalse(resultsView.contains("Button(action:"), "The results scroller must not own or obscure the return action.")
         XCTAssertTrue(resultsView.contains("ScrollView {"))
-        XCTAssertTrue(appsView.contains("backupNavigation.returnToAppsList()"))
         XCTAssertTrue(appsView.contains("backupNavigation.showComparison(loaded)"))
     }
 
-    func testImportActionsAdaptToNarrowWindowsAndBackKeepsSearchState() throws {
+    func testImportActionsAdaptToNarrowWindowsAndSwitchingKeepsSearchState() throws {
         let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
         XCTAssertTrue(source.contains("ViewThatFits(in: .horizontal)"), "Import/export actions must adapt to narrow windows.")
-        let returnMethod = try XCTUnwrap(source.range(of: "private func returnToAppsList()"))
-        let nextMethod = try XCTUnwrap(source.range(of: "private func exportBackup()", range: returnMethod.upperBound..<source.endIndex))
-        XCTAssertFalse(source[returnMethod.lowerBound..<nextMethod.lowerBound].contains("searchText"),
-                       "Returning to Apps keeps the current search text.")
+        let importMethod = try XCTUnwrap(source.range(of: "private func importBackup()"))
+        XCTAssertFalse(source[importMethod.lowerBound..<source.endIndex].contains("searchText = \"\""),
+                       "Importing or switching sections must keep the current search.")
+        XCTAssertTrue(source.contains("backupNavigation.select($0)"))
     }
 
     func testRepeatedImportAndBackAreWiredThroughTheNavigationState() throws {
         let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
         XCTAssertTrue(source.contains("backupNavigation.showComparison(loaded)"), "Import must enter the comparison state.")
-        XCTAssertTrue(source.contains("Button(action: returnToAppsList)"), "The pinned comparison button must invoke the parent action.")
-        XCTAssertTrue(source.contains("backupNavigation.returnToAppsList()"), "The parent action must restore the inventory state.")
+        XCTAssertTrue(source.contains("backupNavigation.select($0)"), "The segment must switch between the list and comparison.")
     }
 
     func testAppNamesWrapAndBothListsKeepTheirOwnScrollRegion() throws {

@@ -436,6 +436,9 @@
 "apps.backup.import" = "Загрузить список приложений";
 "apps.backup.back" = "Назад к приложениям";
 "apps.backup.back.hint" = "Вернуться к основному списку приложений.";
+"apps.backup.sectionPicker" = "Раздел приложений";
+"apps.backup.installedTab" = "Установленные";
+"apps.backup.comparisonTab" = "Сравнение";
 "apps.backup.hint" = "Сохраняются имена, версии, идентификаторы и источники установки. Программы и их данные не копируются.";
 "apps.backup.saved" = "Список приложений сохранён.";
 "apps.backup.error.title" = "Не удалось обработать список";

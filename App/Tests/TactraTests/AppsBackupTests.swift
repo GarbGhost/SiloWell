@@ -58,7 +58,8 @@ final class AppsBackupTests: XCTestCase {
 
             navigation.returnToAppsList()
             XCTAssertFalse(navigation.isComparing)
-            XCTAssertNil(navigation.comparisonDocument)
+            XCTAssertEqual(navigation.comparisonDocument, imported, "Switching tabs must retain the imported backup.")
+            navigation.select(.comparison)
         }
     }
 
@@ -73,7 +74,7 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertEqual(AppsBackupMatcher.compare(firstBackup, with: [item()]).map(\.status), [.missing])
         navigation.returnToAppsList()
         XCTAssertFalse(navigation.isComparing)
-        XCTAssertNil(navigation.comparisonDocument)
+        XCTAssertEqual(navigation.comparisonDocument, firstBackup)
 
         navigation.showComparison(secondBackup)
         XCTAssertTrue(navigation.isComparing)
@@ -81,7 +82,9 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertEqual(AppsBackupMatcher.compare(secondBackup, with: [item()]).map(\.status), [.missing])
         navigation.returnToAppsList()
         XCTAssertFalse(navigation.isComparing)
-        XCTAssertNil(navigation.comparisonDocument)
+        XCTAssertEqual(navigation.comparisonDocument, secondBackup)
+        navigation.select(.comparison)
+        XCTAssertTrue(navigation.isComparing)
     }
 
     func testUnicodeNormalizationEmojiAndLongName() throws {
@@ -243,5 +246,50 @@ final class AppsBackupTests: XCTestCase {
             AppsInventoryIssue(path: "", message: "apps.error.managerMissing", kind: .homebrewCask)
         ]).map(\.status), [.review])
         XCTAssertEqual(AppsBackupMatcher.compare(backup, with: []).map(\.status), [.missing])
+    }
+
+    func testExportOmitsBundledMacAppsButKeepsUserInstalledAppleAppsAndPackages() throws {
+        let safari = AppsInventoryItem(path: "/Applications/Safari.app", bundleIdentifier: "com.apple.Safari",
+                                       displayName: "Safari", version: "1", sourcePath: "/Applications")
+        let xcode = AppsInventoryItem(path: "/Applications/Xcode.app", bundleIdentifier: "com.apple.dt.Xcode",
+                                      displayName: "Xcode", version: "16", sourcePath: "/Applications")
+        let pages = AppsInventoryItem(path: "/Applications/Pages.app", bundleIdentifier: "com.apple.iWork.Pages",
+                                      displayName: "Pages", version: "14", sourcePath: "/Applications")
+        let thirdParty = item("Editor", id: "com.vendor.editor")
+        let package = AppsInventoryItem(path: "package://npm/example", bundleIdentifier: "", displayName: "example",
+                                        version: "2", sourcePath: "npm", kind: .npmGlobal,
+                                        managerIdentifier: "example", installationManager: .npmGlobal)
+
+        let exported = try document([safari, xcode, pages, thirdParty, package])
+
+        XCTAssertEqual(Set(exported.applications.compactMap(\.bundleIdentifier)),
+                       ["com.apple.dt.Xcode", "com.apple.iWork.Pages", "com.vendor.editor"])
+        XCTAssertTrue(exported.applications.contains { $0.managerIdentifier == "example" })
+    }
+
+    func testImportedV1AndV2ComparisonHidesBuiltInsWithoutMutatingDocuments() throws {
+        let safari = AppsBackupEntry(name: "Safari", bundleIdentifier: "com.apple.Safari", version: "1")
+        let xcodeV1 = AppsBackupEntry(name: "Xcode", bundleIdentifier: "com.apple.dt.Xcode", version: "16")
+        let legacy = AppsBackupDocument(schemaVersion: 1, createdAt: date, applications: [safari, xcodeV1])
+        XCTAssertEqual(legacy.applications.count, 2)
+        XCTAssertEqual(AppsBackupMatcher.compare(legacy, with: []).map(\.entry.name), ["Xcode"])
+
+        let modern = try AppsBackupCodec.decode(Data("""
+        {"schemaVersion":2,"createdAt":"2023-11-14T22:13:20Z","applications":[
+          {"name":"Safari","bundleIdentifier":"com.apple.Safari","version":"1","kind":"macOSApplication"},
+          {"name":"Pages","bundleIdentifier":"com.apple.iWork.Pages","version":"14","kind":"macOSApplication"},
+          {"name":"npm package","version":"2","kind":"npmGlobal","managerIdentifier":"npm-package"}]}
+        """.utf8))
+        XCTAssertEqual(modern.applications.count, 3)
+        XCTAssertEqual(AppsBackupMatcher.compare(modern, with: []).map(\.entry.name), ["Pages", "npm package"])
+    }
+
+    func testSystemRootIsExcludedButApplicationFolderIsNotExcludedAsAWhole() {
+        XCTAssertTrue(AppsSystemApplicationPolicy.shouldExclude(path: "/System/Applications/Mail.app", bundleIdentifier: "com.apple.mail"))
+        XCTAssertTrue(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Mail.app", bundleIdentifier: "com.apple.mail"))
+        XCTAssertFalse(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Xcode.app", bundleIdentifier: "com.apple.dt.Xcode"))
+        XCTAssertFalse(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Pages.app", bundleIdentifier: "com.apple.iWork.Pages"))
+        XCTAssertFalse(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Editor.app", bundleIdentifier: "com.vendor.editor"))
+        XCTAssertFalse(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Unclassified Apple.app", bundleIdentifier: "com.apple.user-installed"))
     }
 }

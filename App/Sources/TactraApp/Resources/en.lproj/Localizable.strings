@@ -436,6 +436,9 @@
 "apps.backup.import" = "Load app list";
 "apps.backup.back" = "Back to Apps";
 "apps.backup.back.hint" = "Return to the main app list.";
+"apps.backup.sectionPicker" = "Apps section";
+"apps.backup.installedTab" = "Installed";
+"apps.backup.comparisonTab" = "Comparison";
 "apps.backup.hint" = "Names, versions, identifiers, and installation sources are saved. Software and its data are not copied.";
 "apps.backup.saved" = "App list saved.";
 "apps.backup.error.title" = "Unable to process app list";

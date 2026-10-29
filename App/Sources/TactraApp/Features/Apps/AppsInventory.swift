@@ -50,6 +50,42 @@ enum AppsInventorySearch {
     }
 }
 
+/// Explicitly excludes the macOS apps shipped by Apple while retaining user-installed
+/// Apple software such as Xcode, Pages, Numbers, Keynote, iMovie, and Final Cut Pro.
+/// Entries without a known system bundle ID are retained to avoid false positives.
+enum AppsSystemApplicationPolicy {
+    private static let systemRoots = ["/System/Applications", "/System/Applications/Utilities"]
+    private static let bundledAppleIdentifiers: Set<String> = [
+        "com.apple.safari", "com.apple.mail", "com.apple.ical", "com.apple.addressbook",
+        "com.apple.notes", "com.apple.reminders", "com.apple.maps", "com.apple.imessage",
+        "com.apple.facetime", "com.apple.photos", "com.apple.music", "com.apple.tv",
+        "com.apple.podcasts", "com.apple.news", "com.apple.home", "com.apple.stocks",
+        "com.apple.voicememos", "com.apple.findmy", "com.apple.shortcuts", "com.apple.freeform",
+        "com.apple.weather", "com.apple.clock", "com.apple.systempreferences",
+        "com.apple.appstore", "com.apple.books", "com.apple.chess", "com.apple.preview",
+        "com.apple.quicktimeplayerx", "com.apple.textedit", "com.apple.stickies",
+        "com.apple.fontbook", "com.apple.dictionary", "com.apple.calculator", "com.apple.terminal",
+        "com.apple.activitymonitor", "com.apple.console", "com.apple.diskutility",
+        "com.apple.migrationassistant", "com.apple.screenshot", "com.apple.voiceoverutility",
+        "com.apple.digitalcolormeter", "com.apple.grapher", "com.apple.scripteditor2",
+        "com.apple.automator", "com.apple.archiveutility", "com.apple.image_capture",
+        "com.apple.photobooth", "com.apple.siri"
+    ]
+
+    static func shouldExclude(path: String, bundleIdentifier: String?) -> Bool {
+        let normalizedPath = URL(fileURLWithPath: path).standardizedFileURL.path
+        if systemRoots.contains(where: { normalizedPath == $0 || normalizedPath.hasPrefix($0 + "/") }) {
+            return true
+        }
+        return shouldExclude(bundleIdentifier: bundleIdentifier)
+    }
+
+    static func shouldExclude(bundleIdentifier: String?) -> Bool {
+        guard let bundleIdentifier else { return false }
+        return bundledAppleIdentifiers.contains(bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+}
+
 enum AppsInventoryRoots {
     static func locations(
         isTestMode: Bool,
@@ -106,6 +142,7 @@ enum AppsInventoryScanner {
 
         for root in roots {
             if isCancelled() { break }
+            if AppsSystemApplicationPolicy.shouldExclude(path: root.path, bundleIdentifier: nil) { continue }
             var rootIsDirectory: ObjCBool = false
             guard fileManager.fileExists(atPath: root.path, isDirectory: &rootIsDirectory) else {
                 issues.append(AppsInventoryIssue(path: root.path, message: "apps.error.unavailable"))
@@ -200,6 +237,8 @@ enum AppsInventoryScanner {
             issues.append(AppsInventoryIssue(path: appURL.path, message: "apps.error.metadata"))
             return
         }
+
+        guard !AppsSystemApplicationPolicy.shouldExclude(path: canonicalApp.path, bundleIdentifier: identifier) else { return }
 
         let localization = localizedInfoPlist(in: appURL, locale: locale)
         let name = nonEmptyString(localization["CFBundleDisplayName"])

@@ -24,15 +24,30 @@ struct AppsView: View {
     private var backup: AppsBackupDocument? { backupNavigation.comparisonDocument }
 
     var body: some View {
-        Group {
-            if let backup {
+        VStack(alignment: .leading, spacing: 10) {
+            if backup != nil {
+                Picker(SiloWellLocalization.text("apps.backup.sectionPicker", locale: locale),
+                       selection: Binding(
+                        get: { backupNavigation.section },
+                        set: { backupNavigation.select($0) }
+                       )) {
+                    Text(SiloWellLocalization.text("apps.backup.installedTab", locale: locale))
+                        .tag(AppsBackupNavigationState.Section.installed)
+                    Text(SiloWellLocalization.text("apps.backup.comparisonTab", locale: locale))
+                        .tag(AppsBackupNavigationState.Section.comparison)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityLabel(SiloWellLocalization.text("apps.backup.sectionPicker", locale: locale))
+                .accessibilityIdentifier("apps.backup.sectionPicker")
+            }
+            if backupNavigation.isComparing, let backup {
                 comparisonView(backup)
             } else {
                 appsListView
             }
         }
         .padding(18)
-        .navigationTitle(SiloWellLocalization.text(backup == nil ? "apps.title" : "apps.backup.title", locale: locale))
+        .navigationTitle(SiloWellLocalization.text("apps.title", locale: locale))
         .alert(SiloWellLocalization.text("apps.backup.error.title", locale: locale),
                isPresented: Binding(get: { backupError != nil }, set: { if !$0 { backupError = nil } })) {
             Button(SiloWellLocalization.text("apps.backup.ok", locale: locale)) { backupError = nil }
@@ -44,33 +59,14 @@ struct AppsView: View {
         .onDisappear { inventory.cancelRefresh() }
     }
 
-    private var comparisonReturnButton: some View {
-        Button(action: returnToAppsList) {
-            Label(SiloWellLocalization.text("apps.backup.back", locale: locale), systemImage: "chevron.left")
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .buttonStyle(.borderedProminent)
-        .accessibilityLabel(SiloWellLocalization.text("apps.backup.back", locale: locale))
-        .accessibilityHint(SiloWellLocalization.text("apps.backup.back.hint", locale: locale))
-        .accessibilityIdentifier("apps.backup.return")
-    }
-
     private func comparisonView(_ document: AppsBackupDocument) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(spacing: 10) {
-                comparisonReturnButton
-                TextField(SiloWellLocalization.text("apps.search", locale: locale), text: $searchText)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel(SiloWellLocalization.text("apps.search", locale: locale))
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("apps.backup.pinnedHeader")
+            TextField(SiloWellLocalization.text("apps.search", locale: locale), text: $searchText)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel(SiloWellLocalization.text("apps.search", locale: locale))
+                .accessibilityIdentifier("apps.search")
             AppsBackupResultsView(document: document, items: inventory.items, query: searchText, issues: inventory.issues)
         }
-        .padding(.top, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
@@ -240,10 +236,6 @@ struct AppsView: View {
             .disabled(!inventory.hasLoaded || inventory.isLoading)
     }
 
-    private func returnToAppsList() {
-        backupNavigation.returnToAppsList()
-    }
-
     private func exportBackup() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
@@ -266,7 +258,6 @@ struct AppsView: View {
         do {
             let loaded = try backupStore.read(from: url)
             backupNavigation.showComparison(loaded)
-            searchText = ""
             backupSaved = false
         } catch { showBackupError(error) }
     }

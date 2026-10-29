@@ -16,17 +16,32 @@ struct AppsBackupDocument: Codable, Equatable, Sendable {
 }
 
 struct AppsBackupNavigationState: Equatable {
-    private(set) var comparisonDocument: AppsBackupDocument?
+    enum Section: String, CaseIterable, Identifiable {
+        case installed
+        case comparison
 
-    var isComparing: Bool { comparisonDocument != nil }
+        var id: String { rawValue }
+    }
+
+    private(set) var comparisonDocument: AppsBackupDocument?
+    private(set) var section: Section = .installed
+
+    var isComparing: Bool { section == .comparison && comparisonDocument != nil }
+
+    mutating func select(_ section: Section) {
+        guard section == .installed || comparisonDocument != nil else { return }
+        self.section = section
+    }
 
     mutating func showComparison(_ document: AppsBackupDocument) {
         comparisonDocument = document
+        section = .comparison
     }
 
     mutating func returnToAppsList() {
-        comparisonDocument = nil
+        section = .installed
     }
+
 }
 
 enum AppsBackupError: String, Error {
@@ -40,7 +55,9 @@ enum AppsBackupCodec {
     static let maxStringBytes = 2_048
 
     static func document(items: [AppsInventoryItem], date: Date = Date()) throws -> AppsBackupDocument {
-        try validated(AppsBackupDocument(schemaVersion: 2, createdAt: date, applications: items.map {
+        try validated(AppsBackupDocument(schemaVersion: 2, createdAt: date, applications: items.filter {
+            !AppsSystemApplicationPolicy.shouldExclude(path: $0.path, bundleIdentifier: $0.bundleIdentifier)
+        }.map {
             AppsBackupEntry(name: $0.displayName, bundleIdentifier: $0.bundleIdentifier.isEmpty ? nil : $0.bundleIdentifier,
                             version: $0.version, kind: $0.kind, managerIdentifier: $0.managerIdentifier,
                             installationManager: $0.installationManager)
@@ -120,14 +137,20 @@ enum AppsBackupMatcher {
         with items: [AppsInventoryItem],
         issues: [AppsInventoryIssue] = []
     ) -> [AppsBackupComparison] {
-        let apps = items.filter { $0.kind == .macOSApplication && !$0.bundleIdentifier.isEmpty }
+        let apps = items.filter {
+            $0.kind == .macOSApplication && !$0.bundleIdentifier.isEmpty
+                && !AppsSystemApplicationPolicy.shouldExclude(path: $0.path, bundleIdentifier: $0.bundleIdentifier)
+        }
         let byID = Dictionary(grouping: apps, by: { normalize($0.bundleIdentifier) })
         let backupIDs = Dictionary(grouping: document.applications.compactMap(\.bundleIdentifier), by: normalize)
         let names = Set(apps.map { normalize($0.displayName) })
         let packages = Dictionary(grouping: items.filter { $0.kind != .macOSApplication && $0.managerIdentifier != nil }) {
             packageKey(kind: $0.kind, identifier: $0.managerIdentifier ?? "")
         }
-        return document.applications.enumerated().map { index, entry in
+        let recoverableEntries = document.applications.filter {
+            !AppsSystemApplicationPolicy.shouldExclude(bundleIdentifier: $0.bundleIdentifier)
+        }
+        return recoverableEntries.enumerated().map { index, entry in
             let isPackage = entry.kind.map { $0 != .macOSApplication } ?? false
             let matches: [AppsInventoryItem]
             if isPackage, let kind = entry.kind, let identifier = entry.managerIdentifier {
