@@ -4,6 +4,9 @@ struct AppsBackupEntry: Codable, Equatable, Sendable {
     let name: String
     let bundleIdentifier: String?
     let version: String
+    var kind: AppsInventoryKind? = nil
+    var managerIdentifier: String? = nil
+    var installationManager: AppsInventoryKind? = nil
 }
 
 struct AppsBackupDocument: Codable, Equatable, Sendable {
@@ -37,9 +40,10 @@ enum AppsBackupCodec {
     static let maxStringBytes = 2_048
 
     static func document(items: [AppsInventoryItem], date: Date = Date()) throws -> AppsBackupDocument {
-        try validated(AppsBackupDocument(schemaVersion: 1, createdAt: date, applications: items.map {
+        try validated(AppsBackupDocument(schemaVersion: 2, createdAt: date, applications: items.map {
             AppsBackupEntry(name: $0.displayName, bundleIdentifier: $0.bundleIdentifier.isEmpty ? nil : $0.bundleIdentifier,
-                            version: $0.version)
+                            version: $0.version, kind: $0.kind, managerIdentifier: $0.managerIdentifier,
+                            installationManager: $0.installationManager)
         }))
     }
 
@@ -62,18 +66,29 @@ enum AppsBackupCodec {
     }
 
     private static func validated(_ document: AppsBackupDocument) throws -> AppsBackupDocument {
-        guard document.schemaVersion == 1 else { throw AppsBackupError.unsupported }
+        guard [1, 2].contains(document.schemaVersion) else { throw AppsBackupError.unsupported }
         guard document.applications.count <= maxEntries else { throw AppsBackupError.tooLarge }
         let entries = try document.applications.map { entry in
             AppsBackupEntry(name: try string(entry.name),
                             bundleIdentifier: try entry.bundleIdentifier.map { try string($0) },
-                            version: try string(entry.version))
+                            version: try string(entry.version), kind: entry.kind,
+                            managerIdentifier: try entry.managerIdentifier.map { try string($0) },
+                            installationManager: entry.installationManager)
         }.sorted {
             if $0.name != $1.name { return $0.name < $1.name }
             if $0.bundleIdentifier != $1.bundleIdentifier { return ($0.bundleIdentifier ?? "") < ($1.bundleIdentifier ?? "") }
+            if $0.kind != $1.kind { return ($0.kind?.rawValue ?? "") < ($1.kind?.rawValue ?? "") }
+            if $0.managerIdentifier != $1.managerIdentifier { return ($0.managerIdentifier ?? "") < ($1.managerIdentifier ?? "") }
             return $0.version < $1.version
         }
-        return AppsBackupDocument(schemaVersion: 1, createdAt: document.createdAt, applications: entries)
+        guard document.schemaVersion == 2 || entries.allSatisfy({
+            $0.kind == nil && $0.managerIdentifier == nil && $0.installationManager == nil
+        }) else { throw AppsBackupError.invalid }
+        guard document.schemaVersion == 1 || entries.allSatisfy({ entry in
+            guard let kind = entry.kind else { return false }
+            return kind == .macOSApplication || entry.managerIdentifier != nil
+        }) else { throw AppsBackupError.invalid }
+        return AppsBackupDocument(schemaVersion: document.schemaVersion, createdAt: document.createdAt, applications: entries)
     }
 
     private static func string(_ value: String) throws -> String {
@@ -100,20 +115,38 @@ struct AppsBackupComparison: Identifiable, Sendable {
 }
 
 enum AppsBackupMatcher {
-    static func compare(_ document: AppsBackupDocument, with items: [AppsInventoryItem]) -> [AppsBackupComparison] {
-        let byID = Dictionary(grouping: items.filter { !$0.bundleIdentifier.isEmpty }, by: { normalize($0.bundleIdentifier) })
+    static func compare(
+        _ document: AppsBackupDocument,
+        with items: [AppsInventoryItem],
+        issues: [AppsInventoryIssue] = []
+    ) -> [AppsBackupComparison] {
+        let apps = items.filter { $0.kind == .macOSApplication && !$0.bundleIdentifier.isEmpty }
+        let byID = Dictionary(grouping: apps, by: { normalize($0.bundleIdentifier) })
         let backupIDs = Dictionary(grouping: document.applications.compactMap(\.bundleIdentifier), by: normalize)
-        let names = Set(items.map { normalize($0.displayName) })
+        let names = Set(apps.map { normalize($0.displayName) })
+        let packages = Dictionary(grouping: items.filter { $0.kind != .macOSApplication && $0.managerIdentifier != nil }) {
+            packageKey(kind: $0.kind, identifier: $0.managerIdentifier ?? "")
+        }
         return document.applications.enumerated().map { index, entry in
-            let matches = entry.bundleIdentifier.flatMap { byID[normalize($0)] } ?? []
+            let isPackage = entry.kind.map { $0 != .macOSApplication } ?? false
+            let matches: [AppsInventoryItem]
+            if isPackage, let kind = entry.kind, let identifier = entry.managerIdentifier {
+                matches = packages[packageKey(kind: kind, identifier: identifier)] ?? []
+            } else {
+                matches = entry.bundleIdentifier.flatMap { byID[normalize($0)] } ?? []
+            }
             let duplicate = entry.bundleIdentifier.map { (backupIDs[normalize($0)]?.count ?? 0) > 1 } ?? false
             let status: AppsBackupStatus
             if duplicate || matches.count > 1 {
+                status = .review
+            } else if matches.isEmpty, let kind = entry.kind, issues.contains(where: { $0.kind == kind }) {
                 status = .review
             } else if let match = matches.first {
                 // Unknown inventory versions cannot prove equality.
                 status = match.version == "—" || entry.version == "—" ? .review
                     : (match.version.precomposedStringWithCanonicalMapping == entry.version ? .installed : .differentVersion)
+            } else if isPackage {
+                status = .missing
             } else {
                 status = names.contains(normalize(entry.name)) ? .review : .missing
             }
@@ -124,6 +157,10 @@ enum AppsBackupMatcher {
 
     private static func normalize(_ value: String) -> String {
         value.precomposedStringWithCanonicalMapping.lowercased()
+    }
+
+    private static func packageKey(kind: AppsInventoryKind?, identifier: String) -> String {
+        "\(kind?.rawValue ?? ""):\(normalize(identifier))"
     }
 }
 

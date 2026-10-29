@@ -305,6 +305,35 @@ final class AppsInventoryTests: XCTestCase {
     }
 
     @MainActor
+    func testPartialManagerRefreshPreservesOnlyThatManagersLastKnownPackages() async throws {
+        let calls = AppsRefreshCallCounter()
+        let previousApp = AppsInventoryItem(path: "/sandbox/Old.app", bundleIdentifier: "test.old",
+                                             displayName: "Old", version: "1", sourcePath: "/sandbox")
+        let refreshedApp = AppsInventoryItem(path: "/sandbox/New.app", bundleIdentifier: "test.new",
+                                             displayName: "New", version: "2", sourcePath: "/sandbox")
+        let formula = AppsInventoryItem(path: "package://homebrewFormula/git", bundleIdentifier: "",
+                                        displayName: "git", version: "2.45", sourcePath: "Homebrew Formula",
+                                        kind: .homebrewFormula, managerIdentifier: "homebrew/core/git",
+                                        installationManager: .homebrewFormula)
+        let model = AppsInventoryModel(isTestMode: true, sandboxRoot: nil, scanner: { _, _, _ in
+            if calls.next() == 1 { return AppsInventoryResult(items: [previousApp, formula], issues: []) }
+            return AppsInventoryResult(items: [refreshedApp], issues: [
+                AppsInventoryIssue(path: "", message: "apps.error.managerTimeout", kind: .homebrewFormula)
+            ])
+        })
+
+        model.refresh(locale: english)
+        for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertEqual(Set(model.items.map(\.id)), Set([previousApp.id, formula.id]))
+
+        model.refresh(locale: english)
+        for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertEqual(Set(model.items.map(\.id)), Set([refreshedApp.id, formula.id]))
+        XCTAssertEqual(model.items.first(where: { $0.kind == .homebrewFormula })?.version, "2.45")
+        XCTAssertEqual(model.issues.first?.kind, .homebrewFormula)
+    }
+
+    @MainActor
     func testMissingSandboxRootsSetARecoverableLoadError() async throws {
         let model = AppsInventoryModel(isTestMode: true, sandboxRoot: nil)
 

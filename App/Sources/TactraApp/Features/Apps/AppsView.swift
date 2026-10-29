@@ -59,14 +59,18 @@ struct AppsView: View {
 
     private func comparisonView(_ document: AppsBackupDocument) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            comparisonReturnButton
-            TextField(SiloWellLocalization.text("apps.search", locale: locale), text: $searchText)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel(SiloWellLocalization.text("apps.search", locale: locale))
-
-            AppsBackupResultsView(document: document, items: inventory.items, query: searchText)
+            VStack(spacing: 10) {
+                comparisonReturnButton
+                TextField(SiloWellLocalization.text("apps.search", locale: locale), text: $searchText)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel(SiloWellLocalization.text("apps.search", locale: locale))
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("apps.backup.pinnedHeader")
+            AppsBackupResultsView(document: document, items: inventory.items, query: searchText, issues: inventory.issues)
         }
-        .padding(.top, 112)
+        .padding(.top, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
@@ -148,10 +152,26 @@ struct AppsView: View {
                 Spacer()
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(filteredItems) { item in
-                            appRow(item)
-                            if item.id != filteredItems.last?.id { Divider().padding(.leading, 58) }
+                    LazyVStack(alignment: .leading, spacing: 10, pinnedViews: [.sectionHeaders]) {
+                        ForEach(AppsInventoryKind.allCases) { kind in
+                            let sectionItems = filteredItems.filter { $0.kind == kind }
+                            Section {
+                                ForEach(sectionItems) { item in
+                                    appRow(item)
+                                    if item.id != sectionItems.last?.id { Divider().padding(.leading, 58) }
+                                }
+                            } header: {
+                                HStack {
+                                    Text(SiloWellLocalization.text(kind.titleKey, locale: locale))
+                                        .font(.headline)
+                                    Spacer()
+                                    Text(String(format: SiloWellLocalization.text("apps.section.count", locale: locale), sectionItems.count))
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.vertical, 5)
+                                .background(.regularMaterial)
+                            }
                         }
                     }
                     .padding(.horizontal, 2)
@@ -258,16 +278,28 @@ struct AppsView: View {
 
     private func loadErrorDescription(_ issue: AppsInventoryIssue) -> String {
         let message = SiloWellLocalization.text(issue.message, locale: locale)
+        if let kind = issue.kind {
+            return String(format: message, locale: locale,
+                          SiloWellLocalization.text(kind.managerTitleKey, locale: locale))
+        }
         guard !issue.path.isEmpty else { return message }
         return String(format: message, locale: locale, issue.path)
     }
 
     private func appRow(_ item: AppsInventoryItem) -> some View {
         HStack(spacing: 12) {
-            Image(nsImage: AppsIconCache.shared.icon(at: item.path))
-                .resizable()
-                .frame(width: 36, height: 36)
-                .accessibilityHidden(true)
+            if item.kind == .macOSApplication {
+                Image(nsImage: AppsIconCache.shared.icon(at: item.path))
+                    .resizable()
+                    .frame(width: 36, height: 36)
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: item.kind.symbol)
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 36, height: 36)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.displayName)
                     .font(.body.weight(.medium))
@@ -278,13 +310,21 @@ struct AppsView: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Text(AppsInventoryPresentation.displayPath(item.path, relativeTo: item.sourcePath))
-                    .accessibilityLabel(item.path)
+                Text(item.kind == .macOSApplication
+                     ? AppsInventoryPresentation.displayPath(item.path, relativeTo: item.sourcePath)
+                     : SiloWellLocalization.text(item.kind.managerTitleKey, locale: locale))
+                    .accessibilityLabel(item.kind == .macOSApplication ? item.path : SiloWellLocalization.text(item.kind.managerTitleKey, locale: locale))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help(item.path)
+                    .help(item.kind == .macOSApplication ? item.path : SiloWellLocalization.text(item.kind.managerTitleKey, locale: locale))
+                if let manager = item.installationManager {
+                    Text(String(format: SiloWellLocalization.text("apps.installedBy", locale: locale),
+                                SiloWellLocalization.text(manager.managerTitleKey, locale: locale)))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 0)
         }

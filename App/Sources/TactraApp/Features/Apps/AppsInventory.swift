@@ -8,6 +8,9 @@ struct AppsInventoryItem: Identifiable, Equatable, Sendable {
     let displayName: String
     let version: String
     let sourcePath: String
+    var kind: AppsInventoryKind = .macOSApplication
+    var managerIdentifier: String? = nil
+    var installationManager: AppsInventoryKind? = nil
 
     var id: String { path }
 }
@@ -27,6 +30,7 @@ enum AppsInventoryPresentation {
 struct AppsInventoryIssue: Equatable, Sendable {
     let path: String
     let message: String
+    var kind: AppsInventoryKind? = nil
 }
 
 struct AppsInventoryResult: Equatable, Sendable {
@@ -49,11 +53,12 @@ enum AppsInventorySearch {
 enum AppsInventoryRoots {
     static func locations(
         isTestMode: Bool,
+        appsRealInventoryReview: Bool = false,
         sandboxRoot: URL?,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         fileManager: FileManager = .default
     ) -> [URL] {
-        if isTestMode {
+        if isTestMode && !appsRealInventoryReview {
             guard let sandboxRoot else { return [] }
             guard sandboxRoot.path.contains("/Tests/DownloadsSandbox/")
                     || sandboxRoot.path.hasSuffix("/Tests/DownloadsSandbox") else { return [] }
@@ -63,16 +68,23 @@ enum AppsInventoryRoots {
             return [fixtures]
         }
 
-        var roots = [
-            URL(fileURLWithPath: "/Applications", isDirectory: true),
-            URL(fileURLWithPath: "/System/Applications", isDirectory: true)
-        ]
-        let userApplications = homeDirectory.appendingPathComponent("Applications", isDirectory: true)
-        var isDirectory: ObjCBool = false
-        if fileManager.fileExists(atPath: userApplications.path, isDirectory: &isDirectory), isDirectory.boolValue {
-            roots.append(userApplications)
+        var roots = realLocations(homeDirectory: homeDirectory)
+        roots.removeAll { root in
+            root.path == homeDirectory.appendingPathComponent("Applications", isDirectory: true).path
+                && !fileManager.fileExists(atPath: root.path)
         }
         return roots
+    }
+
+    static func realLocations(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> [URL] {
+        [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true),
+            homeDirectory.appendingPathComponent("Applications", isDirectory: true)
+        ]
     }
 }
 
@@ -258,14 +270,26 @@ final class AppsInventoryModel: ObservableObject {
     init(
         isTestMode: Bool,
         sandboxRoot: URL?,
+        appsRealInventoryReview: Bool = false,
         scanner: (@Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult)? = nil
     ) {
-        roots = AppsInventoryRoots.locations(isTestMode: isTestMode, sandboxRoot: sandboxRoot)
+        roots = AppsInventoryRoots.locations(
+            isTestMode: isTestMode, appsRealInventoryReview: appsRealInventoryReview, sandboxRoot: sandboxRoot
+        )
         scannerWasInjected = scanner != nil
         self.scanner = scanner ?? { roots, locale, isCancelled in
-            let utilitiesRoots = isTestMode ? Set(roots.map(\.path)) : Set(["/System/Applications"])
-            return AppsInventoryScanner.scan(roots: roots, locale: locale,
-                                             isCancelled: isCancelled, utilitiesRoots: utilitiesRoots)
+            let applicationResult = AppsInventoryScanner.scan(
+                roots: roots, locale: locale, isCancelled: isCancelled,
+                utilitiesRoots: isTestMode && !appsRealInventoryReview
+                    ? Set(roots.map(\.path))
+                    : (appsRealInventoryReview ? [] : Set(["/System/Applications"]))
+            )
+            let packageResult = AppsPackageManagerReader(isTestMode: isTestMode && !appsRealInventoryReview)
+                .scan(applicationItems: applicationResult.items)
+            return AppsInventoryResult(
+                items: packageResult.items,
+                issues: applicationResult.issues + packageResult.issues
+            )
         }
     }
 
@@ -294,8 +318,21 @@ final class AppsInventoryModel: ObservableObject {
             }
             guard let self, !Task.isCancelled, self.generation == requestedGeneration else { return }
             let failedWithoutResults = result.items.isEmpty && !result.issues.isEmpty
-            if !failedWithoutResults || self.items.isEmpty {
-                self.items = result.items
+            if failedWithoutResults, !self.items.isEmpty {
+                // A total refresh failure cannot replace the last complete inventory.
+            } else if !result.issues.isEmpty, !self.items.isEmpty {
+                let failedKinds = Set(result.issues.compactMap(\.kind))
+                let failedPaths = Set(result.issues.filter { $0.kind == nil }.map(\.path))
+                let preserved = self.items.filter { item in
+                    failedKinds.contains(item.kind)
+                        || failedKinds.contains(item.installationManager ?? item.kind)
+                        || failedPaths.contains(item.sourcePath)
+                }
+                var byID = Dictionary(uniqueKeysWithValues: result.items.map { ($0.id, $0) })
+                for item in preserved where byID[item.id] == nil { byID[item.id] = item }
+                self.items = Self.sorted(Array(byID.values))
+            } else if !failedWithoutResults || self.items.isEmpty {
+                self.items = Self.sorted(result.items)
             }
             self.issues = result.issues
             self.loadError = failedWithoutResults ? result.issues.first : nil
@@ -309,6 +346,18 @@ final class AppsInventoryModel: ObservableObject {
         refreshTask?.cancel()
         refreshTask = nil
         isLoading = false
+    }
+
+    private static func sorted(_ items: [AppsInventoryItem]) -> [AppsInventoryItem] {
+        let order = Dictionary(uniqueKeysWithValues: AppsInventoryKind.allCases.enumerated().map { ($1, $0) })
+        return items.sorted { lhs, rhs in
+            let leftOrder = order[lhs.kind, default: 0]
+            let rightOrder = order[rhs.kind, default: 0]
+            if leftOrder != rightOrder { return leftOrder < rightOrder }
+            let comparison = lhs.displayName.localizedStandardCompare(rhs.displayName)
+            if comparison != .orderedSame { return comparison == .orderedAscending }
+            return lhs.id < rhs.id
+        }
     }
 }
 

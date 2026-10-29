@@ -5,9 +5,10 @@ struct AppsBackupResultsView: View {
     let document: AppsBackupDocument
     let items: [AppsInventoryItem]
     let query: String
+    var issues: [AppsInventoryIssue] = []
 
     var body: some View {
-        let rows = AppsBackupMatcher.compare(document, with: items)
+        let rows = AppsBackupMatcher.compare(document, with: items, issues: issues)
         let filtered = rows.filter {
             query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || $0.entry.name.localizedStandardContains(query)
@@ -33,7 +34,7 @@ struct AppsBackupResultsView: View {
                                 Label(SiloWellLocalization.text(row.status.localizationKey, locale: locale),
                                       systemImage: symbol(row.status))
                                     .font(.subheadline)
-                                Text(row.entry.bundleIdentifier ?? SiloWellLocalization.text("apps.backup.noID", locale: locale))
+                                Text(identifierDescription(row.entry))
                                     .font(.caption).foregroundStyle(.secondary)
                                     .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
                                 Text(String(format: SiloWellLocalization.text("apps.backup.versions", locale: locale),
@@ -61,5 +62,21 @@ struct AppsBackupResultsView: View {
         case .review: return "questionmark.circle"
         case .differentVersion: return "arrow.triangle.2.circlepath"
         }
+    }
+
+    private func identifierDescription(_ entry: AppsBackupEntry) -> String {
+        let manager = entry.installationManager ?? entry.kind
+        if let bundleIdentifier = entry.bundleIdentifier {
+            guard let manager, let managerIdentifier = entry.managerIdentifier else { return bundleIdentifier }
+            let source = SiloWellLocalization.text(manager.managerTitleKey, locale: locale)
+            let sourceLabel = String(format: SiloWellLocalization.text("apps.backup.installationSource", locale: locale), source)
+            return "\(bundleIdentifier) · \(sourceLabel) (\(managerIdentifier))"
+        }
+        if let manager, let managerIdentifier = entry.managerIdentifier {
+            let source = SiloWellLocalization.text(manager.managerTitleKey, locale: locale)
+            return String(format: SiloWellLocalization.text("apps.backup.packageIdentifier", locale: locale),
+                          source, managerIdentifier)
+        }
+        return SiloWellLocalization.text("apps.backup.noID", locale: locale)
     }
 }

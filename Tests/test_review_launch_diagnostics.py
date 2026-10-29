@@ -44,6 +44,7 @@ class ReviewLaunchDiagnosticsTests(unittest.TestCase):
         self.assertTrue(report['reviewBuild'])
         for key in ('guiStarted', 'watcherStarted', 'preferencesAccessed'):
             self.assertFalse(report[key])
+        self.assertFalse(report['appsScanned'])
         for key, directory in [('downloads', 'Downloads'), ('data', 'Data'), ('temporary', 'Temp')]:
             self.assertEqual(report[key], str(SANDBOX / directory))
         self.assertEqual(report['appsRoots'], [str(SANDBOX / 'AppsInventoryReview/Fixtures')])
@@ -60,4 +61,26 @@ class ReviewLaunchDiagnosticsTests(unittest.TestCase):
         result = self.invoke('--downloads-test-mode=false')
         self.assertEqual(result.returncode, 2)
         self.assertIn('--downloads-test-mode', result.stderr)
+        self.assertEqual(result.stdout, '')
+
+    def test_real_apps_review_diagnostics_keep_downloads_synthetic_without_scanning(self):
+        result = self.invoke('--apps-real-inventory-review')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['mode'], 'appsRealInventoryReview')
+        self.assertTrue(report['reviewBuild'])
+        self.assertFalse(report['appsScanned'])
+        self.assertFalse(report['watcherStarted'])
+        self.assertFalse(report['preferencesAccessed'])
+        self.assertEqual(report['downloads'], str(SANDBOX / 'Downloads'))
+        self.assertEqual(report['data'], str(SANDBOX / 'Data'))
+        self.assertEqual(report['appsRoots'], [
+            '/Applications', '/System/Applications', '/System/Applications/Utilities',
+            str(Path.home() / 'Applications')
+        ])
+
+    def test_real_apps_review_flag_fails_closed_outside_review_binary(self):
+        result = self.invoke('--apps-real-inventory-review=false')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('--apps-real-inventory-review', result.stderr)
         self.assertEqual(result.stdout, '')

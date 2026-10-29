@@ -14,13 +14,18 @@ final class AppsLayoutRegressionTests: XCTestCase {
         let resultsView = try String(contentsOf: sources.appendingPathComponent("AppsBackupResultsView.swift"), encoding: .utf8)
 
         XCTAssertTrue(appsView.contains("if let backup {\n                comparisonView(backup)"))
-        XCTAssertTrue(appsView.contains(".padding(.top, 112)"), "The comparison content must begin below the window toolbar overlay.")
+        XCTAssertTrue(appsView.contains(".accessibilityIdentifier(\"apps.backup.pinnedHeader\")"))
+        XCTAssertFalse(appsView.contains(".padding(.top, 112)"), "The return action must not be hidden by a large offset below the toolbar.")
         XCTAssertTrue(appsView.contains("private var comparisonReturnButton: some View"))
         XCTAssertTrue(appsView.contains("Button(action: returnToAppsList)"))
         XCTAssertTrue(appsView.contains(".buttonStyle(.borderedProminent)"))
         XCTAssertTrue(appsView.contains(".accessibilityIdentifier(\"apps.backup.return\")"))
         XCTAssertTrue(appsView.contains(".accessibilityLabel(SiloWellLocalization.text(\"apps.backup.back\", locale: locale))"))
-        XCTAssertTrue(appsView.contains("AppsBackupResultsView(document: document, items: inventory.items, query: searchText)"))
+        XCTAssertTrue(appsView.contains("AppsBackupResultsView(document: document, items: inventory.items, query: searchText, issues: inventory.issues)"))
+        let pinnedHeader = try XCTUnwrap(appsView.range(of: "apps.backup.pinnedHeader"))
+        let resultScroll = try XCTUnwrap(resultsView.range(of: "ScrollView {"))
+        XCTAssertLessThan(pinnedHeader.lowerBound, appsView.endIndex)
+        XCTAssertLessThan(resultScroll.lowerBound, resultsView.endIndex)
         XCTAssertFalse(resultsView.contains("Button(action:"), "The results scroller must not own or obscure the return action.")
         XCTAssertTrue(resultsView.contains("ScrollView {"))
         XCTAssertTrue(appsView.contains("backupNavigation.returnToAppsList()"))
@@ -69,9 +74,21 @@ final class AppsLayoutRegressionTests: XCTestCase {
 
         XCTAssertTrue(appsView.contains("AppsInventoryPresentation.displayPath(item.path, relativeTo: item.sourcePath)"))
         XCTAssertTrue(appsView.contains(".truncationMode(.middle)"))
-        XCTAssertTrue(appsView.contains(".help(item.path)"))
-        XCTAssertTrue(appsView.contains(".accessibilityLabel(item.path)"))
+        XCTAssertTrue(appsView.contains(".help(item.kind == .macOSApplication ? item.path : SiloWellLocalization.text(item.kind.managerTitleKey, locale: locale))"))
+        XCTAssertTrue(appsView.contains(".accessibilityLabel(item.kind == .macOSApplication ? item.path : SiloWellLocalization.text(item.kind.managerTitleKey, locale: locale))"))
         XCTAssertFalse(appsView.contains("apps.sourceFolder"))
+    }
+
+    func testAppsListGroupsAllFourInventorySources() throws {
+        let appsView = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
+        let inventory = try String(contentsOf: sources.appendingPathComponent("AppsInventory.swift"), encoding: .utf8)
+        let packageInventory = try String(contentsOf: sources.appendingPathComponent("AppsPackageInventory.swift"), encoding: .utf8)
+        XCTAssertTrue(appsView.contains("ForEach(AppsInventoryKind.allCases)"))
+        XCTAssertTrue(appsView.contains("Section {"))
+        XCTAssertTrue(inventory.contains("kind: AppsInventoryKind = .macOSApplication"))
+        XCTAssertTrue(packageInventory.contains("case homebrewFormula"))
+        XCTAssertTrue(packageInventory.contains("case homebrewCask"))
+        XCTAssertTrue(packageInventory.contains("case npmGlobal"))
     }
 
 }

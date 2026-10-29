@@ -258,7 +258,10 @@ struct TactraApp: App {
         let context = admission.runtimeContext {
             try DownloadsRuntimeContext.launch(configuration: configuration)
         }
-        let state = DownloadsApplicationState(context: context)
+        let state = DownloadsApplicationState(
+            context: context,
+            appsRealInventoryReview: configuration?.isAppsRealInventoryReview ?? false
+        )
         let settings = AppearanceSettings(isIsolatedTest: mode == .isolatedTest || !admission.permitsLaunch)
         let language = LanguageSettings(isIsolatedTest: mode == .isolatedTest || !admission.permitsLaunch)
         let loginSettings = LoginItemSettingsModel(

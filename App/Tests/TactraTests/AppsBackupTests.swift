@@ -23,8 +23,9 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertEqual(try AppsBackupCodec.decode(data), original)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(Set(json.keys), ["schemaVersion", "createdAt", "applications"])
+        XCTAssertEqual(json["schemaVersion"] as? Int, 2)
         let entries = try XCTUnwrap(json["applications"] as? [[String: Any]])
-        XCTAssertEqual(Set(entries[0].keys), ["name", "bundleIdentifier", "version"])
+        XCTAssertEqual(Set(entries[0].keys), ["name", "bundleIdentifier", "version", "kind"])
         XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("/synthetic"))
         XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("Private Name"))
     }
@@ -134,7 +135,7 @@ final class AppsBackupTests: XCTestCase {
     }
 
     func testUnsupportedVersion() throws {
-        let invalid = AppsBackupDocument(schemaVersion: 2, createdAt: date, applications: [])
+        let invalid = AppsBackupDocument(schemaVersion: 3, createdAt: date, applications: [])
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         XCTAssertThrowsError(try AppsBackupCodec.decode(encoder.encode(invalid))) {
@@ -215,5 +216,32 @@ final class AppsBackupTests: XCTestCase {
         let loaded = try AppsBackupCodec.decode(Data(json.utf8))
         XCTAssertEqual(loaded.applications.first?.name, "$(do-not-execute)")
         XCTAssertFalse(String(decoding: try AppsBackupCodec.encode(loaded), as: UTF8.self).contains("/never/read"))
+    }
+
+    func testVersionOneBackupImportsAndComparesAsBefore() throws {
+        let json = """
+        {"schemaVersion":1,"createdAt":"2023-11-14T22:13:20Z","applications":[
+          {"name":"Editor","bundleIdentifier":"test.editor","version":"1"},
+          {"name":"Legacy Name Only","version":"2"}]}
+        """
+        let legacy = try AppsBackupCodec.decode(Data(json.utf8))
+        XCTAssertEqual(legacy.schemaVersion, 1)
+        XCTAssertEqual(legacy.applications.count, 2)
+        XCTAssertEqual(AppsBackupMatcher.compare(legacy, with: [item(), item("Legacy Name Only", id: "test.other")]).map(\.status), [.installed, .review])
+        XCTAssertEqual(try AppsBackupCodec.decode(AppsBackupCodec.encode(legacy)), legacy)
+    }
+
+    func testVersionTwoPackageIdentityAndUnavailableManagerAreNotReportedMissing() throws {
+        let package = AppsInventoryItem(path: "package://homebrewCask/homebrew:cask:editor",
+                                        bundleIdentifier: "", displayName: "Editor Cask", version: "4.2",
+                                        sourcePath: "Homebrew Cask", kind: .homebrewCask,
+                                        managerIdentifier: "homebrew:cask:editor", installationManager: .homebrewCask)
+        let backup = try document([package])
+        XCTAssertEqual(backup.schemaVersion, 2)
+        XCTAssertEqual(AppsBackupMatcher.compare(backup, with: [package]).map(\.status), [.installed])
+        XCTAssertEqual(AppsBackupMatcher.compare(backup, with: [], issues: [
+            AppsInventoryIssue(path: "", message: "apps.error.managerMissing", kind: .homebrewCask)
+        ]).map(\.status), [.review])
+        XCTAssertEqual(AppsBackupMatcher.compare(backup, with: []).map(\.status), [.missing])
     }
 }
