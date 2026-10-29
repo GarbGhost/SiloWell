@@ -195,15 +195,99 @@ final class AppsPackageInventoryTests: XCTestCase {
         XCTAssertTrue(AppsCaskReceiptScanner.scan(caskroomRoot: root).isEmpty)
     }
 
+    func testCaskReceiptScannerSupportsCurrentRootMetadataLayoutAndUsesDirectoryToken() throws {
+        let directory = try TestFixtureSupport.makeDirectory(for: self, prefix: "cask-root-metadata")
+        let root = directory.appendingPathComponent("arbitrary-prefix/Caskroom", isDirectory: true)
+        let version = root.appendingPathComponent("editor/4.2", isDirectory: true)
+        try FileManager.default.createDirectory(at: version, withIntermediateDirectories: true)
+        let receipt = root.appendingPathComponent("editor/.metadata/INSTALL_RECEIPT.json")
+        try FileManager.default.createDirectory(at: receipt.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let json = #"{"source":{"version":"4.2"},"uninstall_artifacts":[{"app":["Editor.app"]}]}"#
+        try Data(json.utf8).write(to: receipt)
+
+        let result = AppsCaskReceiptScanner.scan(caskroomRoot: root)
+        XCTAssertEqual(result["editor"]?.token, "editor")
+        XCTAssertEqual(result["editor"]?.version, "4.2")
+        XCTAssertTrue(result["editor"]?.versionMatchesDirectory == true)
+        XCTAssertEqual(result["editor"]?.applicationNames, ["editor.app"])
+    }
+
+    func testCaskReceiptScannerSupportsRootGenerationAndVersionLocalDirectReceipts() throws {
+        let directory = try TestFixtureSupport.makeDirectory(for: self, prefix: "cask-metadata-formats")
+        let root = directory.appendingPathComponent("custom/Caskroom", isDirectory: true)
+        let generated = root.appendingPathComponent("one/.metadata/20261030/INSTALL_RECEIPT.json")
+        try FileManager.default.createDirectory(at: generated.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"source":{"version":"1.0"}}"#.utf8).write(to: generated)
+        let versionLocal = root.appendingPathComponent("two/2.0/.metadata/INSTALL_RECEIPT.json")
+        try FileManager.default.createDirectory(at: versionLocal.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"token":"two","version":"2.0"}"#.utf8).write(to: versionLocal)
+
+        let result = AppsCaskReceiptScanner.scan(caskroomRoot: root)
+        XCTAssertEqual(result["one"]?.version, "1.0")
+        XCTAssertEqual(result["two"]?.version, "2.0")
+        XCTAssertTrue(result["one"]?.versionMatchesDirectory == true)
+        XCTAssertTrue(result["two"]?.versionMatchesDirectory == true)
+    }
+
+    func testCaskReceiptScannerInfersVersionFromSingleDirectoryAndMarksConflicts() throws {
+        let directory = try TestFixtureSupport.makeDirectory(for: self, prefix: "cask-receipt-version-evidence")
+        let root = directory.appendingPathComponent("prefix/Caskroom", isDirectory: true)
+        let incomplete = root.appendingPathComponent("incomplete/1.2", isDirectory: true)
+        try FileManager.default.createDirectory(at: incomplete, withIntermediateDirectories: true)
+        let incompleteReceipt = root.appendingPathComponent("incomplete/.metadata/INSTALL_RECEIPT.json")
+        try FileManager.default.createDirectory(at: incompleteReceipt.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"homebrew_version":"4.3"}"#.utf8).write(to: incompleteReceipt)
+
+        let conflicting = root.appendingPathComponent("conflict/1.0", isDirectory: true)
+        try FileManager.default.createDirectory(at: conflicting, withIntermediateDirectories: true)
+        let conflictReceipt = root.appendingPathComponent("conflict/.metadata/INSTALL_RECEIPT.json")
+        try FileManager.default.createDirectory(at: conflictReceipt.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"source":{"version":"2.0"}}"#.utf8).write(to: conflictReceipt)
+
+        let receipts = AppsCaskReceiptScanner.scan(caskroomRoot: root)
+        XCTAssertEqual(receipts["incomplete"]?.version, "1.2")
+        XCTAssertFalse(receipts["conflict"]?.versionMatchesDirectory ?? true)
+    }
+
+    func testCaskWithoutReceiptVersionOrVersionDirectoryRemainsUnverified() throws {
+        let directory = try TestFixtureSupport.makeDirectory(for: self, prefix: "cask-no-version-evidence")
+        let root = directory.appendingPathComponent("prefix/Caskroom", isDirectory: true)
+        let receipt = root.appendingPathComponent("font-only/.metadata/INSTALL_RECEIPT.json")
+        try FileManager.default.createDirectory(at: receipt.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"uninstall_artifacts":[{"font":["Example.ttf"]}]}"#.utf8).write(to: receipt)
+        XCTAssertNil(AppsCaskReceiptScanner.scan(caskroomRoot: root)["font-only"])
+    }
+
+    func testCaskArtifactAndReceiptProveUniqueAppLinkWithoutBundleField() throws {
+        let json = #"{"formulae":[],"casks":[{"token":"example-app","name":["Example App"],"version":"1.0","installed":"1.0","artifacts":[{"app":["Example App.app"]}]}]}"#
+        let parsed = try XCTUnwrap(AppsPackageManagerReader.parseHomebrew(Data(json.utf8)))
+        let receipt = AppsCaskReceiptScanner.Receipt(token: "example-app", version: "1.0",
+                                                     applicationNames: ["example app.app"], versionMatchesDirectory: true)
+        let verifiedPackages = AppsPackageManagerReader.applyingReceiptVerification(["example-app": receipt], to: parsed.items)
+        let merged = AppsPackageManagerReader.mergeCaskApplications(
+            applicationItems: [AppsInventoryItem(path: "/Applications/Example App.app", bundleIdentifier: "com.example.app",
+                                                 displayName: "Example App", version: "1.4", sourcePath: "/Applications")],
+            packageItems: verifiedPackages,
+            caskBundleIdentifiers: parsed.caskBundleIdentifiers,
+            caskApplicationNames: parsed.caskApplicationNames,
+            caskReceiptApplicationNames: ["homebrew:cask:example-app": receipt.applicationNames]
+        )
+        XCTAssertEqual(merged.count, 1)
+        XCTAssertEqual(merged.first?.installationManager, .homebrewCask)
+        XCTAssertEqual(merged.first?.managerIdentifier, "homebrew:cask:example-app")
+        XCTAssertEqual(merged.first?.version, "1.4", "An app auto-update does not invalidate its artifact and receipt ownership evidence.")
+        XCTAssertEqual(AppsCaskInventoryCounts.count(merged), AppsCaskInventoryCounts(listedSeparately: 0, installed: 1, linkedToApplications: 1))
+    }
+
     func testReceiptVersionCollisionIsMarkedStaleWithoutDroppingCask() throws {
         let item = AppsInventoryItem(path: "package://homebrewCask/editor", bundleIdentifier: "", displayName: "Editor",
                                      version: "4.3", sourcePath: "Homebrew Cask", kind: .homebrewCask,
                                      managerIdentifier: "homebrew:cask:editor", installationManager: .homebrewCask)
         let result = AppsPackageManagerReader.applyingReceiptVerification(
-            ["editor": .init(token: "editor", version: "4.2")], to: [item]
+            ["editor": .init(token: "editor", version: "4.2", applicationNames: [], versionMatchesDirectory: true)], to: [item]
         )
         XCTAssertEqual(result.count, 1)
-        XCTAssertEqual(result.first?.caskReceiptVerification, .stale)
+        XCTAssertEqual(try XCTUnwrap(result.first).caskReceiptVerification, .stale)
     }
 
     func testNPMRejectsMalformedJSONAndKeepsEmptyCatalogValid() {

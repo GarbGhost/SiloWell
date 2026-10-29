@@ -125,6 +125,7 @@ struct AppsPackageManagerReader: Sendable {
         var issues: [AppsInventoryIssue] = []
         var caskBundleIdentifiers: [String: String] = [:]
         var caskApplicationNames: [String: String] = [:]
+        var caskReceiptApplicationNames: [String: Set<String>] = [:]
 
         if includeHomebrew, let brewExecutable {
             let output = commandRunner(
@@ -144,6 +145,12 @@ struct AppsPackageManagerReader: Sendable {
                     receipts = [:]
                 }
                 packages += Self.applyingReceiptVerification(receipts, to: parsed.items)
+                for item in parsed.items where item.kind == .homebrewCask {
+                    guard let identifier = item.managerIdentifier else { continue }
+                    let fullToken = String(identifier.dropFirst("homebrew:cask:".count))
+                    let token = fullToken.split(separator: "/").last.map(String.init) ?? fullToken
+                    if let receipt = receipts[token] { caskReceiptApplicationNames[identifier] = receipt.applicationNames }
+                }
                 caskBundleIdentifiers = parsed.caskBundleIdentifiers
                 caskApplicationNames = parsed.caskApplicationNames
             } else {
@@ -189,7 +196,8 @@ struct AppsPackageManagerReader: Sendable {
             applicationItems: applicationItems,
             packageItems: packages,
             caskBundleIdentifiers: caskBundleIdentifiers,
-            caskApplicationNames: caskApplicationNames
+            caskApplicationNames: caskApplicationNames,
+            caskReceiptApplicationNames: caskReceiptApplicationNames
         )
         return AppsInventoryResult(items: merged, issues: issues)
     }
@@ -330,7 +338,8 @@ struct AppsPackageManagerReader: Sendable {
         applicationItems: [AppsInventoryItem],
         packageItems: [AppsInventoryItem],
         caskBundleIdentifiers: [String: String],
-        caskApplicationNames: [String: String] = [:]
+        caskApplicationNames: [String: String] = [:],
+        caskReceiptApplicationNames: [String: Set<String>] = [:]
     ) -> [AppsInventoryItem] {
         var mergedApps = applicationItems
         var linkedCasks = Set<String>()
@@ -339,17 +348,31 @@ struct AppsPackageManagerReader: Sendable {
                   let state = item.caskReceiptVerification else { return nil }
             return (identifier, state)
         })
+        let bundleIDCounts = Dictionary(grouping: mergedApps, by: { $0.bundleIdentifier.lowercased() })
         for (index, app) in mergedApps.enumerated() {
             let normalizedID = app.bundleIdentifier.lowercased()
             let appName = URL(fileURLWithPath: app.path).lastPathComponent.lowercased()
             let idMatch = caskBundleIdentifiers[normalizedID].flatMap { $0.isEmpty ? nil : $0 }
-            let nameMatch = caskApplicationNames[appName].flatMap { $0.isEmpty ? nil : $0 }
-            // Names alone cannot prove provenance. Require both the exact Bundle ID
-            // and a matching app artifact declared by Homebrew.
-            guard let managerIdentifier = idMatch, nameMatch == managerIdentifier else { continue }
+            let artifactMatch = caskApplicationNames[appName].flatMap { $0.isEmpty ? nil : $0 }
+            let receiptMatches = Set(caskReceiptApplicationNames.compactMap { key, names in
+                names.contains(appName) ? key : nil
+            })
+            // Prefer an exact Homebrew Bundle ID when supplied. When Homebrew omits
+            // it, require both its declared app artifact and the installed Cask
+            // receipt's app artifact. A filename by itself is never enough.
+            let managerIdentifier: String?
+            if let idMatch, artifactMatch == idMatch {
+                managerIdentifier = idMatch
+            } else if let artifactMatch, receiptMatches == [artifactMatch] {
+                managerIdentifier = artifactMatch
+            } else {
+                managerIdentifier = nil
+            }
+            guard let managerIdentifier, !app.bundleIdentifier.isEmpty,
+                  bundleIDCounts[normalizedID]?.count == 1 else { continue }
             let matchingApps = mergedApps.filter { candidate in
                 let sameBundle = candidate.bundleIdentifier.lowercased() == normalizedID
-                let sameName = nameMatch != nil && URL(fileURLWithPath: candidate.path).lastPathComponent.lowercased() == appName
+                let sameName = URL(fileURLWithPath: candidate.path).lastPathComponent.lowercased() == appName
                 return sameBundle && sameName
             }
             guard matchingApps.count == 1 else { continue }
@@ -410,7 +433,8 @@ struct AppsPackageManagerReader: Sendable {
             let verification: AppsCaskReceiptVerification
             if let receipt = receipts[token] {
                 let versions = item.version.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-                verification = item.version == "—" || receipt.version == "—" || versions.contains(receipt.version) ? .verified : .stale
+                verification = receipt.versionMatchesDirectory
+                    && (item.version == "—" || versions.contains(receipt.version)) ? .verified : .stale
             } else {
                 verification = .unverified
             }

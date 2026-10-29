@@ -30,6 +30,31 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("Private Name"))
     }
 
+    func testLinkedCaskProvenanceSurvivesV2ExportImportAndBuildsExactRecoveryCommand() throws {
+        let linkedApp = AppsInventoryItem(path: "/Applications/Example.app", bundleIdentifier: "com.example.app",
+                                          displayName: "Example", version: "2.0", sourcePath: "/Applications",
+                                          managerIdentifier: "homebrew:cask:homebrew/cask/example",
+                                          installationManager: .homebrewCask,
+                                          caskReceiptVerification: .verified)
+        let exported = try AppsBackupCodec.document(items: [linkedApp], date: date)
+        let imported = try AppsBackupCodec.decode(AppsBackupCodec.encode(exported))
+        let entry = try XCTUnwrap(imported.applications.first)
+        XCTAssertEqual(entry.kind, .macOSApplication)
+        XCTAssertEqual(entry.installationManager, .homebrewCask)
+        XCTAssertEqual(entry.managerIdentifier, "homebrew:cask:homebrew/cask/example")
+
+        let missing = AppsBackupMatcher.compare(imported, with: [])
+        XCTAssertEqual(missing.map(\.status), [.missing])
+        XCTAssertEqual(AppsRestorePlanner.rows(from: missing).first?.command,
+                       "brew install --cask homebrew/cask/example")
+
+        let uncertainApp = AppsInventoryItem(path: "/Applications/Unknown.app", bundleIdentifier: "com.example.unknown",
+                                             displayName: "Unknown", version: "1.0", sourcePath: "/Applications")
+        let uncertain = try AppsBackupCodec.document(items: [uncertainApp], date: date)
+        let uncertainRows = AppsRestorePlanner.rows(from: AppsBackupMatcher.compare(uncertain, with: []))
+        XCTAssertNil(uncertainRows.first?.command)
+    }
+
     func testEmptyListRoundTrip() throws {
         let empty = try document([])
         XCTAssertEqual(try AppsBackupCodec.decode(AppsBackupCodec.encode(empty)), empty)
