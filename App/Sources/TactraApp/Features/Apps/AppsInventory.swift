@@ -11,6 +11,7 @@ struct AppsInventoryItem: Identifiable, Equatable, Sendable {
     var kind: AppsInventoryKind = .macOSApplication
     var managerIdentifier: String? = nil
     var installationManager: AppsInventoryKind? = nil
+    var caskReceiptVerification: AppsCaskReceiptVerification? = nil
 
     var id: String { path }
 }

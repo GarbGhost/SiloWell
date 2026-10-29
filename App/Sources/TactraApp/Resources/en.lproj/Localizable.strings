@@ -435,7 +435,7 @@
 "apps.source.unavailable" = "Could not check";
 "apps.source.staleCount" = "%d of %d · stale data";
 "apps.source.warningCount" = "%d of %d · version unknown";
-"apps.source.caskCount" = "%d listed here · %d installed Casks (%d linked to macOS apps)";
+"apps.source.caskCount" = "%d installed Casks · %d linked to apps · %d standalone";
 "apps.backup.installedCopy" = "Version %@ · %@";
 "apps.section.npm" = "npm Global";
 "apps.section.count" = "%d";
@@ -470,6 +470,16 @@
 "apps.backup.title" = "App comparison";
 "apps.backup.readOnlyHint" = "Read-only comparison. Nothing will be installed.";
 "apps.backup.closeComparison" = "Close comparison";
+"apps.restore.previewOnly" = "Preview only · nothing will be installed";
+"apps.restore.copySelected" = "Copy selected commands";
+"apps.restore.planTitle" = "Recovery plan (copy only)";
+"apps.restore.select" = "Include in recovery plan";
+"apps.restore.versionUnknown" = "Saved version is unknown; check compatibility before restoring.";
+"apps.restore.versionWarning" = "This command installs the current package version; check compatibility with saved version %@.";
+"apps.restore.manualSource" = "Find the official source and verify it manually. No install command is available.";
+"apps.cask.receipt.verified" = "receipt verified";
+"apps.cask.receipt.unverified" = "source unverified";
+"apps.cask.receipt.stale" = "receipt version mismatch";
 
 "apps.sections" = "Apps sections";
 "apps.tab.macos" = "macOS";

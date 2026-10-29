@@ -39,7 +39,7 @@ final class AppsPackageInventoryTests: XCTestCase {
         """#
         let parsed = try XCTUnwrap(AppsPackageManagerReader.parseHomebrew(Data(json.utf8)))
         let merged = AppsPackageManagerReader.mergeCaskApplications(
-            applicationItems: [app()], packageItems: parsed.items,
+            applicationItems: [app("Editor")], packageItems: parsed.items,
             caskBundleIdentifiers: parsed.caskBundleIdentifiers,
             caskApplicationNames: parsed.caskApplicationNames
         )
@@ -96,7 +96,7 @@ final class AppsPackageInventoryTests: XCTestCase {
                        "Ambiguous bundle mappings remain two standalone Cask records.")
     }
 
-    func testLinksCaskByDeclaredAppArtifactWhenBundleIDIsNotPresentInHomebrewJSON() {
+    func testDeclaredAppArtifactNameAloneDoesNotProveCaskOwnership() {
         let json = #"""
         {"formulae":[],"casks":[{"token":"sample","name":["Sample"],"version":"1","installed":"1","artifacts":[{"app":[["Sample.app",{"target":"/Applications/Sample.app"}]]}]}]}
         """#
@@ -108,9 +108,9 @@ final class AppsPackageInventoryTests: XCTestCase {
             caskBundleIdentifiers: parsed.caskBundleIdentifiers,
             caskApplicationNames: parsed.caskApplicationNames
         )
-        XCTAssertEqual(result.count, 1)
-        XCTAssertEqual(result.first?.installationManager, .homebrewCask)
-        XCTAssertEqual(result.first?.managerIdentifier, "homebrew:cask:sample")
+        XCTAssertEqual(result.count, 2)
+        XCTAssertNil(result.first(where: { $0.kind == .macOSApplication })?.installationManager)
+        XCTAssertEqual(result.filter { $0.kind == .homebrewCask }.count, 1)
     }
 
     func testDoesNotLinkCaskByAppArtifactWhenMultipleBundlesShareItsName() {
@@ -132,6 +132,78 @@ final class AppsPackageInventoryTests: XCTestCase {
         XCTAssertEqual(result.filter { $0.kind == .macOSApplication }.count, 2)
         XCTAssertEqual(result.filter { $0.kind == .homebrewCask }.count, 1)
         XCTAssertTrue(result.filter { $0.kind == .macOSApplication }.allSatisfy { $0.managerIdentifier == nil })
+    }
+
+    func testTwoStrataCopiesWithSameBundleIDRemainSeparateAndUnowned() throws {
+        let json = #"{"formulae":[],"casks":[{"token":"strata","name":["Strata"],"version":"0.7.5","installed":"0.7.5","bundle":"dev.strata.app","artifacts":[{"app":["Strata.app"]}]}]}"#
+        let parsed = try XCTUnwrap(AppsPackageManagerReader.parseHomebrew(Data(json.utf8)))
+        let copies = ["0.1.0", "0.7.5"].map { version in
+            AppsInventoryItem(path: "/Applications/Strata \(version).app", bundleIdentifier: "dev.strata.app",
+                              displayName: "Strata", version: version, sourcePath: "/Applications")
+        }
+        let result = AppsPackageManagerReader.mergeCaskApplications(
+            applicationItems: copies, packageItems: parsed.items,
+            caskBundleIdentifiers: parsed.caskBundleIdentifiers,
+            caskApplicationNames: parsed.caskApplicationNames
+        )
+        XCTAssertEqual(result.filter { $0.kind == .macOSApplication }.count, 2)
+        XCTAssertEqual(result.filter { $0.kind == .homebrewCask }.count, 1)
+        XCTAssertTrue(result.filter { $0.kind == .macOSApplication }.allSatisfy { $0.managerIdentifier == nil })
+    }
+
+    func testCaskReceiptScannerValidInvalidMissingAndCustomPrefix() throws {
+        let directory = try TestFixtureSupport.makeDirectory(for: self, prefix: "cask-receipts")
+        let prefix = directory.appendingPathComponent("custom-prefix", isDirectory: true)
+        let caskroom = prefix.appendingPathComponent("Caskroom", isDirectory: true)
+        let receipt = caskroom.appendingPathComponent("editor/4.2/.metadata/123/INSTALL_RECEIPT.json")
+        try FileManager.default.createDirectory(at: receipt.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"token":"editor","version":"4.2","installed_on_request":true}"#.utf8).write(to: receipt)
+        let invalid = caskroom.appendingPathComponent("broken/1/.metadata/123/INSTALL_RECEIPT.json")
+        try FileManager.default.createDirectory(at: invalid.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"token":"wrong","version":"1"}"#.utf8).write(to: invalid)
+        XCTAssertEqual(AppsPackageManagerReader.brewPrefix(for: prefix.appendingPathComponent("bin/brew")), prefix)
+        let receipts = AppsCaskReceiptScanner.scan(caskroomRoot: caskroom)
+        XCTAssertEqual(receipts["editor"]?.version, "4.2")
+        XCTAssertNil(receipts["broken"])
+        XCTAssertNil(receipts["missing"])
+    }
+
+    func testCaskReceiptScannerMarksTokenVersionCollisionUnverifiedAndSupportsBothPrefixLayouts() throws {
+        let directory = try TestFixtureSupport.makeDirectory(for: self, prefix: "cask-prefix-layouts")
+        for relativePrefix in ["opt/homebrew", "usr/local"] {
+            let prefix = directory.appendingPathComponent(relativePrefix, isDirectory: true)
+            try FileManager.default.createDirectory(at: prefix, withIntermediateDirectories: true)
+            XCTAssertEqual(AppsPackageManagerReader.brewPrefix(for: prefix.appendingPathComponent("bin/brew")), prefix)
+        }
+        let root = directory.appendingPathComponent("Caskroom", isDirectory: true)
+        for version in ["1.0", "2.0"] {
+            let receipt = root.appendingPathComponent("same-token/\(version)/.metadata/123/INSTALL_RECEIPT.json")
+            try FileManager.default.createDirectory(at: receipt.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("{\"token\":\"same-token\",\"version\":\"\(version)\"}".utf8).write(to: receipt)
+        }
+        XCTAssertNil(AppsCaskReceiptScanner.scan(caskroomRoot: root)["same-token"],
+                     "Two receipt versions for one token cannot prove a unique installed version.")
+    }
+
+    func testCaskReceiptScannerRejectsSymlinkEscape() throws {
+        let directory = try TestFixtureSupport.makeDirectory(for: self, prefix: "cask-symlink")
+        let root = directory.appendingPathComponent("Caskroom", isDirectory: true)
+        let outside = directory.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("escape"), withDestinationURL: outside)
+        XCTAssertTrue(AppsCaskReceiptScanner.scan(caskroomRoot: root).isEmpty)
+    }
+
+    func testReceiptVersionCollisionIsMarkedStaleWithoutDroppingCask() throws {
+        let item = AppsInventoryItem(path: "package://homebrewCask/editor", bundleIdentifier: "", displayName: "Editor",
+                                     version: "4.3", sourcePath: "Homebrew Cask", kind: .homebrewCask,
+                                     managerIdentifier: "homebrew:cask:editor", installationManager: .homebrewCask)
+        let result = AppsPackageManagerReader.applyingReceiptVerification(
+            ["editor": .init(token: "editor", version: "4.2")], to: [item]
+        )
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(result.first?.caskReceiptVerification, .stale)
     }
 
     func testNPMRejectsMalformedJSONAndKeepsEmptyCatalogValid() {

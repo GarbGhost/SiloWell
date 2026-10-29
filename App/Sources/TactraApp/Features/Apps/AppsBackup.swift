@@ -135,7 +135,7 @@ enum AppsBackupStatus: String, Sendable {
     var localizationKey: String { "apps.backup.status.\(rawValue)" }
 }
 
-struct AppsBackupComparison: Identifiable, Sendable {
+struct AppsBackupComparison: Identifiable, Equatable, Sendable {
     let id: Int
     let entry: AppsBackupEntry
     let status: AppsBackupStatus
@@ -160,6 +160,13 @@ enum AppsBackupMatcher {
         }
         let byID = Dictionary(grouping: apps, by: { normalize($0.bundleIdentifier) })
         let backupIDs = Dictionary(grouping: document.applications.compactMap(\.bundleIdentifier), by: normalize)
+        let productKeys = document.applications.compactMap { entry -> String? in
+            if let kind = entry.kind, kind != .macOSApplication, let identifier = entry.managerIdentifier {
+                return packageKey(kind: kind, identifier: identifier)
+            }
+            return entry.bundleIdentifier.map { "bundle:\(normalize($0))" }
+        }
+        let duplicateProductKeys = Set(Dictionary(grouping: productKeys, by: { $0 }).filter { $0.value.count > 1 }.keys)
         let names = Set(apps.map { normalize($0.displayName) })
         let packages = Dictionary(grouping: items.filter { $0.kind != .macOSApplication && $0.managerIdentifier != nil }) {
             packageKey(kind: $0.kind, identifier: $0.managerIdentifier ?? "")
@@ -175,7 +182,11 @@ enum AppsBackupMatcher {
             } else {
                 matches = entry.bundleIdentifier.flatMap { byID[normalize($0)] } ?? []
             }
-            let duplicate = entry.bundleIdentifier.map { (backupIDs[normalize($0)]?.count ?? 0) > 1 } ?? false
+            let backupDuplicate = entry.bundleIdentifier.map { (backupIDs[normalize($0)]?.count ?? 0) > 1 } ?? false
+            let productKey: String? = isPackage
+                ? entry.kind.flatMap { kind in entry.managerIdentifier.map { packageKey(kind: kind, identifier: $0) } }
+                : entry.bundleIdentifier.map { "bundle:\(normalize($0))" }
+            let duplicate = backupDuplicate || productKey.map { duplicateProductKeys.contains($0) } == true
             let status: AppsBackupStatus
             if duplicate || matches.count > 1 {
                 status = .review

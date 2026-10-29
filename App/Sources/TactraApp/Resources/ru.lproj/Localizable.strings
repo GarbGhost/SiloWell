@@ -435,7 +435,7 @@
 "apps.source.unavailable" = "Не удалось проверить";
 "apps.source.staleCount" = "%d из %d · устаревшие данные";
 "apps.source.warningCount" = "%d из %d · версия неизвестна";
-"apps.source.caskCount" = "В списке: %d · установлено Cask: %d (связано с приложениями: %d)";
+"apps.source.caskCount" = "Установлено Cask: %d · связано с приложениями: %d · отдельно: %d";
 "apps.backup.installedCopy" = "Версия %@ · %@";
 "apps.section.npm" = "Глобальные пакеты npm";
 "apps.section.count" = "%d";
@@ -470,6 +470,16 @@
 "apps.backup.title" = "Сравнение приложений";
 "apps.backup.readOnlyHint" = "Только чтение и сравнение. Установка не выполняется.";
 "apps.backup.closeComparison" = "Закрыть сравнение";
+"apps.restore.previewOnly" = "Только предварительный план · установка не выполняется";
+"apps.restore.copySelected" = "Скопировать выбранные команды";
+"apps.restore.planTitle" = "План восстановления (только копирование)";
+"apps.restore.select" = "Добавить в план восстановления";
+"apps.restore.versionUnknown" = "Сохранённая версия неизвестна; перед восстановлением проверьте совместимость.";
+"apps.restore.versionWarning" = "Команда установит текущую версию пакета; проверьте совместимость с сохранённой версией %@.";
+"apps.restore.manualSource" = "Найдите официальный источник и проверьте его вручную. Команда установки не предлагается.";
+"apps.cask.receipt.verified" = "receipt подтверждён";
+"apps.cask.receipt.unverified" = "источник не проверен";
+"apps.cask.receipt.stale" = "версия receipt не совпадает";
 
 "apps.sections" = "Разделы приложений";
 "apps.tab.macos" = "macOS";

@@ -1,8 +1,10 @@
 import SwiftUI
+import AppKit
 
 struct AppsBackupResultsView: View {
     @Environment(\.locale) private var locale
     @State private var installedExpanded = false
+    @State private var selectedRestoreIDs: Set<Int> = []
     let document: AppsBackupDocument
     let fileName: String
     let items: [AppsInventoryItem]
@@ -14,6 +16,7 @@ struct AppsBackupResultsView: View {
         let missing = rows.filter { $0.status == .missing }
         let review = rows.filter { $0.status == .review }
         let installed = rows.filter { $0.status == .installed || $0.status == .differentVersion }
+        let planRows = AppsRestorePlanner.rows(from: rows)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -36,10 +39,28 @@ struct AppsBackupResultsView: View {
                 comparisonCount("apps.backup.status.review", count: review.count, symbol: "questionmark.circle")
                 comparisonCount("apps.backup.status.installed", count: installed.count, symbol: "checkmark.circle")
             }
+            HStack(spacing: 8) {
+                Text(SiloWellLocalization.text("apps.restore.previewOnly", locale: locale))
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Button(SiloWellLocalization.text("apps.restore.copySelected", locale: locale)) {
+                    copySelectedCommands(planRows)
+                }
+                .disabled(!planRows.contains { $0.command != nil && selectedRestoreIDs.contains($0.id) })
+                .accessibilityIdentifier("apps.restore.copySelected")
+            }
             GeometryReader { geometry in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         comparisonGroup("apps.backup.status.missing", rows: missing, contentWidth: geometry.size.width)
+                        if !missing.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(SiloWellLocalization.text("apps.restore.planTitle", locale: locale)).font(.headline)
+                                ForEach(planRows.filter { $0.comparison.status == .missing }) { row in
+                                    restorePlanRow(row)
+                                }
+                            }
+                        }
                         comparisonGroup("apps.backup.status.review", rows: review, contentWidth: geometry.size.width)
                         if !installed.isEmpty {
                             DisclosureGroup(isExpanded: $installedExpanded) {
@@ -64,6 +85,52 @@ struct AppsBackupResultsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(16)
         .background(.regularMaterial)
+        .onAppear { resetRestoreSelection(planRows) }
+        .onChange(of: fileName) { _ in resetRestoreSelection(planRows) }
+    }
+
+    private func restorePlanRow(_ row: AppsRestorePlanRow) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            if row.command != nil {
+                Toggle(SiloWellLocalization.text("apps.restore.select", locale: locale),
+                       isOn: Binding(get: { selectedRestoreIDs.contains(row.id) }, set: { selected in
+                    if selected { selectedRestoreIDs.insert(row.id) } else { selectedRestoreIDs.remove(row.id) }
+                }))
+                .labelsHidden()
+                .accessibilityLabel(SiloWellLocalization.text("apps.restore.select", locale: locale))
+            } else {
+                Image(systemName: "questionmark.circle").foregroundStyle(.secondary).frame(width: 20)
+                    .accessibilityLabel(SiloWellLocalization.text("apps.backup.status.review", locale: locale))
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(row.comparison.entry.name).font(.caption.weight(.medium))
+                if let command = row.command {
+                    Text(command).font(.caption.monospaced()).textSelection(.enabled)
+                    if row.requiresVersionReview {
+                        Text(SiloWellLocalization.text("apps.restore.versionUnknown", locale: locale))
+                            .font(.caption2).foregroundStyle(.orange)
+                    } else {
+                        Text(String(format: SiloWellLocalization.text("apps.restore.versionWarning", locale: locale), row.comparison.entry.version))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(SiloWellLocalization.text("apps.restore.manualSource", locale: locale))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func resetRestoreSelection(_ rows: [AppsRestorePlanRow]) {
+        selectedRestoreIDs = Set(rows.filter { $0.comparison.status == .missing && $0.selectableByDefault }.map(\.id))
+    }
+
+    private func copySelectedCommands(_ rows: [AppsRestorePlanRow]) {
+        let commands = rows.filter { selectedRestoreIDs.contains($0.id) }.compactMap(\.command)
+        guard !commands.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(commands.joined(separator: "\n"), forType: .string)
     }
 
     private func comparisonCount(_ titleKey: String, count: Int, symbol: String) -> some View {

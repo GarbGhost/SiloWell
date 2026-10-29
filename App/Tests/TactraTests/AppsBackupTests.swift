@@ -174,6 +174,59 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertEqual(AppsBackupMatcher.compare(decoded, with: copies).map(\.status), [.review, .review])
     }
 
+    func testRestorePlannerValidatesCommandsAndDefaultsOnlyCertainMissingRows() {
+        func row(_ id: Int, _ name: String, _ kind: AppsInventoryKind, _ token: String, _ version: String = "1.0",
+                 status: AppsBackupStatus = .missing) -> AppsBackupComparison {
+            let entry = AppsBackupEntry(name: name, bundleIdentifier: nil, version: version,
+                                        kind: kind, managerIdentifier: token, installationManager: kind)
+            return AppsBackupComparison(id: id, entry: entry, status: status, installedVersions: [], installedCopies: [])
+        }
+        let comparisons = [
+            row(1, "Formula", .homebrewFormula, "homebrew/core/git"),
+            row(2, "Cask", .homebrewCask, "homebrew:cask:example-editor"),
+            row(3, "npm", .npmGlobal, "@scope/tool", "—"),
+            row(4, "App", .macOSApplication, "bundle-id"),
+            row(5, "Injected", .npmGlobal, "tool;touch /tmp/injected"),
+            row(6, "Review", .npmGlobal, "tool", status: .review)
+        ]
+        let plan = AppsRestorePlanner.rows(from: comparisons)
+        XCTAssertEqual(plan[0].command, "brew install homebrew/core/git")
+        XCTAssertEqual(plan[1].command, "brew install --cask example-editor")
+        XCTAssertEqual(plan[2].command, "npm install -g @scope/tool")
+        XCTAssertTrue(plan[2].requiresVersionReview)
+        XCTAssertNil(plan[3].command)
+        XCTAssertNil(plan[4].command)
+        XCTAssertFalse(plan[4].selectableByDefault)
+        XCTAssertNil(plan[5].command)
+        XCTAssertFalse(plan[5].selectableByDefault)
+        XCTAssertEqual(plan.filter(\.selectableByDefault).map(\.id), [1, 2, 3])
+    }
+
+    func testRestorePlannerDeduplicatesNeitherDifferentProductsNorUncertainDuplicates() throws {
+        let entries = (0..<143).map { index in
+            AppsBackupEntry(name: "tool-\(index)", bundleIdentifier: nil, version: "1.0",
+                            kind: .npmGlobal, managerIdentifier: "tool-\(index)", installationManager: .npmGlobal)
+        } + [
+            AppsBackupEntry(name: "duplicate A", bundleIdentifier: "same.bundle", version: "1",
+                            kind: .macOSApplication, managerIdentifier: nil, installationManager: .macOSApplication),
+            AppsBackupEntry(name: "duplicate B", bundleIdentifier: "SAME.BUNDLE", version: "2",
+                            kind: .macOSApplication, managerIdentifier: nil, installationManager: .macOSApplication)
+        ]
+        let document = try AppsBackupCodec.decode(AppsBackupCodec.encode(AppsBackupDocument(schemaVersion: 2, createdAt: date, applications: entries)))
+        let current = entries.prefix(141).enumerated().map { index, entry in
+            AppsInventoryItem(path: "package://npm/\(index)", bundleIdentifier: "", displayName: entry.name,
+                              version: entry.version, sourcePath: "npm", kind: .npmGlobal,
+                              managerIdentifier: entry.managerIdentifier, installationManager: .npmGlobal)
+        }
+        let comparisons = AppsBackupMatcher.compare(document, with: current)
+        XCTAssertEqual(comparisons.filter { $0.status == .missing }.count, 2)
+        XCTAssertEqual(comparisons.filter { $0.status == .review }.count, 2)
+        let plan = AppsRestorePlanner.rows(from: comparisons)
+        XCTAssertEqual(plan.filter(\.selectableByDefault).count, 2)
+        XCTAssertEqual(plan.filter { $0.command != nil }.count, 2)
+        XCTAssertTrue(plan.filter { $0.comparison.status == .review }.allSatisfy { !$0.selectableByDefault })
+    }
+
     func testUnknownVersionRequiresReview() throws {
         XCTAssertEqual(try statuses([item(version: "—")], [item(version: "—")]), [.review])
     }

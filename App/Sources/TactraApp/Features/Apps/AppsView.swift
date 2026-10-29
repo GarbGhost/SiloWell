@@ -188,7 +188,7 @@ struct AppsView: View {
                                             .foregroundStyle(.orange)
                                             .help(loadErrorDescription(issue))
                                     } else if kind == .homebrewCask {
-                                        Text(String(format: SiloWellLocalization.text("apps.source.caskCount", locale: locale), rows.count, caskCounts.installed, caskCounts.linkedToApplications))
+                                        Text(String(format: SiloWellLocalization.text("apps.source.caskCount", locale: locale), caskCounts.installed, caskCounts.linkedToApplications, caskCounts.listedSeparately))
                                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                                     } else {
                                         Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale), rows.count, total))
@@ -281,9 +281,7 @@ struct AppsView: View {
                         .lineLimit(1)
                         .fixedSize()
                 }
-                Text(item.kind == .macOSApplication
-                     ? AppsInventoryPresentation.displayPath(item.path, relativeTo: item.sourcePath)
-                     : SiloWellLocalization.text(item.kind.managerTitleKey, locale: locale))
+                Text(sourceDescription(item))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
         }
@@ -294,6 +292,21 @@ struct AppsView: View {
         .help("\(item.displayName) · \(item.bundleIdentifier) · \(item.path)")
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(String(format: SiloWellLocalization.text("apps.row.number", locale: locale), ordinal)), \(item.displayName), v\(item.version), \(item.bundleIdentifier), \(item.path)")
+    }
+
+    private func sourceDescription(_ item: AppsInventoryItem) -> String {
+        let base = item.kind == .macOSApplication
+            ? AppsInventoryPresentation.displayPath(item.path, relativeTo: item.sourcePath)
+            : SiloWellLocalization.text(item.kind.managerTitleKey, locale: locale)
+        guard item.installationManager == .homebrewCask || item.kind == .homebrewCask,
+              let verification = item.caskReceiptVerification else { return base }
+        let key: String
+        switch verification {
+        case .verified: key = "apps.cask.receipt.verified"
+        case .unverified: key = "apps.cask.receipt.unverified"
+        case .stale: key = "apps.cask.receipt.stale"
+        }
+        return "\(base) · \(SiloWellLocalization.text(key, locale: locale))"
     }
 
     private func loadErrorDescription(_ issue: AppsInventoryIssue) -> String {
