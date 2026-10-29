@@ -50,9 +50,17 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains("AppsInventoryKind.homebrewFormula, .homebrewCask, .npmGlobal"))
         XCTAssertTrue(source.contains("loadErrorDescription(issue)"))
         XCTAssertTrue(source.contains(#"apps.packageGroup.\(kind.rawValue)"#))
-        XCTAssertTrue(source.contains(".safeAreaInset(edge: .bottom, spacing: 8)"),
-                      "The fixed issue disclosure must reserve space in the package scroll viewport.")
-        XCTAssertTrue(source.contains(".layoutPriority(1)"))
+        XCTAssertFalse(source.contains(".safeAreaInset(edge: .bottom"),
+                       "A detail-column safe-area inset destabilized NavigationSplitView after opening the issue disclosure.")
+        let packages = try XCTUnwrap(source.range(of: "private var packagesContent:"))
+        let emptyState = try XCTUnwrap(source.range(of: "private var emptyState:", range: packages.lowerBound..<source.endIndex))
+        let packageLayout = source[packages.lowerBound..<emptyState.lowerBound]
+        XCTAssertTrue(packageLayout.contains(".frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)"))
+        XCTAssertTrue(packageLayout.contains(".clipped()"))
+        let scroll = try XCTUnwrap(packageLayout.range(of: "ScrollView {"))
+        let fixedIssueDisclosure = try XCTUnwrap(packageLayout.range(of: "issuesDisclosure", range: scroll.upperBound..<packageLayout.endIndex))
+        XCTAssertLessThan(scroll.lowerBound, fixedIssueDisclosure.lowerBound,
+                          "The issue row must be a fixed sibling below the clipped package scroller.")
         XCTAssertEqual(source.components(separatedBy: "ScrollView {").count - 1, 2,
                        "macOS and packages each use one vertical scroll view.")
     }

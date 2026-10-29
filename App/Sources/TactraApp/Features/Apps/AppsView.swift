@@ -172,12 +172,11 @@ struct AppsView: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 8) {
-                issuesDisclosure
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .layoutPriority(1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
+            issuesDisclosure
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var emptyState: some View {
