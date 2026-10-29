@@ -404,6 +404,7 @@
 "apps.sourcesHint" = "Просматриваются только папки приложений.";
 "apps.version" = "версия %@";
 "apps.sourceFolder" = "Папка: %@";
+"apps.issues.summary" = "Ошибки проверки: %d";
 "apps.error.unavailable" = "Папка недоступна: %@";
 "apps.error.unsafe" = "Небезопасная папка или приложение пропущено: %@";
 "apps.error.metadata" = "Не удалось прочитать данные приложения: %@";

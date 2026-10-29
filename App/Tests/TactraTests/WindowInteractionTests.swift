@@ -3,16 +3,6 @@ import XCTest
 @testable import TactraApp
 
 final class TactraWindowInteractionTests: XCTestCase {
-    func testSidebarStartsVisibleAndToggleCanRestoreItAfterCollapse() {
-        var state = TactraSidebarState()
-        XCTAssertTrue(state.isVisible)
-
-        state.toggle()
-        XCTAssertFalse(state.isVisible)
-        state.toggle()
-        XCTAssertTrue(state.isVisible)
-    }
-
     func testExplicitMainWindowActionOpensThenSchedulesFocus() {
         var calls: [String] = []
         var scheduledFocus: (() -> Void)?

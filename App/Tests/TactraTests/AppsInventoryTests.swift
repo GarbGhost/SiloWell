@@ -6,6 +6,21 @@ final class AppsInventoryTests: XCTestCase {
     private let english = Locale(identifier: "en")
     private let russian = Locale(identifier: "ru")
 
+    func testDisplayPathIsRelativeToSourceAndPreservesNestedFolders() {
+        XCTAssertEqual(
+            AppsInventoryPresentation.displayPath("/Applications/Example.app", relativeTo: "/Applications"),
+            "Example.app"
+        )
+        XCTAssertEqual(
+            AppsInventoryPresentation.displayPath("/System/Applications/Utilities/Example.app", relativeTo: "/System/Applications"),
+            "Utilities/Example.app"
+        )
+        XCTAssertEqual(
+            AppsInventoryPresentation.displayPath("/Outside/Example.app", relativeTo: "/Applications"),
+            "Example.app"
+        )
+    }
+
     func testReadsBasicAppMetadataAndKeepsSourcePath() throws {
         let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-basic")
         let app = try makeApp(in: root, directoryName: "Example.app", metadata: [

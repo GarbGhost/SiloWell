@@ -12,6 +12,18 @@ struct AppsInventoryItem: Identifiable, Equatable, Sendable {
     var id: String { path }
 }
 
+enum AppsInventoryPresentation {
+    static func displayPath(_ path: String, relativeTo sourcePath: String) -> String {
+        let appPath = URL(fileURLWithPath: path).standardizedFileURL.path
+        let source = URL(fileURLWithPath: sourcePath).standardizedFileURL.path
+        let prefix = source == "/" ? source : source + "/"
+        guard appPath.hasPrefix(prefix) else {
+            return URL(fileURLWithPath: appPath).lastPathComponent
+        }
+        return String(appPath.dropFirst(prefix.count))
+    }
+}
+
 struct AppsInventoryIssue: Equatable, Sendable {
     let path: String
     let message: String

@@ -31,4 +31,23 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(resultsView.contains("ScrollView {"))
         XCTAssertTrue(resultsView.contains(".frame(maxHeight: .infinity)"))
     }
+    func testInventoryIssuesAreCollapsedWithoutBeingDropped() throws {
+        let appsView = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
+
+        XCTAssertTrue(appsView.contains("DisclosureGroup(isExpanded: $issuesExpanded)"))
+        XCTAssertTrue(appsView.contains("ForEach(Array(inventory.issues.enumerated())"))
+        XCTAssertTrue(appsView.contains("inventory.issues.count"))
+        XCTAssertTrue(appsView.contains("apps.issues.summary"))
+    }
+
+    func testAppRowsAvoidRepeatingSourceFolderAndExposeFullPath() throws {
+        let appsView = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
+
+        XCTAssertTrue(appsView.contains("AppsInventoryPresentation.displayPath(item.path, relativeTo: item.sourcePath)"))
+        XCTAssertTrue(appsView.contains(".truncationMode(.middle)"))
+        XCTAssertTrue(appsView.contains(".help(item.path)"))
+        XCTAssertTrue(appsView.contains(".accessibilityLabel(item.path)"))
+        XCTAssertFalse(appsView.contains("apps.sourceFolder"))
+    }
+
 }

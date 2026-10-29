@@ -1,57 +1,28 @@
 import SwiftUI
 import AppKit
 
-struct TactraSidebarState: Equatable {
-    var isVisible = true
-    mutating func toggle() { isVisible.toggle() }
-}
-
 struct ContentView: View {
     @ObservedObject var appState: DownloadsApplicationState
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
-    @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var sidebarState = TactraSidebarState()
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
-    @ViewBuilder
-    var body: some View {
-        if #available(macOS 14.5, *) {
-            mainContent.toolbar(removing: .sidebarToggle)
-        } else {
-            mainContent
-        }
-    }
+    var body: some View { mainContent }
 
     private var mainContent: some View {
-        NavigationSplitView(columnVisibility: Binding(
-            get: { sidebarState.isVisible ? .all : .detailOnly },
-            set: { sidebarState.isVisible = $0 != .detailOnly }
-        )) {
-            VStack(spacing: 0) {
-                HStack {
-                    if #available(macOS 14.5, *) {
-                        sidebarToggleButton
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 10)
-                .padding(.top, 6)
-                .padding(.bottom, 2)
-
-                List(selection: $appState.selectedMainSection) {
-                    Label("Downloads", systemImage: "arrow.down.circle")
-                        .tag(TactraMainSection.downloads)
-                    Label("Apps", systemImage: "square.grid.2x2")
-                        .tag(TactraMainSection.apps)
-                    Label("Оформление", systemImage: "paintpalette")
-                        .tag(TactraMainSection.appearance)
-                }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
-                .background(Color.clear)
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            List(selection: $appState.selectedMainSection) {
+                Label("Downloads", systemImage: "arrow.down.circle")
+                    .tag(TactraMainSection.downloads)
+                Label("Apps", systemImage: "square.grid.2x2")
+                    .tag(TactraMainSection.apps)
+                Label("Оформление", systemImage: "paintpalette")
+                    .tag(TactraMainSection.appearance)
             }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background(Color.clear)
             .navigationTitle("SiloWell")
         } detail: {
             switch appState.selectedMainSection {
@@ -77,14 +48,8 @@ struct ContentView: View {
             }
         }
         .background(Color.clear)
-        .toolbar {
-            if #available(macOS 14.5, *), !sidebarState.isVisible {
-                ToolbarItem(placement: .navigation) {
-                    sidebarToggleButton
-                }
-            }
-        }
-        .toolbarBackground(.hidden, for: .windowToolbar)
+        .toolbarBackground(.visible, for: .windowToolbar)
+        .toolbarBackground(.ultraThinMaterial, for: .windowToolbar)
         .frame(minWidth: 660, minHeight: 500)
         .background {
             TactraMainWindowBackdrop(
@@ -103,15 +68,4 @@ struct ContentView: View {
         }
     }
 
-    private var sidebarToggleButton: some View {
-        Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                sidebarState.toggle()
-            }
-        } label: {
-            Image(systemName: "sidebar.leading")
-        }
-        .help(SiloWellLocalization.text(sidebarState.isVisible ? "sidebar.hide" : "sidebar.show", locale: locale))
-        .accessibilityLabel(SiloWellLocalization.text(sidebarState.isVisible ? "sidebar.hide" : "sidebar.show", locale: locale))
-    }
 }

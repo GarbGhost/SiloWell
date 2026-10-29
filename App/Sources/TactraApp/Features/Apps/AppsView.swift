@@ -9,6 +9,7 @@ struct AppsView: View {
     @State private var backup: AppsBackupDocument?
     @State private var backupError: String?
     @State private var backupSaved = false
+    @State private var issuesExpanded = false
     private let backupStore: AppsBackupFileStore
 
     init(isTestMode: Bool, sandboxRoot: URL?) {
@@ -72,14 +73,21 @@ struct AppsView: View {
             }
 
             if !inventory.issues.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(inventory.issues.enumerated()), id: \.offset) { _, issue in
-                        Label(String(format: SiloWellLocalization.text(issue.message, locale: locale), issue.path), systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .textSelection(.enabled)
+                DisclosureGroup(isExpanded: $issuesExpanded) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(inventory.issues.enumerated()), id: \.offset) { _, issue in
+                            Label(String(format: SiloWellLocalization.text(issue.message, locale: locale), issue.path), systemImage: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    Label(String(format: SiloWellLocalization.text("apps.issues.summary", locale: locale), inventory.issues.count), systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -199,17 +207,13 @@ struct AppsView: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Text(item.path)
+                Text(AppsInventoryPresentation.displayPath(item.path, relativeTo: item.sourcePath))
+                    .accessibilityLabel(item.path)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help(item.path)
-                Text(String(format: SiloWellLocalization.text("apps.sourceFolder", locale: locale), item.sourcePath))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
             }
             Spacer(minLength: 0)
         }
