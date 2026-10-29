@@ -22,9 +22,26 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains("TextField(SiloWellLocalization.text(\"apps.search\", locale: locale), text: $searchText)"))
         XCTAssertTrue(source.contains("ViewThatFits(in: .horizontal)"))
         XCTAssertTrue(source.contains("expandedPackageGroups"))
+        XCTAssertTrue(source.contains("inventory.expandedPackageGroups"))
+        XCTAssertFalse(source.contains("@State private var expandedPackageGroups"), "Expansion state is owned by the persistent inventory model.")
         let importMethod = try XCTUnwrap(source.range(of: "private func importBackup()"))
         XCTAssertFalse(source[importMethod.lowerBound..<source.endIndex].contains("searchText = \"\""))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"apps.search\")"))
+    }
+
+    func testPackageGroupHeadersDistinguishUnavailableFromStaleInventory() throws {
+        let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("apps.source.unavailable"))
+        XCTAssertTrue(source.contains("apps.source.staleCount"))
+        XCTAssertTrue(source.contains("loadErrorDescription(issue)"), "Expanding the group reveals the concrete source error.")
+    }
+
+    func testCaskHeadingIsPackageWordingInBothLocalizations() throws {
+        let appSources = sources.deletingLastPathComponent().deletingLastPathComponent()
+        let ru = try String(contentsOf: appSources.appendingPathComponent("Resources/ru.lproj/Localizable.strings"), encoding: .utf8)
+        let en = try String(contentsOf: appSources.appendingPathComponent("Resources/en.lproj/Localizable.strings"), encoding: .utf8)
+        XCTAssertTrue(ru.contains("\"apps.section.cask\" = \"Пакеты Homebrew Cask\";"))
+        XCTAssertTrue(en.contains("\"apps.section.cask\" = \"Homebrew Cask Packages\";"))
     }
 
     func testPackagesAreIndependentlyCollapsibleAndErrorsRemainVisible() throws {

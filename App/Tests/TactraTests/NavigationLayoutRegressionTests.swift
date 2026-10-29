@@ -13,10 +13,20 @@ final class NavigationLayoutRegressionTests: XCTestCase {
         let content = try String(contentsOf: sourceRoot.appendingPathComponent("ContentView.swift"), encoding: .utf8)
 
         XCTAssertTrue(content.contains("NavigationSplitView(columnVisibility: $columnVisibility)"))
+        XCTAssertTrue(content.contains("NavigationStack {\n                Group {"), "The detail column must retain a stable navigation root while section content changes.")
         XCTAssertFalse(content.contains("toolbar(removing: .sidebarToggle)"))
         XCTAssertFalse(content.contains("sidebarToggleButton"))
         XCTAssertFalse(content.contains("Image(systemName: \"sidebar.leading\")"))
         XCTAssertFalse(content.contains(".navigationTitle(\"SiloWell\")"), "The sidebar must not install a competing title into the system titlebar.")
+    }
+
+    func testSidebarSelectionLivesOutsideAppsComparisonNavigation() throws {
+        let content = try String(contentsOf: sourceRoot.appendingPathComponent("ContentView.swift"), encoding: .utf8)
+        let split = try XCTUnwrap(content.range(of: "NavigationSplitView(columnVisibility: $columnVisibility)"))
+        let detail = try XCTUnwrap(content.range(of: "} detail: {", range: split.lowerBound..<content.endIndex))
+        XCTAssertTrue(content[detail.lowerBound...].contains("NavigationStack {"))
+        XCTAssertEqual(content.components(separatedBy: "NavigationSplitView(columnVisibility: $columnVisibility)").count - 1, 1)
+        XCTAssertFalse(content.contains("toolbar(removing: .sidebarToggle)"))
     }
 
     func testWindowToolbarIsVisibleAndDownloadsKeepsOneVerticalScrollView() throws {

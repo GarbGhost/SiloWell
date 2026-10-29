@@ -54,6 +54,11 @@ struct AppsCommandOutput: Sendable {
     static func success(_ string: String) -> Self { Self(data: Data(string.utf8), status: 0, failure: nil) }
 }
 
+struct AppsNPMParseResult: Sendable {
+    let items: [AppsInventoryItem]
+    let hasInvalidEntries: Bool
+}
+
 /// Executes only the fixed, read-only inventory commands. It never invokes a shell.
 struct AppsPackageManagerReader: Sendable {
     typealias CommandRunner = @Sendable (URL, [String], TimeInterval, Int, [String: String]) -> AppsCommandOutput
@@ -121,8 +126,8 @@ struct AppsPackageManagerReader: Sendable {
             if let failure = output.failure {
                 issues.append(Self.managerIssue(.npmGlobal, failure: failure))
             } else if let parsed = Self.parseNPM(output.data) {
-                packages += parsed
-                if output.status != 0 {
+                packages += parsed.items
+                if output.status != 0 || parsed.hasInvalidEntries {
                     issues.append(AppsInventoryIssue(path: "npm", message: "apps.error.managerPartial", kind: .npmGlobal))
                 }
             } else {
@@ -221,16 +226,30 @@ struct AppsPackageManagerReader: Sendable {
         }
     }
 
-    static func parseNPM(_ data: Data) -> [AppsInventoryItem]? {
+    static func parseNPM(_ data: Data) -> AppsNPMParseResult? {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let dependencies = root["dependencies"] as? [String: Any] else { return nil }
         var result: [AppsInventoryItem] = []
+        var hasInvalidEntries = false
         for (name, value) in dependencies {
-            guard let dependency = value as? [String: Any],
-                  let version = nonEmpty(dependency["version"] as? String) else { return nil }
+            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let dependency = value as? [String: Any] else {
+                hasInvalidEntries = true
+                continue
+            }
+            guard let version = nonEmpty(dependency["version"] as? String) else {
+                // npm ls can emit valid inventory JSON with incomplete dependency metadata.
+                // Keep the identifiable package visible, but never infer its version.
+                hasInvalidEntries = true
+                result.append(package(kind: .npmGlobal, identifier: name, name: name, version: "—"))
+                continue
+            }
             result.append(package(kind: .npmGlobal, identifier: name, name: name, version: version))
         }
-        return result.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+        return AppsNPMParseResult(
+            items: result.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending },
+            hasInvalidEntries: hasInvalidEntries
+        )
     }
 
     static func mergeCaskApplications(

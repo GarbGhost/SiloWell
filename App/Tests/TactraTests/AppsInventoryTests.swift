@@ -273,6 +273,24 @@ final class AppsInventoryTests: XCTestCase {
     }
 
     @MainActor
+    func testPackageGroupsStartCollapsedAndExpansionSurvivesRefresh() async throws {
+        let model = AppsInventoryModel(isTestMode: true, sandboxRoot: nil, scanner: { _, _, _ in
+            AppsInventoryResult(items: [], issues: [])
+        })
+        XCTAssertTrue(model.expandedPackageGroups.isEmpty)
+        model.setPackageGroup(.homebrewFormula, expanded: true)
+        model.setPackageGroup(.npmGlobal, expanded: true)
+        model.setPackageGroup(.macOSApplication, expanded: true)
+        XCTAssertEqual(model.expandedPackageGroups, [.homebrewFormula, .npmGlobal])
+
+        model.refresh(locale: english)
+        for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertEqual(model.expandedPackageGroups, [.homebrewFormula, .npmGlobal])
+        model.setPackageGroup(.npmGlobal, expanded: false)
+        XCTAssertEqual(model.expandedPackageGroups, [.homebrewFormula])
+    }
+
+    @MainActor
     func testRefreshFailureKeepsLastGoodRowsAndSuccessfulRetryClearsError() async throws {
         let calls = AppsRefreshCallCounter()
         let previous = AppsInventoryItem(path: "/sandbox/Previous.app", bundleIdentifier: "test.previous",

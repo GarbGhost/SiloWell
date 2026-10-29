@@ -10,7 +10,6 @@ struct AppsView: View {
     @State private var backupError: String?
     @State private var backupSaved = false
     @State private var issuesExpanded = false
-    @State private var expandedPackageGroups: Set<AppsInventoryKind> = []
     private let backupStore: AppsBackupFileStore
 
     init(inventory: AppsInventoryModel, isTestMode: Bool, sandboxRoot: URL?) {
@@ -133,8 +132,8 @@ struct AppsView: View {
                     ForEach([AppsInventoryKind.homebrewFormula, .homebrewCask, .npmGlobal]) { kind in
                         let rows = visibleItems.filter { $0.kind == kind }
                         DisclosureGroup(isExpanded: Binding(
-                            get: { expandedPackageGroups.contains(kind) },
-                            set: { if $0 { expandedPackageGroups.insert(kind) } else { expandedPackageGroups.remove(kind) } }
+                            get: { inventory.expandedPackageGroups.contains(kind) },
+                            set: { inventory.setPackageGroup(kind, expanded: $0) }
                         )) {
                             if let issue = inventory.issues.first(where: { $0.kind == kind }) {
                                 Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
@@ -145,8 +144,18 @@ struct AppsView: View {
                             HStack {
                                 Text(SiloWellLocalization.text(kind.titleKey, locale: locale)).font(.headline)
                                 Spacer()
-                                Text(String(format: SiloWellLocalization.text("apps.section.count", locale: locale), rows.count))
-                                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                if let issue = inventory.issues.first(where: { $0.kind == kind }) {
+                                    Text(String(format: SiloWellLocalization.text(
+                                        rows.isEmpty ? "apps.source.unavailable" : "apps.source.staleCount",
+                                        locale: locale
+                                    ), rows.count))
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.orange)
+                                        .help(loadErrorDescription(issue))
+                                } else {
+                                    Text(String(format: SiloWellLocalization.text("apps.section.count", locale: locale), rows.count))
+                                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                }
                             }
                             .contentShape(Rectangle())
                         }

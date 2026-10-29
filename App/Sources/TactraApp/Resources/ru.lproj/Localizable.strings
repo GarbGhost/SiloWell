@@ -422,7 +422,10 @@
 "apps.error.npm" = "Не удалось полностью проверить каталог npm.";
 "apps.section.macos" = "Приложения macOS";
 "apps.section.formula" = "Формулы Homebrew";
-"apps.section.cask" = "Приложения Homebrew Cask";
+"apps.section.cask" = "Пакеты Homebrew Cask";
+"apps.source.unavailable" = "Не удалось проверить";
+"apps.source.staleCount" = "%d · устаревшие данные";
+"apps.backup.installedCopy" = "Версия %@ · %@";
 "apps.section.npm" = "Глобальные пакеты npm";
 "apps.section.count" = "%d";
 "apps.manager.macos" = "macOS";

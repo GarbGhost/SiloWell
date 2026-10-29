@@ -24,26 +24,30 @@ struct ContentView: View {
             .scrollContentBackground(.hidden)
             .background(Color.clear)
         } detail: {
-            switch appState.selectedMainSection {
-            case .downloads:
-                if let context = appState.context {
-                    DownloadsView(context: context, appState: appState)
-                } else {
-                    Text("Безопасный запуск Downloads недоступен")
-                        .foregroundStyle(.secondary)
+            NavigationStack {
+                Group {
+                    switch appState.selectedMainSection {
+                    case .downloads:
+                        if let context = appState.context {
+                            DownloadsView(context: context, appState: appState)
+                        } else {
+                            Text("Безопасный запуск Downloads недоступен")
+                                .foregroundStyle(.secondary)
+                        }
+                    case .apps:
+                        if let context = appState.context, let inventory = appState.appsInventory {
+                            AppsView(inventory: inventory, isTestMode: context.isIsolatedTest, sandboxRoot: context.sandboxRoot)
+                        } else {
+                            Text("Безопасный запуск Downloads недоступен")
+                                .foregroundStyle(.secondary)
+                        }
+                    case .appearance:
+                        AppearanceSettingsView()
+                    case nil:
+                        Text("Select a section")
+                            .foregroundStyle(.secondary)
+                    }
                 }
-            case .apps:
-                if let context = appState.context, let inventory = appState.appsInventory {
-                    AppsView(inventory: inventory, isTestMode: context.isIsolatedTest, sandboxRoot: context.sandboxRoot)
-                } else {
-                    Text("Безопасный запуск Downloads недоступен")
-                        .foregroundStyle(.secondary)
-                }
-            case .appearance:
-                AppearanceSettingsView()
-            case nil:
-                Text("Select a section")
-                    .foregroundStyle(.secondary)
             }
         }
         .background(Color.clear)

@@ -112,10 +112,38 @@ final class AppsPackageInventoryTests: XCTestCase {
         XCTAssertTrue(result.filter { $0.kind == .macOSApplication }.allSatisfy { $0.managerIdentifier == nil })
     }
 
-    func testNPMRejectsMalformedOrIncompleteDependencyRecords() {
+    func testNPMRejectsMalformedJSONAndKeepsEmptyCatalogValid() {
         XCTAssertNil(AppsPackageManagerReader.parseNPM(Data("not-json".utf8)))
-        XCTAssertNil(AppsPackageManagerReader.parseNPM(Data(#"{"dependencies":{"tool":{}}}"#.utf8)))
-        XCTAssertEqual(AppsPackageManagerReader.parseNPM(Data(#"{"dependencies":{}}"#.utf8))?.count, 0)
+        XCTAssertTrue(try! XCTUnwrap(AppsPackageManagerReader.parseNPM(Data(#"{"dependencies":{"tool":{}}}"#.utf8))).hasInvalidEntries)
+        XCTAssertEqual(AppsPackageManagerReader.parseNPM(Data(#"{"dependencies":{}}"#.utf8))?.items.count, 0)
+    }
+
+    func testNPMKeepsValidRowsWhenOneEntryHasIncompleteMetadata() throws {
+        let json = #"{"dependencies":{"tool":{"version":"2.1.0"},"legacy":{},"broken":null}}"#
+        let parsed = try XCTUnwrap(AppsPackageManagerReader.parseNPM(Data(json.utf8)))
+        XCTAssertEqual(parsed.items.map(\.displayName), ["legacy", "tool"])
+        XCTAssertEqual(parsed.items.first(where: { $0.displayName == "legacy" })?.version, "—")
+        XCTAssertEqual(parsed.items.first(where: { $0.displayName == "tool" })?.version, "2.1.0")
+        XCTAssertTrue(parsed.hasInvalidEntries)
+    }
+
+    func testNPMNonzeroExitWithValidJSONKeepsRowsAndMarksSourceUnavailable() {
+        let reader = AppsPackageManagerReader(
+            isTestMode: false,
+            brewExecutable: URL(fileURLWithPath: "/mock/brew"),
+            npmExecutable: URL(fileURLWithPath: "/mock/npm"),
+            resolveExecutables: false,
+            commandRunner: { executable, _, _, _, _ in
+                executable.lastPathComponent == "brew"
+                    ? .success(Self.brewJSON)
+                    : AppsCommandOutput(data: Data(#"{"dependencies":{"tool":{"version":"2.0"}}}"#.utf8), status: 1, failure: nil)
+            }
+        )
+        let result = reader.scan(applicationItems: [app()])
+        XCTAssertTrue(result.items.contains { $0.kind == .macOSApplication })
+        XCTAssertEqual(result.items.filter { $0.kind == .npmGlobal }.map(\.version), ["2.0"])
+        XCTAssertTrue(result.issues.contains { $0.kind == .npmGlobal && $0.message == "apps.error.managerPartial" })
+        XCTAssertFalse(result.issues.contains { $0.kind == .homebrewFormula || $0.kind == .homebrewCask })
     }
 
     func testMissingManagersProduceIssuesInsteadOfEmptyInventory() {

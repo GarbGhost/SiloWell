@@ -299,6 +299,7 @@ final class AppsInventoryModel: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var hasLoaded = false
     @Published private(set) var loadError: AppsInventoryIssue?
+    @Published private(set) var expandedPackageGroups: Set<AppsInventoryKind> = []
 
     private let roots: [URL]
     private let scannerWasInjected: Bool
@@ -385,6 +386,12 @@ final class AppsInventoryModel: ObservableObject {
         refreshTask?.cancel()
         refreshTask = nil
         isLoading = false
+    }
+
+    func setPackageGroup(_ kind: AppsInventoryKind, expanded: Bool) {
+        guard [.homebrewFormula, .homebrewCask, .npmGlobal].contains(kind) else { return }
+        if expanded { expandedPackageGroups.insert(kind) }
+        else { expandedPackageGroups.remove(kind) }
     }
 
     private static func sorted(_ items: [AppsInventoryItem]) -> [AppsInventoryItem] {

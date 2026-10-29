@@ -146,6 +146,25 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertEqual(try statuses([item()], [item(), item("Copy", version: "2")]), [.review])
     }
 
+    func testTwoStrataCopiesRemainAmbiguousWithSeparateVersionsAndLocations() throws {
+        let copies = [
+            AppsInventoryItem(path: "/sandbox/Applications/Strata.app", bundleIdentifier: "dev.strata.app",
+                              displayName: "Strata", version: "0.1.0", sourcePath: "/sandbox/Applications"),
+            AppsInventoryItem(path: "/sandbox/UserApplications/Strata.app", bundleIdentifier: "dev.strata.app",
+                              displayName: "Strata", version: "0.7.5", sourcePath: "/sandbox/UserApplications")
+        ]
+        let backup = try document(copies)
+        XCTAssertEqual(backup.applications.count, 2)
+        let json = String(decoding: try AppsBackupCodec.encode(backup), as: UTF8.self)
+        XCTAssertFalse(json.contains("/sandbox/"), "Portable backup must not contain installed paths.")
+
+        let comparison = AppsBackupMatcher.compare(backup, with: copies)
+        XCTAssertEqual(comparison.map(\.status), [.review, .review])
+        XCTAssertEqual(comparison[0].installedCopies.map(\.version), ["0.1.0", "0.7.5"])
+        XCTAssertEqual(Set(comparison[0].installedCopies.map(\.path)), Set(copies.map(\.path)))
+        XCTAssertEqual(comparison[1].installedCopies, comparison[0].installedCopies)
+    }
+
     func testUnknownVersionRequiresReview() throws {
         XCTAssertEqual(try statuses([item(version: "—")], [item(version: "—")]), [.review])
     }

@@ -123,6 +123,12 @@ struct AppsBackupComparison: Identifiable, Sendable {
     let entry: AppsBackupEntry
     let status: AppsBackupStatus
     let installedVersions: [String]
+    let installedCopies: [AppsBackupInstalledCopy]
+}
+
+struct AppsBackupInstalledCopy: Sendable, Equatable {
+    let version: String
+    let path: String
 }
 
 enum AppsBackupMatcher {
@@ -168,7 +174,9 @@ enum AppsBackupMatcher {
                 status = names.contains(normalize(entry.name)) ? .review : .missing
             }
             return AppsBackupComparison(id: index, entry: entry, status: status,
-                                        installedVersions: Array(Set(matches.map(\.version))).sorted())
+                                        installedVersions: Array(Set(matches.map(\.version))).sorted(),
+                                        installedCopies: matches.map { AppsBackupInstalledCopy(version: $0.version, path: $0.path) }
+                                            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending })
         }
     }
 

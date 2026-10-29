@@ -422,7 +422,10 @@
 "apps.error.npm" = "npm inventory could not be fully verified.";
 "apps.section.macos" = "macOS Applications";
 "apps.section.formula" = "Homebrew Formula";
-"apps.section.cask" = "Homebrew Cask";
+"apps.section.cask" = "Homebrew Cask Packages";
+"apps.source.unavailable" = "Could not check";
+"apps.source.staleCount" = "%d · stale data";
+"apps.backup.installedCopy" = "Version %@ · %@";
 "apps.section.npm" = "npm Global";
 "apps.section.count" = "%d";
 "apps.manager.macos" = "macOS";

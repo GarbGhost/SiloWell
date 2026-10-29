@@ -61,6 +61,11 @@ struct AppsBackupResultsView: View {
                 Text(String(format: SiloWellLocalization.text("apps.backup.versions", locale: locale),
                             row.entry.version, row.installedVersions.isEmpty ? "—" : row.installedVersions.joined(separator: ", ")))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                ForEach(Array(row.installedCopies.enumerated()), id: \.offset) { _, copy in
+                    Text(String(format: SiloWellLocalization.text("apps.backup.installedCopy", locale: locale), copy.version, copy.path))
+                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }.padding(.top, 4)
         } label: {
             HStack(spacing: 8) {
