@@ -13,7 +13,11 @@ final class NavigationLayoutRegressionTests: XCTestCase {
         let content = try String(contentsOf: sourceRoot.appendingPathComponent("ContentView.swift"), encoding: .utf8)
 
         XCTAssertTrue(content.contains("NavigationSplitView(columnVisibility: $columnVisibility)"))
-        XCTAssertTrue(content.contains("NavigationStack {\n                Group {"), "The detail column must retain a stable navigation root while section content changes.")
+        XCTAssertTrue(content.contains("} detail: {\n            Group {"), "The split view owns detail navigation; its content must not add a competing nested stack.")
+        XCTAssertTrue(content.contains("main.sidebar.downloads"))
+        XCTAssertTrue(content.contains("main.sidebar.apps"))
+        XCTAssertTrue(content.contains("main.sidebar.appearance"))
+        XCTAssertTrue(content.contains(".accessibilityIdentifier(\"main.sidebar\")"))
         XCTAssertFalse(content.contains("toolbar(removing: .sidebarToggle)"))
         XCTAssertFalse(content.contains("sidebarToggleButton"))
         XCTAssertFalse(content.contains("Image(systemName: \"sidebar.leading\")"))
@@ -27,7 +31,8 @@ final class NavigationLayoutRegressionTests: XCTestCase {
         let content = try String(contentsOf: sourceRoot.appendingPathComponent("ContentView.swift"), encoding: .utf8)
         let split = try XCTUnwrap(content.range(of: "NavigationSplitView(columnVisibility: $columnVisibility)"))
         let detail = try XCTUnwrap(content.range(of: "} detail: {", range: split.lowerBound..<content.endIndex))
-        XCTAssertTrue(content[detail.lowerBound...].contains("NavigationStack {"))
+        XCTAssertTrue(content[detail.lowerBound...].contains("Group {"))
+        XCTAssertFalse(content[detail.lowerBound...].contains("NavigationStack {"))
         XCTAssertEqual(content.components(separatedBy: "NavigationSplitView(columnVisibility: $columnVisibility)").count - 1, 1)
         XCTAssertFalse(content.contains("toolbar(removing: .sidebarToggle)"))
     }

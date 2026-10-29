@@ -15,39 +15,41 @@ struct ContentView: View {
             List(selection: $appState.selectedMainSection) {
                 Label("Downloads", systemImage: "arrow.down.circle")
                     .tag(TactraMainSection.downloads)
+                    .accessibilityIdentifier("main.sidebar.downloads")
                 Label("Apps", systemImage: "square.grid.2x2")
                     .tag(TactraMainSection.apps)
+                    .accessibilityIdentifier("main.sidebar.apps")
                 Label("Оформление", systemImage: "paintpalette")
                     .tag(TactraMainSection.appearance)
+                    .accessibilityIdentifier("main.sidebar.appearance")
             }
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
             .scrollContentBackground(.hidden)
             .background(Color.clear)
+            .accessibilityIdentifier("main.sidebar")
         } detail: {
-            NavigationStack {
-                Group {
-                    switch appState.selectedMainSection {
-                    case .downloads:
-                        if let context = appState.context {
-                            DownloadsView(context: context, appState: appState)
-                        } else {
-                            Text("Безопасный запуск Downloads недоступен")
-                                .foregroundStyle(.secondary)
-                        }
-                    case .apps:
-                        if let context = appState.context, let inventory = appState.appsInventory {
-                            AppsView(inventory: inventory, isTestMode: context.isIsolatedTest, sandboxRoot: context.sandboxRoot)
-                        } else {
-                            Text("Безопасный запуск Downloads недоступен")
-                                .foregroundStyle(.secondary)
-                        }
-                    case .appearance:
-                        AppearanceSettingsView()
-                    case nil:
-                        Text("Select a section")
+            Group {
+                switch appState.selectedMainSection {
+                case .downloads:
+                    if let context = appState.context {
+                        DownloadsView(context: context, appState: appState)
+                    } else {
+                        Text("Безопасный запуск Downloads недоступен")
                             .foregroundStyle(.secondary)
                     }
+                case .apps:
+                    if let context = appState.context, let inventory = appState.appsInventory {
+                        AppsView(inventory: inventory, isTestMode: context.isIsolatedTest, sandboxRoot: context.sandboxRoot)
+                    } else {
+                        Text("Безопасный запуск Downloads недоступен")
+                            .foregroundStyle(.secondary)
+                    }
+                case .appearance:
+                    AppearanceSettingsView()
+                case nil:
+                    Text("Select a section")
+                        .foregroundStyle(.secondary)
                 }
             }
         }

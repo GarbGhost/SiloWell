@@ -12,6 +12,7 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains("AppsBackupNavigationState.Section.packages"))
         XCTAssertTrue(source.contains("if backup != nil"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"apps.sections\")"))
+        XCTAssertTrue(source.contains(".id(navigation.section)"), "macOS and package lists must not reuse each other's scroll geometry.")
         XCTAssertTrue(source.contains("navigation.showComparison(try backupStore.read(from: url))"))
         XCTAssertTrue(source.contains(".navigationTitle(SiloWellLocalization.text(\"apps.title\", locale: locale))"))
         XCTAssertFalse(source.contains("apps.backup.return"))

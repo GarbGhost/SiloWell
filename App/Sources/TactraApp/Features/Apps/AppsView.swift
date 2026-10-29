@@ -78,6 +78,7 @@ struct AppsView: View {
                     }
                 }
             }
+            .id(navigation.section)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(14)
