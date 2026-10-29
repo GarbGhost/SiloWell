@@ -424,6 +424,7 @@
 "apps.error.managerPartial" = "Не все записи %@ удалось прочитать; сохранённые записи требуют проверки.";
 "apps.error.npmExitStatus" = "npm завершился с кодом %d; показаны записи из полученного JSON.";
 "apps.error.npmMissingVersions" = "Версия не указана у пакетов: %@.";
+"apps.error.npmVersionUnknown" = "Каталог npm прочитан; версия одного или нескольких пакетов неизвестна.";
 "apps.error.npmProblems" = "npm сообщил о проблемах в записях: %d.";
 "apps.error.npmInvalidEntries" = "Не удалось прочитать записи пакетов: %d.";
 "apps.error.homebrew" = "Не удалось полностью проверить каталог Homebrew.";
@@ -433,6 +434,8 @@
 "apps.section.cask" = "Пакеты Homebrew Cask";
 "apps.source.unavailable" = "Не удалось проверить";
 "apps.source.staleCount" = "%d из %d · устаревшие данные";
+"apps.source.warningCount" = "%d из %d · версия неизвестна";
+"apps.source.caskCount" = "В списке: %d · установлено Cask: %d (связано с приложениями: %d)";
 "apps.backup.installedCopy" = "Версия %@ · %@";
 "apps.section.npm" = "Глобальные пакеты npm";
 "apps.section.count" = "%d";
@@ -445,11 +448,6 @@
 /* Apps backup and comparison */
 "apps.backup.export" = "Создать резервную копию списка";
 "apps.backup.import" = "Загрузить список приложений";
-"apps.backup.back" = "Назад к приложениям";
-"apps.backup.back.hint" = "Вернуться к основному списку приложений.";
-"apps.backup.sectionPicker" = "Раздел приложений";
-"apps.backup.installedTab" = "Установленные";
-"apps.backup.comparisonTab" = "Сравнение";
 "apps.backup.hint" = "Сохраняются имена, версии, идентификаторы и источники установки. Программы и их данные не копируются.";
 "apps.backup.saved" = "Список приложений сохранён.";
 "apps.backup.error.title" = "Не удалось обработать список";
@@ -469,7 +467,9 @@
 "apps.backup.packageIdentifier" = "%@ · %@";
 "apps.backup.installationSource" = "Источник установки: %@";
 "apps.backup.versions" = "В списке: %@ · Установлено: %@";
-"apps.backup.title" = "Сравнение с резервным списком";
+"apps.backup.title" = "Сравнение приложений";
+"apps.backup.readOnlyHint" = "Только чтение и сравнение. Установка не выполняется.";
+"apps.backup.closeComparison" = "Закрыть сравнение";
 
 "apps.sections" = "Разделы приложений";
 "apps.tab.macos" = "macOS";

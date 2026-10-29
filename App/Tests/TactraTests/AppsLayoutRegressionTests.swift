@@ -6,19 +6,20 @@ final class AppsLayoutRegressionTests: XCTestCase {
         return projectRoot.appendingPathComponent("Sources/TactraApp/Features/Apps", isDirectory: true)
     }
 
-    func testAppsHasThreeSectionsAndComparisonOnlyAppearsAfterImport() throws {
+    func testAppsHasTwoInventorySectionsAndComparisonUsesAnIndependentSheet() throws {
         let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
         XCTAssertTrue(source.contains("AppsBackupNavigationState.Section.macOS"))
         XCTAssertTrue(source.contains("AppsBackupNavigationState.Section.packages"))
-        XCTAssertTrue(source.contains("if backup != nil"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"apps.sections\")"))
         XCTAssertFalse(source.contains(".id(navigation.section)"), "Changing tabs must not destroy and recreate the scroll containers.")
         XCTAssertTrue(source.contains("ZStack {"), "Each tab keeps its own scroll view mounted to retain its scroll position.")
         XCTAssertTrue(source.contains(".opacity(navigation.section == .macOS ? 1 : 0)"))
         XCTAssertTrue(source.contains(".opacity(navigation.section == .packages ? 1 : 0)"))
-        XCTAssertTrue(source.contains(".opacity(navigation.section == .comparison ? 1 : 0)"))
-        XCTAssertTrue(source.contains("navigation.showComparison(try backupStore.read(from: url))"))
+        XCTAssertFalse(source.contains("navigation.section == .comparison"))
+        XCTAssertTrue(source.contains(".sheet(item: $comparisonState.imported)"))
+        XCTAssertTrue(source.contains("comparisonState.present(document: document, fileName: url.lastPathComponent)"))
         XCTAssertTrue(source.contains(".navigationTitle(SiloWellLocalization.text(\"apps.title\", locale: locale))"))
+        XCTAssertFalse(source.contains("runModal()"))
         XCTAssertFalse(source.contains("apps.backup.return"))
     }
 
@@ -117,5 +118,25 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertFalse(source.contains("runModal()"), "A synchronous modal event loop can disrupt the SwiftUI split view and titlebar layout.")
         XCTAssertTrue(source.contains("private var fixedControls: some View"))
         XCTAssertTrue(source.contains(".popover(isPresented: $issuesPresented"))
+    }
+
+    func testComparisonSheetHasFixedHeaderAndExplicitCloseControl() throws {
+        let comparison = try String(contentsOf: sources.appendingPathComponent("AppsBackupResultsView.swift"), encoding: .utf8)
+        XCTAssertTrue(comparison.contains("fileName"))
+        XCTAssertTrue(comparison.contains("apps.backup.readOnlyHint"))
+        XCTAssertTrue(comparison.contains("apps.backup.closeComparison"))
+        XCTAssertTrue(comparison.contains("comparisonCount(\"apps.backup.status.missing\""))
+        XCTAssertTrue(comparison.contains("comparisonCount(\"apps.backup.status.review\""))
+        XCTAssertTrue(comparison.contains("comparisonCount(\"apps.backup.status.installed\""))
+        XCTAssertTrue(comparison.contains("@State private var installedExpanded = false"))
+    }
+
+    func testCaskSummaryAccountsForAppLinkedCasksWithoutDuplicatingRows() throws {
+        let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
+        let manager = try String(contentsOf: sources.appendingPathComponent("AppsPackageInventory.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("AppsCaskInventoryCounts.count(inventory.items)"))
+        XCTAssertTrue(source.contains("apps.source.caskCount"))
+        XCTAssertTrue(manager.contains("linkedIDs"))
+        XCTAssertTrue(manager.contains("standaloneIDs.union(linkedIDs)"))
     }
 }

@@ -424,6 +424,7 @@
 "apps.error.managerPartial" = "Some entries from %@ could not be read; saved entries need review.";
 "apps.error.npmExitStatus" = "npm exited with code %d; entries from its JSON output are shown.";
 "apps.error.npmMissingVersions" = "Version is missing for packages: %@.";
+"apps.error.npmVersionUnknown" = "The npm package list was read; one or more package versions are unknown.";
 "apps.error.npmProblems" = "npm reported problems in %d entries.";
 "apps.error.npmInvalidEntries" = "Could not read %d package entries.";
 "apps.error.homebrew" = "Homebrew inventory could not be fully verified.";
@@ -433,6 +434,8 @@
 "apps.section.cask" = "Homebrew Cask Packages";
 "apps.source.unavailable" = "Could not check";
 "apps.source.staleCount" = "%d of %d · stale data";
+"apps.source.warningCount" = "%d of %d · version unknown";
+"apps.source.caskCount" = "%d listed here · %d installed Casks (%d linked to macOS apps)";
 "apps.backup.installedCopy" = "Version %@ · %@";
 "apps.section.npm" = "npm Global";
 "apps.section.count" = "%d";
@@ -445,11 +448,6 @@
 /* Apps backup and comparison */
 "apps.backup.export" = "Back up app list";
 "apps.backup.import" = "Load app list";
-"apps.backup.back" = "Back to Apps";
-"apps.backup.back.hint" = "Return to the main app list.";
-"apps.backup.sectionPicker" = "Apps section";
-"apps.backup.installedTab" = "Installed";
-"apps.backup.comparisonTab" = "Comparison";
 "apps.backup.hint" = "Names, versions, identifiers, and installation sources are saved. Software and its data are not copied.";
 "apps.backup.saved" = "App list saved.";
 "apps.backup.error.title" = "Unable to process app list";
@@ -469,7 +467,9 @@
 "apps.backup.packageIdentifier" = "%@ · %@";
 "apps.backup.installationSource" = "Installed through %@";
 "apps.backup.versions" = "Saved: %@ · Installed: %@";
-"apps.backup.title" = "Backup list comparison";
+"apps.backup.title" = "App comparison";
+"apps.backup.readOnlyHint" = "Read-only comparison. Nothing will be installed.";
+"apps.backup.closeComparison" = "Close comparison";
 
 "apps.sections" = "Apps sections";
 "apps.tab.macos" = "macOS";

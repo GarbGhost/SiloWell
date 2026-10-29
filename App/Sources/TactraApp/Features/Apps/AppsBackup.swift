@@ -15,26 +15,43 @@ struct AppsBackupDocument: Codable, Equatable, Sendable {
     let applications: [AppsBackupEntry]
 }
 
+/// Ephemeral presentation state for an imported comparison. The selected URL is
+/// never retained or serialized; only its final path component is shown.
+struct AppsBackupImport: Identifiable, Equatable {
+    let id = UUID()
+    let document: AppsBackupDocument
+    let fileName: String
+
+    init(document: AppsBackupDocument, fileName: String) {
+        self.document = document
+        let safeName = URL(fileURLWithPath: fileName).lastPathComponent
+        self.fileName = safeName.isEmpty ? "SiloWell-Apps-Backup.json" : safeName
+    }
+}
+
+struct AppsBackupComparisonState: Equatable {
+    var imported: AppsBackupImport?
+
+    mutating func present(document: AppsBackupDocument, fileName: String) {
+        imported = AppsBackupImport(document: document, fileName: fileName)
+    }
+
+    mutating func close() {
+        imported = nil
+    }
+}
+
 struct AppsBackupNavigationState: Equatable {
     enum Section: String, CaseIterable, Identifiable {
         case macOS
         case packages
-        case comparison
         var id: String { rawValue }
     }
 
-    private(set) var comparisonDocument: AppsBackupDocument?
     private(set) var section: Section = .macOS
-    var isComparing: Bool { section == .comparison && comparisonDocument != nil }
 
     mutating func select(_ section: Section) {
-        guard section != .comparison || comparisonDocument != nil else { return }
         self.section = section
-    }
-
-    mutating func showComparison(_ document: AppsBackupDocument) {
-        comparisonDocument = document
-        section = .comparison
     }
 }
 
@@ -162,7 +179,8 @@ enum AppsBackupMatcher {
             let status: AppsBackupStatus
             if duplicate || matches.count > 1 {
                 status = .review
-            } else if matches.isEmpty, let kind = entry.kind, issues.contains(where: { $0.kind == kind }) {
+            } else if matches.isEmpty, let kind = entry.kind,
+                      issues.contains(where: { $0.kind == kind && $0.meansInventoryMayBeIncomplete }) {
                 status = .review
             } else if let match = matches.first {
                 // Unknown inventory versions cannot prove equality.

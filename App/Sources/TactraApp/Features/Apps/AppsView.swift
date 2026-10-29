@@ -7,6 +7,7 @@ struct AppsView: View {
     @ObservedObject private var inventory: AppsInventoryModel
     @State private var searchText = ""
     @State private var navigation = AppsBackupNavigationState()
+    @State private var comparisonState = AppsBackupComparisonState(imported: nil)
     @State private var backupError: String?
     @State private var backupSaved = false
     @State private var issuesPresented = false
@@ -17,13 +18,11 @@ struct AppsView: View {
         _inventory = ObservedObject(wrappedValue: inventory)
     }
 
-    private var backup: AppsBackupDocument? { navigation.comparisonDocument }
     private var visibleItems: [AppsInventoryItem] {
         let items = inventory.items.filter { item in
             switch navigation.section {
             case .macOS: item.kind == .macOSApplication
             case .packages: item.kind != .macOSApplication
-            case .comparison: true
             }
         }
         return AppsInventorySearch.filter(items, query: searchText)
@@ -46,22 +45,22 @@ struct AppsView: View {
                     .opacity(navigation.section == .packages ? 1 : 0)
                     .allowsHitTesting(navigation.section == .packages)
                     .accessibilityHidden(navigation.section != .packages)
-                Group {
-                    if let backup {
-                        AppsBackupResultsView(document: backup, items: inventory.items, query: searchText, issues: inventory.issues)
-                    } else {
-                        Color.clear
-                    }
-                }
-                .opacity(navigation.section == .comparison ? 1 : 0)
-                .allowsHitTesting(navigation.section == .comparison)
-                .accessibilityHidden(navigation.section != .comparison)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .clipped()
         }
         .padding(14)
         .navigationTitle(SiloWellLocalization.text("apps.title", locale: locale))
+        .sheet(item: $comparisonState.imported) { imported in
+            AppsBackupResultsView(
+                document: imported.document,
+                fileName: imported.fileName,
+                items: inventory.items,
+                issues: inventory.issues,
+                onClose: { comparisonState.close() }
+            )
+            .frame(minWidth: 660, minHeight: 500)
+        }
         .alert(SiloWellLocalization.text("apps.backup.error.title", locale: locale), isPresented: Binding(
             get: { backupError != nil }, set: { if !$0 { backupError = nil } }
         )) {
@@ -79,9 +78,6 @@ struct AppsView: View {
             )) {
                 Text(SiloWellLocalization.text("apps.tab.macos", locale: locale)).tag(AppsBackupNavigationState.Section.macOS)
                 Text(SiloWellLocalization.text("apps.tab.packages", locale: locale)).tag(AppsBackupNavigationState.Section.packages)
-                if backup != nil {
-                    Text(SiloWellLocalization.text("apps.backup.comparisonTab", locale: locale)).tag(AppsBackupNavigationState.Section.comparison)
-                }
             }
             .pickerStyle(.segmented)
             .accessibilityLabel(SiloWellLocalization.text("apps.sections", locale: locale))
@@ -143,15 +139,13 @@ struct AppsView: View {
 
     private var packagesContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale),
-                        visibleItems.count, inventory.items.filter { $0.kind != .macOSApplication }.count))
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             GeometryReader { geometry in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach([AppsInventoryKind.homebrewFormula, .homebrewCask, .npmGlobal]) { kind in
                             let rows = visibleItems.filter { $0.kind == kind }
                             let total = allItems(in: kind).count
+                            let caskCounts = AppsCaskInventoryCounts.count(inventory.items)
                             DisclosureGroup(isExpanded: Binding(
                                 get: { inventory.expandedPackageGroups.contains(kind) },
                                 set: { inventory.setPackageGroup(kind, expanded: $0) }
@@ -189,10 +183,13 @@ struct AppsView: View {
                                     if let issue = inventory.issues.first(where: { $0.kind == kind }) {
                                         Text(total == 0
                                              ? SiloWellLocalization.text("apps.source.unavailable", locale: locale)
-                                             : String(format: SiloWellLocalization.text("apps.source.staleCount", locale: locale), rows.count, total))
+                                             : String(format: SiloWellLocalization.text(issue.meansInventoryMayBeIncomplete ? "apps.source.staleCount" : "apps.source.warningCount", locale: locale), rows.count, total))
                                             .font(.caption.monospacedDigit())
                                             .foregroundStyle(.orange)
                                             .help(loadErrorDescription(issue))
+                                    } else if kind == .homebrewCask {
+                                        Text(String(format: SiloWellLocalization.text("apps.source.caskCount", locale: locale), rows.count, caskCounts.installed, caskCounts.linkedToApplications))
+                                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                                     } else {
                                         Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale), rows.count, total))
                                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -302,6 +299,7 @@ struct AppsView: View {
     private func loadErrorDescription(_ issue: AppsInventoryIssue) -> String {
         let message = SiloWellLocalization.text(issue.message, locale: locale)
         if let kind = issue.kind {
+            if issue.message == "apps.error.npmVersionUnknown" { return message }
             return String(format: message, locale: locale, SiloWellLocalization.text(kind.managerTitleKey, locale: locale))
         }
         guard !issue.path.isEmpty else { return message }
@@ -349,7 +347,11 @@ struct AppsView: View {
         panel.directoryURL = backupStore.isTestMode ? backupStore.sandboxRoot : nil
         let completion: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let url = panel.url else { return }
-            do { navigation.showComparison(try backupStore.read(from: url)); backupSaved = false }
+            do {
+                let document = try backupStore.read(from: url)
+                comparisonState.present(document: document, fileName: url.lastPathComponent)
+                backupSaved = false
+            }
             catch { showBackupError(error) }
         }
         if let window = NSApp.keyWindow ?? NSApp.mainWindow {

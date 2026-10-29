@@ -4,30 +4,43 @@ struct AppsBackupResultsView: View {
     @Environment(\.locale) private var locale
     @State private var installedExpanded = false
     let document: AppsBackupDocument
+    let fileName: String
     let items: [AppsInventoryItem]
-    let query: String
     var issues: [AppsInventoryIssue] = []
+    let onClose: () -> Void
 
     var body: some View {
         let rows = AppsBackupMatcher.compare(document, with: items, issues: issues)
-        let filtered = rows.filter {
-            query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || $0.entry.name.localizedStandardContains(query)
-                || ($0.entry.bundleIdentifier?.localizedStandardContains(query) ?? false)
-                || ($0.entry.managerIdentifier?.localizedStandardContains(query) ?? false)
-        }
+        let missing = rows.filter { $0.status == .missing }
+        let review = rows.filter { $0.status == .review }
+        let installed = rows.filter { $0.status == .installed || $0.status == .differentVersion }
         VStack(alignment: .leading, spacing: 8) {
-            Text(document.createdAt, style: .date).font(.caption).foregroundStyle(.secondary)
-            Text(String(format: SiloWellLocalization.text("apps.backup.summary", locale: locale),
-                        rows.count, rows.filter { $0.status == .installed || $0.status == .differentVersion }.count,
-                        rows.filter { $0.status == .missing }.count, rows.filter { $0.status == .review }.count))
-                .font(.subheadline.monospacedDigit()).fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(SiloWellLocalization.text("apps.backup.title", locale: locale))
+                        .font(.title2.weight(.semibold))
+                    Text(fileName).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(SiloWellLocalization.text("apps.backup.readOnlyHint", locale: locale))
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text(document.createdAt, style: .date).font(.caption2).foregroundStyle(.tertiary)
+                }
+                Spacer(minLength: 4)
+                Button(action: onClose) {
+                    Label(SiloWellLocalization.text("apps.backup.closeComparison", locale: locale), systemImage: "xmark")
+                }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("apps.backup.closeComparison")
+            }
+            HStack(spacing: 8) {
+                comparisonCount("apps.backup.status.missing", count: missing.count, symbol: "arrow.down.circle")
+                comparisonCount("apps.backup.status.review", count: review.count, symbol: "questionmark.circle")
+                comparisonCount("apps.backup.status.installed", count: installed.count, symbol: "checkmark.circle")
+            }
             GeometryReader { geometry in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        comparisonGroup("apps.backup.status.missing", rows: filtered.filter { $0.status == .missing }, contentWidth: geometry.size.width)
-                        comparisonGroup("apps.backup.status.review", rows: filtered.filter { $0.status == .review }, contentWidth: geometry.size.width)
-                        let installed = filtered.filter { $0.status == .installed || $0.status == .differentVersion }
+                        comparisonGroup("apps.backup.status.missing", rows: missing, contentWidth: geometry.size.width)
+                        comparisonGroup("apps.backup.status.review", rows: review, contentWidth: geometry.size.width)
                         if !installed.isEmpty {
                             DisclosureGroup(isExpanded: $installedExpanded) {
                                 LazyVGrid(columns: AppsAdaptiveGridPolicy.columns(forContentWidth: geometry.size.width), alignment: .leading, spacing: 8) {
@@ -41,7 +54,7 @@ struct AppsBackupResultsView: View {
                             }
                             .accessibilityIdentifier("apps.backup.installedGroup")
                         }
-                        if filtered.isEmpty { Text(SiloWellLocalization.text("apps.backup.empty", locale: locale)).foregroundStyle(.secondary) }
+                        if rows.isEmpty { Text(SiloWellLocalization.text("apps.backup.empty", locale: locale)).foregroundStyle(.secondary) }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -49,6 +62,20 @@ struct AppsBackupResultsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(16)
+        .background(.regularMaterial)
+    }
+
+    private func comparisonCount(_ titleKey: String, count: Int, symbol: String) -> some View {
+        Label {
+            Text("\(SiloWellLocalization.text(titleKey, locale: locale)): \(count)")
+                .font(.caption.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
     }
 
     @ViewBuilder private func comparisonGroup(_ titleKey: String, rows: [AppsBackupComparison], contentWidth: CGFloat) -> some View {

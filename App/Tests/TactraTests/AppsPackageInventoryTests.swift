@@ -30,6 +30,26 @@ final class AppsPackageInventoryTests: XCTestCase {
         XCTAssertEqual(result.first?.managerIdentifier, "homebrew:cask:homebrew/cask/font-hack-nerd-font")
     }
 
+    func testCaskCountsIncludeAppLinkedCasksAndStandaloneFontsOnce() throws {
+        let json = #"""
+        {"formulae":[],"casks":[
+          {"token":"editor","name":["Editor"],"version":"4.2","installed":"4.2","bundle":"com.example.editor","artifacts":[{"app":["Editor.app"]}]},
+          {"token":"font-hack","name":["Hack Nerd Font"],"version":"3.5.1","installed":"3.5.1","artifacts":[{"font":["HackNerdFont-Regular.ttf"]}]}
+        ]}
+        """#
+        let parsed = try XCTUnwrap(AppsPackageManagerReader.parseHomebrew(Data(json.utf8)))
+        let merged = AppsPackageManagerReader.mergeCaskApplications(
+            applicationItems: [app()], packageItems: parsed.items,
+            caskBundleIdentifiers: parsed.caskBundleIdentifiers,
+            caskApplicationNames: parsed.caskApplicationNames
+        )
+
+        XCTAssertEqual(merged.filter { $0.kind == .homebrewCask }.map(\.displayName), ["Hack Nerd Font"])
+        XCTAssertEqual(merged.first { $0.kind == .macOSApplication }?.managerIdentifier, "homebrew:cask:editor")
+        XCTAssertEqual(AppsCaskInventoryCounts.count(merged),
+                       AppsCaskInventoryCounts(listedSeparately: 1, installed: 2, linkedToApplications: 1))
+    }
+
     func testParsesInstalledFormulaCaskAndNPMAndLinksCaskByUniqueBundleID() {
         let npmJSON = #"{"dependencies":{"typescript":{"version":"5.9.2"},"@scope/tool":{"version":"2.1.0"}}}"#
         let reader = AppsPackageManagerReader(
@@ -72,6 +92,8 @@ final class AppsPackageInventoryTests: XCTestCase {
         XCTAssertEqual(result.filter { $0.kind == .macOSApplication }.count, 1)
         XCTAssertEqual(result.filter { $0.kind == .homebrewCask }.count, 2)
         XCTAssertNil(result.first { $0.kind == .macOSApplication }?.managerIdentifier)
+        XCTAssertEqual(AppsCaskInventoryCounts.count(result).installed, 2,
+                       "Ambiguous bundle mappings remain two standalone Cask records.")
     }
 
     func testLinksCaskByDeclaredAppArtifactWhenBundleIDIsNotPresentInHomebrewJSON() {
@@ -114,7 +136,9 @@ final class AppsPackageInventoryTests: XCTestCase {
 
     func testNPMRejectsMalformedJSONAndKeepsEmptyCatalogValid() {
         XCTAssertNil(AppsPackageManagerReader.parseNPM(Data("not-json".utf8)))
-        XCTAssertTrue(try! XCTUnwrap(AppsPackageManagerReader.parseNPM(Data(#"{"dependencies":{"tool":{}}}"#.utf8))).hasInvalidEntries)
+        let unknownVersion = try! XCTUnwrap(AppsPackageManagerReader.parseNPM(Data(#"{"dependencies":{"tool":{}}}"#.utf8)))
+        XCTAssertEqual(unknownVersion.missingVersions, ["tool"])
+        XCTAssertFalse(unknownVersion.hasInvalidEntries)
         XCTAssertEqual(AppsPackageManagerReader.parseNPM(Data(#"{"dependencies":{}}"#.utf8))?.items.count, 0)
     }
 
@@ -162,6 +186,33 @@ final class AppsPackageInventoryTests: XCTestCase {
         XCTAssertEqual(parsed.problemCount, 1)
         XCTAssertEqual(parsed.invalidEntryCount, 1)
         XCTAssertEqual(parsed.items.first(where: { $0.displayName == "corepack" })?.version, "—")
+    }
+
+    func testNPMMissingVersionAloneKeepsTheCatalogComplete() throws {
+        let parsed = try XCTUnwrap(AppsPackageManagerReader.parseNPM(
+            Data(#"{"dependencies":{"@google/gemini-cli":{"version":"0.65.0"},"corepack":{}}}"#.utf8)
+        ))
+        XCTAssertEqual(parsed.items.map(\.displayName), ["@google/gemini-cli", "corepack"])
+        XCTAssertEqual(parsed.missingVersions, ["corepack"])
+        XCTAssertFalse(parsed.hasInvalidEntries)
+
+        let reader = AppsPackageManagerReader(
+            isTestMode: false,
+            brewExecutable: URL(fileURLWithPath: "/mock/brew"),
+            npmExecutable: URL(fileURLWithPath: "/mock/npm"),
+            resolveExecutables: false,
+            commandRunner: { executable, _, _, _, _ in
+                executable.lastPathComponent == "brew" ? .success(Self.brewJSON)
+                    : .success(#"{"dependencies":{"@google/gemini-cli":{"version":"0.65.0"},"corepack":{}}}"#)
+            }
+        )
+        let result = reader.scan(applicationItems: [app()])
+        let issue = try XCTUnwrap(result.issues.first { $0.kind == .npmGlobal })
+        XCTAssertEqual(issue.message, "apps.error.npmVersionUnknown")
+        XCTAssertFalse(issue.meansInventoryMayBeIncomplete)
+        XCTAssertEqual(result.items.first { $0.managerIdentifier == "corepack" }?.version, "—")
+        XCTAssertTrue(result.items.contains { $0.kind == .homebrewFormula })
+        XCTAssertTrue(result.items.contains { $0.kind == .macOSApplication })
     }
 
     func testNPMNonzeroExitWithValidJSONKeepsRowsAndMarksSourceUnavailable() {

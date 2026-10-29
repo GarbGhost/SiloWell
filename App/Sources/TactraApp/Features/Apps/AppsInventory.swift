@@ -32,6 +32,8 @@ struct AppsInventoryIssue: Equatable, Sendable {
     let message: String
     var kind: AppsInventoryKind? = nil
     var npmPartialReasons: [AppsNPMPartialReason] = []
+
+    var meansInventoryMayBeIncomplete: Bool { message != "apps.error.npmVersionUnknown" }
 }
 
 struct AppsInventoryResult: Equatable, Sendable {
@@ -412,7 +414,7 @@ final class AppsInventoryModel: ObservableObject {
             }
             guard let self, !Task.isCancelled, self.generation == requestedGeneration else { return }
             let existingNPM = self.items.filter { $0.kind == .npmGlobal }
-            let npmFailed = result.issues.contains { $0.kind == .npmGlobal }
+            let npmFailed = result.issues.contains { $0.kind == .npmGlobal && $0.meansInventoryMayBeIncomplete }
             var merged = result.items.filter { $0.kind == .npmGlobal }
             if npmFailed {
                 var byID = Dictionary(uniqueKeysWithValues: merged.map { ($0.id, $0) })

@@ -85,16 +85,18 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(String(format: SiloWellLocalization.text("apps.version", locale: ru), "1.2"), "версия 1.2")
     }
 
-    func testAppsBackupSectionTabsHaveEnglishAndRussianLabels() {
+    func testInventoryTabsAndComparisonSheetHaveEnglishAndRussianLabels() {
         let en = Locale(identifier: "en")
         let ru = Locale(identifier: "ru")
-        XCTAssertEqual(SiloWellLocalization.text("apps.backup.installedTab", locale: en), "Installed")
-        XCTAssertEqual(SiloWellLocalization.text("apps.backup.installedTab", locale: ru), "Установленные")
-        XCTAssertEqual(SiloWellLocalization.text("apps.backup.comparisonTab", locale: en), "Comparison")
-        XCTAssertEqual(SiloWellLocalization.text("apps.backup.comparisonTab", locale: ru), "Сравнение")
         XCTAssertEqual(SiloWellLocalization.text("apps.tab.macos", locale: en), "macOS")
         XCTAssertEqual(SiloWellLocalization.text("apps.tab.packages", locale: en), "Packages")
         XCTAssertEqual(SiloWellLocalization.text("apps.tab.packages", locale: ru), "Пакеты")
+        XCTAssertEqual(SiloWellLocalization.text("apps.backup.closeComparison", locale: en), "Close comparison")
+        XCTAssertEqual(SiloWellLocalization.text("apps.backup.closeComparison", locale: ru), "Закрыть сравнение")
+        XCTAssertEqual(SiloWellLocalization.text("apps.backup.title", locale: en), "App comparison")
+        XCTAssertEqual(SiloWellLocalization.text("apps.backup.title", locale: ru), "Сравнение приложений")
+        XCTAssertEqual(SiloWellLocalization.text("apps.backup.readOnlyHint", locale: en), "Read-only comparison. Nothing will be installed.")
+        XCTAssertEqual(SiloWellLocalization.text("apps.backup.readOnlyHint", locale: ru), "Только чтение и сравнение. Установка не выполняется.")
     }
 
     func testHistorySortControlsHaveCompactEnglishAndRussianLabels() {

@@ -364,8 +364,11 @@ final class AppsInventoryTests: XCTestCase {
         let model = AppsInventoryModel(isTestMode: true, sandboxRoot: nil, scanner: { _, _, _ in
             AppsInventoryResult(items: [app, formula, npm], issues: [])
         }, npmScanner: { _ in
-            AppsInventoryResult(items: [], issues: [
-                AppsInventoryIssue(path: "npm", message: "apps.error.managerPartial", kind: .npmGlobal,
+            let unknown = AppsInventoryItem(path: "package://npm/corepack", bundleIdentifier: "",
+                                            displayName: "corepack", version: "—", sourcePath: "npm",
+                                            kind: .npmGlobal, managerIdentifier: "corepack", installationManager: .npmGlobal)
+            return AppsInventoryResult(items: [unknown], issues: [
+                AppsInventoryIssue(path: "npm", message: "apps.error.npmVersionUnknown", kind: .npmGlobal,
                                    npmPartialReasons: [.missingVersions(["corepack"])])
             ])
         })
@@ -374,11 +377,14 @@ final class AppsInventoryTests: XCTestCase {
         for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
         model.retryNPM(locale: english)
         for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
+        model.retryNPM(locale: english)
+        for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
 
         XCTAssertEqual(Set(model.items.map(\.id)), Set([app.id, formula.id, npm.id]))
-        XCTAssertEqual(model.items.first(where: { $0.kind == .npmGlobal })?.version, "0.31.0")
+        XCTAssertEqual(model.items.first(where: { $0.kind == .npmGlobal })?.version, "—")
         XCTAssertTrue(model.items.contains { $0.kind == .homebrewFormula })
         XCTAssertEqual(model.issues.first?.npmPartialReasons, [.missingVersions(["corepack"])])
+        XCTAssertFalse(try XCTUnwrap(model.issues.first).meansInventoryMayBeIncomplete)
     }
 
     @MainActor

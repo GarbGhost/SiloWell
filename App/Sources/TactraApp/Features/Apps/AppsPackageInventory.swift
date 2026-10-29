@@ -59,7 +59,29 @@ struct AppsNPMParseResult: Sendable {
     let missingVersions: [String]
     let problemCount: Int
     let invalidEntryCount: Int
-    var hasInvalidEntries: Bool { !missingVersions.isEmpty || problemCount > 0 || invalidEntryCount > 0 }
+    /// A missing version is a precise metadata warning; it does not mean the
+    /// package catalogue itself is incomplete.
+    var hasInvalidEntries: Bool { problemCount > 0 || invalidEntryCount > 0 }
+}
+
+struct AppsCaskInventoryCounts: Equatable {
+    let listedSeparately: Int
+    let installed: Int
+    let linkedToApplications: Int
+
+    static func count(_ items: [AppsInventoryItem]) -> Self {
+        let standalone = items.filter { $0.kind == .homebrewCask }
+        let linkedIDs = Set(items.compactMap { item -> String? in
+            guard item.kind == .macOSApplication,
+                  item.installationManager == .homebrewCask,
+                  let identifier = item.managerIdentifier else { return nil }
+            return identifier
+        })
+        let standaloneIDs = Set(standalone.compactMap(\.managerIdentifier))
+        return Self(listedSeparately: standalone.count,
+                    installed: standaloneIDs.union(linkedIDs).count,
+                    linkedToApplications: linkedIDs.subtracting(standaloneIDs).count)
+    }
 }
 
 enum AppsNPMPartialReason: Equatable, Sendable {
@@ -137,13 +159,17 @@ struct AppsPackageManagerReader: Sendable {
                 issues.append(Self.managerIssue(.npmGlobal, failure: failure))
             } else if let parsed = Self.parseNPM(output.data) {
                 packages += parsed.items
-                if output.status != 0 || parsed.hasInvalidEntries {
+                if output.status != 0 || parsed.hasInvalidEntries || !parsed.missingVersions.isEmpty {
                     var reasons: [AppsNPMPartialReason] = []
                     if let status = output.status, status != 0 { reasons.append(.nonzeroExit(status)) }
                     if !parsed.missingVersions.isEmpty { reasons.append(.missingVersions(parsed.missingVersions)) }
                     if parsed.problemCount > 0 { reasons.append(.problems(parsed.problemCount)) }
                     if parsed.invalidEntryCount > 0 { reasons.append(.invalidEntries(parsed.invalidEntryCount)) }
-                    issues.append(AppsInventoryIssue(path: "npm", message: "apps.error.managerPartial", kind: .npmGlobal,
+                    let isPartial = reasons.contains { reason in
+                        if case .missingVersions = reason { return false }
+                        return true
+                    }
+                    issues.append(AppsInventoryIssue(path: "npm", message: isPartial ? "apps.error.managerPartial" : "apps.error.npmVersionUnknown", kind: .npmGlobal,
                                                      npmPartialReasons: reasons))
                 }
             } else {
