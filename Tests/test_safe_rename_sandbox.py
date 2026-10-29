@@ -1,7 +1,9 @@
 import json
 import hashlib
+import errno
 import os
 import plistlib
+from collections import Counter
 from pathlib import Path
 import subprocess
 import sys
@@ -223,16 +225,111 @@ class SafeRenameSandboxTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), target_bytes)
         self.assertEqual(hashlib.sha256(fallback.read_bytes()).hexdigest(), hashlib.sha256(source_bytes).hexdigest())
 
-    def test_parallel_downloads_with_same_url_basename_never_overwrite(self):
+    def make_shared_origin_downloads(self):
         sources = [self.downloads / "download_111.pdf", self.downloads / "download_222.pdf"]
         payloads = [b"first concurrent file", b"second concurrent file"]
         for source, payload in zip(sources, payloads):
             source.write_bytes(payload)
             self.set_origin_urls(source, ["https://example.com/reports/shared-report.pdf?token=private"])
+        identities = {source.name: f"{source.stat().st_dev}:{source.stat().st_ino}" for source in sources}
+        return sources, payloads, identities
+
+    def assert_shared_download_outcomes(self, sources, payloads, identities, return_codes):
+        journal = self.data / "sort_history.jsonl"
+        records = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+        planned = [record for record in records if record["event"] == "planned"]
+        self.assertEqual(len(records), 4, "Each source must have exactly one plan and one terminal outcome")
+        self.assertEqual(len(planned), 2)
+        self.assertEqual({record["old_name"] for record in planned}, {source.name for source in sources})
+        self.assertEqual(len({record["id"] for record in planned}), 2)
+        self.assertEqual(len(return_codes), len(sources))
+        expected_files = set()
+        applied = []
+        for source, payload, return_code in zip(sources, payloads, return_codes):
+            plan = next(record for record in planned if record["old_name"] == source.name)
+            events = [record for record in records if record["id"] == plan["id"]]
+            self.assertEqual(len(events), 2)
+            self.assertEqual(events[0], plan)
+            self.assertEqual(plan["sha256"], hashlib.sha256(payload).hexdigest())
+            self.assertEqual(plan["file_id"], identities[source.name])
+            self.assertEqual(plan["category"], "Документы")
+            self.assertEqual(Path(plan["new_name"]).name, plan["new_name"])
+            outcome = events[1]
+            if outcome["event"] == "applied":
+                self.assertEqual(return_code, 0)
+                destination = self.downloads / plan["category"] / plan["new_name"]
+                self.assertFalse(source.exists())
+                applied.append(plan)
+            else:
+                self.assertEqual(outcome["event"], "failed")
+                self.assertEqual(return_code, 1)
+                self.assertEqual(plan["new_name"], "shared-report.pdf")
+                self.assertIn(f"[Errno {errno.EEXIST}]", outcome["error"], "Only an actual target collision is allowed")
+                destination = source
+            self.assertFalse(destination.is_symlink())
+            self.assertEqual(destination.read_bytes(), payload)
+            self.assertEqual(hashlib.sha256(destination.read_bytes()).hexdigest(), plan["sha256"])
+            self.assertEqual(f"{destination.stat().st_dev}:{destination.stat().st_ino}", identities[source.name])
+            expected_files.add(destination)
+
+        paths = list(self.downloads.rglob("*"))
+        self.assertFalse(any(path.is_symlink() for path in paths))
+        actual_files = [path for path in paths if path.is_file()]
+        self.assertEqual(set(actual_files), expected_files, "No missing, duplicate or staging files may be ignored")
+        self.assertEqual(len(actual_files), 2)
+        self.assertEqual(Counter(path.read_bytes() for path in actual_files), Counter(payloads))
+        self.assertEqual(Counter(hashlib.sha256(path.read_bytes()).hexdigest() for path in actual_files),
+                         Counter(hashlib.sha256(payload).hexdigest() for payload in payloads))
+        self.assertTrue((self.downloads / "Документы/shared-report.pdf").is_file())
+        self.assertGreaterEqual(len(applied), 1)
+        self.assertNotIn("private", journal.read_text(encoding="utf-8"))
+        return applied
+
+    def assert_shared_download_undo_redo(self, applied):
+        def snapshot():
+            return {str(path.relative_to(self.downloads)): (path.read_bytes(), path.stat().st_dev, path.stat().st_ino)
+                    for path in self.downloads.rglob("*") if path.is_file()}
+
+        before = snapshot()
+        journal = self.data / "sort_history.jsonl"
+        original_journal = journal.read_bytes()
+        action_count = 0
+        for plan in applied:
+            renamed = plan["old_name"] != plan["new_name"]
+            categorized = True
+            axes = ("name", "location", "location", "name") if renamed else ("location", "location")
+            for axis in axes:
+                result = self.run_script(SORT_SCRIPT, "--independent-toggle", plan["id"], axis)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                action_count += 1
+                if axis == "name":
+                    renamed = not renamed
+                else:
+                    categorized = not categorized
+                directory = self.downloads / plan["category"] if categorized else self.downloads
+                current = directory / (plan["new_name"] if renamed else plan["old_name"])
+                self.assertEqual(hashlib.sha256(current.read_bytes()).hexdigest(), plan["sha256"])
+                self.assertEqual(f"{current.stat().st_dev}:{current.stat().st_ino}", plan["file_id"])
+            self.assertEqual(snapshot(), before, "Undo/Redo must preserve both files and their identities")
+        self.assertTrue(journal.read_bytes().startswith(original_journal), "The journal must remain append-only")
+        records = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(records), 4 + 2 * action_count)
+        self.assertEqual(Counter(record["event"] for record in records[4:]),
+                         Counter({"independent_planned": action_count, "independent_committed": action_count}))
+        history = self.run_script(SORT_SCRIPT, "--history")
+        self.assertEqual(history.returncode, 0, history.stderr)
+        rows = {row["id"]: row for row in json.loads(history.stdout)["operations"]}
+        for plan in applied:
+            self.assertEqual(rows[plan["id"]]["current_name"], plan["new_name"])
+            self.assertEqual(rows[plan["id"]]["file_id"], plan["file_id"])
+            self.assertTrue(rows[plan["id"]]["is_categorized"])
+
+    def test_parallel_downloads_with_same_url_basename_never_overwrite(self):
+        sources, payloads, identities = self.make_shared_origin_downloads()
 
         processes = [
             subprocess.Popen(
-                [sys.executable, str(SORT_SCRIPT), "--file", source.name],
+                [sys.executable, "-B", str(SORT_SCRIPT), "--file", source.name],
                 env=self.environment | {"FAKE_EXIFTOOL_JSON": "[]"},
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -241,21 +338,45 @@ class SafeRenameSandboxTests(unittest.TestCase):
             for source in sources
         ]
         results = [process.communicate(timeout=15) + (process.returncode,) for process in processes]
-        self.assertIn([result[2] for result in results], ([0, 0], [0, 1], [1, 0]))
-        category_files = list((self.downloads / "Документы").glob("shared-report*.pdf"))
-        remaining = [source for source in sources if source.exists()]
-        self.assertGreaterEqual(len(category_files), 1)
-        self.assertEqual(len(category_files) + len(remaining), 2)
-        final_hashes = {
-            hashlib.sha256(file.read_bytes()).hexdigest()
-            for file in category_files + remaining
-        }
-        self.assertEqual(final_hashes, {hashlib.sha256(payload).hexdigest() for payload in payloads})
-        records = [json.loads(line) for line in (self.data / "sort_history.jsonl").read_text(encoding="utf-8").splitlines()]
-        outcomes = [record["event"] for record in records if record["event"] in {"applied", "failed"}]
-        self.assertEqual(len(outcomes), 2)
-        self.assertIn("applied", outcomes)
-        self.assertNotIn("private", (self.data / "sort_history.jsonl").read_text(encoding="utf-8"))
+        applied = self.assert_shared_download_outcomes(sources, payloads, identities, [result[2] for result in results])
+        self.assert_shared_download_undo_redo(applied)
+
+    def test_same_url_basename_collision_before_planning_preserves_fallback_and_history(self):
+        sources, payloads, identities = self.make_shared_origin_downloads()
+        # Force the ordering in which the second process sees the first result before planning.
+        results = [self.run_script(SORT_SCRIPT, "--file", source.name, metadata="[]") for source in sources]
+        applied = self.assert_shared_download_outcomes(sources, payloads, identities, [result.returncode for result in results])
+        self.assertEqual(len(applied), 2)
+        self.assertEqual(applied[1]["new_name"], sources[1].name)
+        self.assert_shared_download_undo_redo(applied)
+
+    def test_same_url_basename_collision_after_planning_restores_losing_source(self):
+        sources, payloads, identities = self.make_shared_origin_downloads()
+        sys.path.insert(0, str(PROJECT / "Engine"))
+        try:
+            import sort as sorter
+        finally:
+            sys.path.remove(str(PROJECT / "Engine"))
+        journal = self.data / "sort_history.jsonl"
+        original_move = sorter.move_without_overwrite
+
+        def first_source_wins_before_second_move(source, target, *args, **kwargs):
+            self.assertEqual(source, sources[1])
+            self.assertEqual(target.name, "shared-report.pdf")
+            # The loser has already planned this name. The winner uses the real mover first;
+            # the loser's real RENAME_EXCL must fail without replacement and restore its source.
+            with patch.object(sorter, "move_without_overwrite", original_move):
+                winner = sorter.sort_file(sources[0], journal, wait_for_stability=False)
+            self.assertEqual(winner, target)
+            return original_move(source, target, *args, **kwargs)
+
+        with patch.dict(os.environ, self.environment | {"FAKE_EXIFTOOL_JSON": "[]"}), \
+                patch.object(sorter, "INPUT", self.downloads), patch.object(sorter, "OUTPUT", self.downloads), \
+                patch.object(sorter, "move_without_overwrite", side_effect=first_source_wins_before_second_move):
+            self.assertIsNone(sorter.sort_file(sources[1], journal, wait_for_stability=False))
+        applied = self.assert_shared_download_outcomes(sources, payloads, identities, [0, 1])
+        self.assertEqual(len(applied), 1)
+        self.assert_shared_download_undo_redo(applied)
 
     def test_sort_pipeline_uses_url_fallback_without_logging_url_and_preserves_undo_redo(self):
         source = self.downloads / "download_8392.pdf"
