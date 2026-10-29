@@ -21,6 +21,7 @@ struct ContentView: View {
                     .tag(TactraMainSection.appearance)
             }
             .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
             .scrollContentBackground(.hidden)
             .background(Color.clear)
         } detail: {
@@ -50,6 +51,7 @@ struct ContentView: View {
                 }
             }
         }
+        .navigationSplitViewStyle(.balanced)
         .background(Color.clear)
         .toolbarBackground(.visible, for: .windowToolbar)
         .frame(minWidth: 660, minHeight: 500)

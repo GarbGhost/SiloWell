@@ -73,6 +73,10 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(SiloWellLocalization.text("apps.source.unavailable", locale: ru), "Не удалось проверить")
         XCTAssertEqual(String(format: SiloWellLocalization.text("apps.count", locale: en), 4), "4 inventory entries")
         XCTAssertEqual(String(format: SiloWellLocalization.text("apps.count", locale: ru), 4), "Всего записей: 4")
+        XCTAssertEqual(String(format: SiloWellLocalization.text("apps.count.shown", locale: en), 2, 4), "Showing 2 of 4")
+        XCTAssertEqual(String(format: SiloWellLocalization.text("apps.count.shown", locale: ru), 2, 4), "Показано 2 из 4")
+        XCTAssertEqual(String(format: SiloWellLocalization.text("apps.row.number", locale: en), 3), "No. 3")
+        XCTAssertEqual(String(format: SiloWellLocalization.text("apps.row.number", locale: ru), 3), "№ 3")
         XCTAssertEqual(String(format: SiloWellLocalization.text("apps.version", locale: en), "1.2"), "v1.2")
         XCTAssertEqual(String(format: SiloWellLocalization.text("apps.version", locale: ru), "1.2"), "версия 1.2")
     }

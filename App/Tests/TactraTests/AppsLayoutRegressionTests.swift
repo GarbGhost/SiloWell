@@ -50,6 +50,21 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains("AppsInventoryKind.homebrewFormula, .homebrewCask, .npmGlobal"))
         XCTAssertTrue(source.contains("loadErrorDescription(issue)"))
         XCTAssertTrue(source.contains(#"apps.packageGroup.\(kind.rawValue)"#))
+        XCTAssertTrue(source.contains(".safeAreaInset(edge: .bottom, spacing: 8)"),
+                      "The fixed issue disclosure must reserve space in the package scroll viewport.")
+        XCTAssertTrue(source.contains(".layoutPriority(1)"))
+        XCTAssertEqual(source.components(separatedBy: "ScrollView {").count - 1, 2,
+                       "macOS and packages each use one vertical scroll view.")
+    }
+
+    func testInventoryRowsAreNumberedInDisplayedOrderAndCountsRespectSearch() throws {
+        let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("Array(visibleItems.enumerated())"))
+        XCTAssertTrue(source.contains("Array(rows.enumerated())"))
+        XCTAssertTrue(source.contains("ordinal: index + 1"))
+        XCTAssertTrue(source.contains("apps.count.shown"))
+        XCTAssertTrue(source.contains("apps.row.number"))
+        XCTAssertTrue(source.contains(".accessibilityHidden(true)"))
     }
 
     func testComparisonPrioritizesMissingAndReviewAndCollapsesInstalled() throws {
@@ -66,7 +81,7 @@ final class AppsLayoutRegressionTests: XCTestCase {
         let source = try String(contentsOf:sources.appendingPathComponent("AppsView.swift"),encoding:.utf8)
         XCTAssertTrue(source.contains("AppsInventoryPresentation.displayPath(item.path, relativeTo: item.sourcePath)"))
         XCTAssertTrue(source.contains(#".help("\(item.displayName) · \(item.bundleIdentifier) · \(item.path)")"#))
-        XCTAssertTrue(source.contains(#".accessibilityLabel("\(item.displayName), v\(item.version), \(item.bundleIdentifier), \(item.path)")"#))
+        XCTAssertTrue(source.contains(#".accessibilityLabel("\(String(format: SiloWellLocalization.text("apps.row.number", locale: locale), ordinal)), \(item.displayName), v\(item.version), \(item.bundleIdentifier), \(item.path)")"#))
         XCTAssertTrue(source.contains("ScrollView {"))
     }
 }

@@ -227,10 +227,26 @@ struct AppsPackageManagerReader: Sendable {
     }
 
     static func parseNPM(_ data: Data) -> AppsNPMParseResult? {
-        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let dependencies = root["dependencies"] as? [String: Any] else { return nil }
-        var result: [AppsInventoryItem] = []
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        let dependencies: [String: Any]
+        if let parsed = root["dependencies"] as? [String: Any] {
+            dependencies = parsed
+        } else if root["dependencies"] == nil,
+                  nonEmpty(root["name"] as? String) != nil,
+                  nonEmpty(root["version"] as? String) != nil,
+                  root["problems"] == nil, root["error"] == nil {
+            // npm may return only root metadata when the global prefix contains no
+            // top-level packages. A nonzero command status still marks that result partial.
+            return AppsNPMParseResult(items: [], hasInvalidEntries: false)
+        } else {
+            return nil
+        }
         var hasInvalidEntries = false
+        if let rawProblems = root["problems"] {
+            guard let problems = rawProblems as? [Any] else { return nil }
+            hasInvalidEntries = !problems.isEmpty
+        }
+        var result: [AppsInventoryItem] = []
         for (name, value) in dependencies {
             guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   let dependency = value as? [String: Any] else {

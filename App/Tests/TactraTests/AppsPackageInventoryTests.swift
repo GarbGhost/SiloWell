@@ -118,6 +118,25 @@ final class AppsPackageInventoryTests: XCTestCase {
         XCTAssertEqual(AppsPackageManagerReader.parseNPM(Data(#"{"dependencies":{}}"#.utf8))?.items.count, 0)
     }
 
+    func testNPMAcceptsRootOnlyEmptyCatalogAndRejectsInvalidDependencyShape() throws {
+        let empty = try XCTUnwrap(AppsPackageManagerReader.parseNPM(
+            Data(#"{"name":"global","version":"1.0.0","path":"/prefix"}"#.utf8)
+        ))
+        XCTAssertTrue(empty.items.isEmpty)
+        XCTAssertFalse(empty.hasInvalidEntries)
+
+        XCTAssertNil(AppsPackageManagerReader.parseNPM(Data(#"{"name":"global","version":"1","dependencies":null}"#.utf8)))
+        XCTAssertNil(AppsPackageManagerReader.parseNPM(Data(#"{"unexpected":true}"#.utf8)))
+    }
+
+    func testNPMMixedJSONKeepsValidRowsAndMarksPartialEntries() throws {
+        let parsed = try XCTUnwrap(AppsPackageManagerReader.parseNPM(
+            Data(#"{"name":"global","version":"1","dependencies":{"tool":{"version":"2.0"},"broken":null},"problems":["missing package"]}"#.utf8)
+        ))
+        XCTAssertEqual(parsed.items.map(\.displayName), ["tool"])
+        XCTAssertTrue(parsed.hasInvalidEntries)
+    }
+
     func testNPMKeepsValidRowsWhenOneEntryHasIncompleteMetadata() throws {
         let json = #"{"dependencies":{"tool":{"version":"2.1.0"},"legacy":{},"broken":null}}"#
         let parsed = try XCTUnwrap(AppsPackageManagerReader.parseNPM(Data(json.utf8)))
@@ -144,6 +163,25 @@ final class AppsPackageInventoryTests: XCTestCase {
         XCTAssertEqual(result.items.filter { $0.kind == .npmGlobal }.map(\.version), ["2.0"])
         XCTAssertTrue(result.issues.contains { $0.kind == .npmGlobal && $0.message == "apps.error.managerPartial" })
         XCTAssertFalse(result.issues.contains { $0.kind == .homebrewFormula || $0.kind == .homebrewCask })
+    }
+
+    func testNPMRootOnlyEmptySuccessDoesNotInventAnErrorOrEraseOtherSources() {
+        let reader = AppsPackageManagerReader(
+            isTestMode: false,
+            brewExecutable: URL(fileURLWithPath: "/mock/brew"),
+            npmExecutable: URL(fileURLWithPath: "/mock/npm"),
+            resolveExecutables: false,
+            commandRunner: { executable, _, _, _, _ in
+                executable.lastPathComponent == "brew"
+                    ? .success(Self.brewJSON)
+                    : .success(#"{"name":"global","version":"1.0.0","path":"/prefix"}"#)
+            }
+        )
+        let result = reader.scan(applicationItems: [app()])
+        XCTAssertTrue(result.issues.isEmpty)
+        XCTAssertTrue(result.items.contains { $0.kind == .macOSApplication })
+        XCTAssertTrue(result.items.contains { $0.kind == .homebrewFormula })
+        XCTAssertFalse(result.items.contains { $0.kind == .npmGlobal })
     }
 
     func testMissingManagersProduceIssuesInsteadOfEmptyInventory() {

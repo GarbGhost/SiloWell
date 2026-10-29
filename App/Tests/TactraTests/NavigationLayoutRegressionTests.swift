@@ -18,6 +18,9 @@ final class NavigationLayoutRegressionTests: XCTestCase {
         XCTAssertFalse(content.contains("sidebarToggleButton"))
         XCTAssertFalse(content.contains("Image(systemName: \"sidebar.leading\")"))
         XCTAssertFalse(content.contains(".navigationTitle(\"SiloWell\")"), "The sidebar must not install a competing title into the system titlebar.")
+        XCTAssertTrue(content.contains(".navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)"))
+        XCTAssertTrue(content.contains(".navigationSplitViewStyle(.balanced)"))
+        XCTAssertFalse(content.contains(".padding(.top, 112)"), "The layout must not compensate with fixed titlebar padding.")
     }
 
     func testSidebarSelectionLivesOutsideAppsComparisonNavigation() throws {

@@ -165,6 +165,26 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertEqual(comparison[1].installedCopies, comparison[0].installedCopies)
     }
 
+    func testTwoStrataCopiesRemainSeparateAndReviewableInLegacyV1Backup() throws {
+        let copies = [
+            AppsInventoryItem(path: "/sandbox/Applications/Strata.app", bundleIdentifier: "dev.strata.app",
+                              displayName: "Strata", version: "0.1.0", sourcePath: "/sandbox/Applications"),
+            AppsInventoryItem(path: "/sandbox/UserApplications/Strata.app", bundleIdentifier: "dev.strata.app",
+                              displayName: "Strata", version: "0.7.5", sourcePath: "/sandbox/UserApplications")
+        ]
+        let modern = try document(copies)
+        let legacy = AppsBackupDocument(schemaVersion: 1, createdAt: date, applications: modern.applications.map {
+            AppsBackupEntry(name: $0.name, bundleIdentifier: $0.bundleIdentifier, version: $0.version)
+        })
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoded = try AppsBackupCodec.decode(encoder.encode(legacy))
+
+        XCTAssertEqual(decoded.applications.count, 2)
+        XCTAssertEqual(Set(decoded.applications.map(\.version)), ["0.1.0", "0.7.5"])
+        XCTAssertEqual(AppsBackupMatcher.compare(decoded, with: copies).map(\.status), [.review, .review])
+    }
+
     func testUnknownVersionRequiresReview() throws {
         XCTAssertEqual(try statuses([item(version: "—")], [item(version: "—")]), [.review])
     }

@@ -395,6 +395,8 @@
 "sidebar.show" = "Show sidebar";
 "apps.title" = "Apps";
 "apps.count" = "%d inventory entries";
+"apps.count.shown" = "Showing %d of %d";
+"apps.row.number" = "No. %d";
 "apps.search" = "Search installed software";
 "apps.refresh" = "Refresh list";
 "apps.clearSearch" = "Clear search";
@@ -424,7 +426,7 @@
 "apps.section.formula" = "Homebrew Formula";
 "apps.section.cask" = "Homebrew Cask Packages";
 "apps.source.unavailable" = "Could not check";
-"apps.source.staleCount" = "%d · stale data";
+"apps.source.staleCount" = "%d of %d · stale data";
 "apps.backup.installedCopy" = "Version %@ · %@";
 "apps.section.npm" = "npm Global";
 "apps.section.count" = "%d";

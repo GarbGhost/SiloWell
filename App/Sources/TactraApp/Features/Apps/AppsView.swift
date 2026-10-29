@@ -29,6 +29,10 @@ struct AppsView: View {
         return AppsInventorySearch.filter(items, query: searchText)
     }
 
+    private func allItems(in kind: AppsInventoryKind) -> [AppsInventoryItem] {
+        inventory.items.filter { $0.kind == kind }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Picker(SiloWellLocalization.text("apps.sections", locale: locale), selection: Binding(
@@ -97,7 +101,8 @@ struct AppsView: View {
 
     private var macOSContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(format: SiloWellLocalization.text("apps.count", locale: locale), visibleItems.count))
+            Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale),
+                        visibleItems.count, inventory.items.filter { $0.kind == .macOSApplication }.count))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             if inventory.isLoading && inventory.items.isEmpty {
                 ProgressView(SiloWellLocalization.text("apps.loading", locale: locale))
@@ -112,8 +117,8 @@ struct AppsView: View {
             else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(visibleItems) { item in
-                            appRow(item)
+                        ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
+                            appRow(item, ordinal: index + 1)
                             Divider().padding(.leading, 42)
                         }
                     }
@@ -125,12 +130,14 @@ struct AppsView: View {
 
     private var packagesContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(format: SiloWellLocalization.text("apps.count", locale: locale), visibleItems.count))
+            Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale),
+                        visibleItems.count, inventory.items.filter { $0.kind != .macOSApplication }.count))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach([AppsInventoryKind.homebrewFormula, .homebrewCask, .npmGlobal]) { kind in
                         let rows = visibleItems.filter { $0.kind == kind }
+                        let total = allItems(in: kind).count
                         DisclosureGroup(isExpanded: Binding(
                             get: { inventory.expandedPackageGroups.contains(kind) },
                             set: { inventory.setPackageGroup(kind, expanded: $0) }
@@ -139,21 +146,22 @@ struct AppsView: View {
                                 Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
                                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                             }
-                            ForEach(rows) { appRow($0) }
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
+                                appRow(item, ordinal: index + 1)
+                            }
                         } label: {
                             HStack {
                                 Text(SiloWellLocalization.text(kind.titleKey, locale: locale)).font(.headline)
                                 Spacer()
                                 if let issue = inventory.issues.first(where: { $0.kind == kind }) {
-                                    Text(String(format: SiloWellLocalization.text(
-                                        rows.isEmpty ? "apps.source.unavailable" : "apps.source.staleCount",
-                                        locale: locale
-                                    ), rows.count))
+                                    Text(total == 0
+                                         ? SiloWellLocalization.text("apps.source.unavailable", locale: locale)
+                                         : String(format: SiloWellLocalization.text("apps.source.staleCount", locale: locale), rows.count, total))
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.orange)
                                         .help(loadErrorDescription(issue))
                                 } else {
-                                    Text(String(format: SiloWellLocalization.text("apps.section.count", locale: locale), rows.count))
+                                    Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale), rows.count, total))
                                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                                 }
                             }
@@ -164,7 +172,11 @@ struct AppsView: View {
                     }
                 }
             }
-            issuesDisclosure
+            .safeAreaInset(edge: .bottom, spacing: 8) {
+                issuesDisclosure
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .layoutPriority(1)
         }
     }
 
@@ -194,8 +206,13 @@ struct AppsView: View {
         }
     }
 
-    private func appRow(_ item: AppsInventoryItem) -> some View {
+    private func appRow(_ item: AppsInventoryItem, ordinal: Int) -> some View {
         HStack(spacing: 10) {
+            Text("\(ordinal)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .frame(minWidth: 24, alignment: .trailing)
+                .accessibilityHidden(true)
             if item.kind == .macOSApplication {
                 Image(nsImage: AppsIconCache.shared.icon(at: item.path)).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
             } else {
@@ -216,7 +233,7 @@ struct AppsView: View {
         .contentShape(Rectangle())
         .help("\(item.displayName) · \(item.bundleIdentifier) · \(item.path)")
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.displayName), v\(item.version), \(item.bundleIdentifier), \(item.path)")
+        .accessibilityLabel("\(String(format: SiloWellLocalization.text("apps.row.number", locale: locale), ordinal)), \(item.displayName), v\(item.version), \(item.bundleIdentifier), \(item.path)")
     }
 
     private func loadErrorDescription(_ issue: AppsInventoryIssue) -> String {

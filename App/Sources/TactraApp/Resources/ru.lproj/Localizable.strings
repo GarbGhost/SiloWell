@@ -395,6 +395,8 @@
 "sidebar.show" = "Показать боковую панель";
 "apps.title" = "Приложения";
 "apps.count" = "Всего записей: %d";
+"apps.count.shown" = "Показано %d из %d";
+"apps.row.number" = "№ %d";
 "apps.search" = "Поиск программ";
 "apps.refresh" = "Обновить список";
 "apps.clearSearch" = "Очистить поиск";
@@ -424,7 +426,7 @@
 "apps.section.formula" = "Формулы Homebrew";
 "apps.section.cask" = "Пакеты Homebrew Cask";
 "apps.source.unavailable" = "Не удалось проверить";
-"apps.source.staleCount" = "%d · устаревшие данные";
+"apps.source.staleCount" = "%d из %d · устаревшие данные";
 "apps.backup.installedCopy" = "Версия %@ · %@";
 "apps.section.npm" = "Глобальные пакеты npm";
 "apps.section.count" = "%d";
