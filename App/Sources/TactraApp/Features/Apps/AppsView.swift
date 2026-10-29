@@ -9,7 +9,7 @@ struct AppsView: View {
     @State private var navigation = AppsBackupNavigationState()
     @State private var backupError: String?
     @State private var backupSaved = false
-    @State private var issuesExpanded = false
+    @State private var issuesPresented = false
     private let backupStore: AppsBackupFileStore
 
     init(inventory: AppsInventoryModel, isTestMode: Bool, sandboxRoot: URL?) {
@@ -35,6 +35,45 @@ struct AppsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            fixedControls
+            if !inventory.issues.isEmpty { issuesIndicator }
+            ZStack {
+                macOSContent
+                    .opacity(navigation.section == .macOS ? 1 : 0)
+                    .allowsHitTesting(navigation.section == .macOS)
+                    .accessibilityHidden(navigation.section != .macOS)
+                packagesContent
+                    .opacity(navigation.section == .packages ? 1 : 0)
+                    .allowsHitTesting(navigation.section == .packages)
+                    .accessibilityHidden(navigation.section != .packages)
+                Group {
+                    if let backup {
+                        AppsBackupResultsView(document: backup, items: inventory.items, query: searchText, issues: inventory.issues)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .opacity(navigation.section == .comparison ? 1 : 0)
+                .allowsHitTesting(navigation.section == .comparison)
+                .accessibilityHidden(navigation.section != .comparison)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
+        }
+        .padding(14)
+        .navigationTitle(SiloWellLocalization.text("apps.title", locale: locale))
+        .alert(SiloWellLocalization.text("apps.backup.error.title", locale: locale), isPresented: Binding(
+            get: { backupError != nil }, set: { if !$0 { backupError = nil } }
+        )) {
+            Button(SiloWellLocalization.text("apps.backup.ok", locale: locale)) { backupError = nil }
+        } message: { Text(SiloWellLocalization.text(backupError ?? "apps.backup.error.io", locale: locale)) }
+        .onAppear { inventory.refresh(locale: locale) }
+        .onChange(of: locale.identifier) { _ in inventory.refresh(locale: locale) }
+        .onDisappear { inventory.cancelRefresh() }
+    }
+
+    private var fixedControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
             Picker(SiloWellLocalization.text("apps.sections", locale: locale), selection: Binding(
                 get: { navigation.section }, set: { navigation.select($0) }
             )) {
@@ -53,44 +92,21 @@ struct AppsView: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel(SiloWellLocalization.text("apps.search", locale: locale))
                     .accessibilityIdentifier("apps.search")
-                if navigation.section != .comparison {
-                    Button { inventory.refresh(locale: locale) } label: { Label("apps.refresh", systemImage: "arrow.clockwise") }
-                        .labelStyle(.iconOnly).help(SiloWellLocalization.text("apps.refresh", locale: locale))
-                        .accessibilityLabel(SiloWellLocalization.text("apps.refresh", locale: locale)).disabled(inventory.isLoading)
-                }
+                Button { inventory.refresh(locale: locale) } label: { Label("apps.refresh", systemImage: "arrow.clockwise") }
+                    .labelStyle(.iconOnly).help(SiloWellLocalization.text("apps.refresh", locale: locale))
+                    .accessibilityLabel(SiloWellLocalization.text("apps.refresh", locale: locale)).disabled(inventory.isLoading)
             }
-            if navigation.section != .comparison {
-                ViewThatFits(in: .horizontal) {
-                    HStack { backupButtons }
-                    VStack(alignment: .leading, spacing: 6) { backupButtons }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            ViewThatFits(in: .horizontal) {
+                HStack { backupButtons }
+                VStack(alignment: .leading, spacing: 6) { backupButtons }
             }
-            if backupSaved { Text(SiloWellLocalization.text("apps.backup.saved", locale: locale)).font(.caption).foregroundStyle(.secondary) }
-
-            Group {
-                switch navigation.section {
-                case .macOS: macOSContent
-                case .packages: packagesContent
-                case .comparison:
-                    if let backup {
-                        AppsBackupResultsView(document: backup, items: inventory.items, query: searchText, issues: inventory.issues)
-                    }
-                }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if backupSaved {
+                Text(SiloWellLocalization.text("apps.backup.saved", locale: locale))
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            .id(navigation.section)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(14)
-        .navigationTitle(SiloWellLocalization.text("apps.title", locale: locale))
-        .alert(SiloWellLocalization.text("apps.backup.error.title", locale: locale), isPresented: Binding(
-            get: { backupError != nil }, set: { if !$0 { backupError = nil } }
-        )) {
-            Button(SiloWellLocalization.text("apps.backup.ok", locale: locale)) { backupError = nil }
-        } message: { Text(SiloWellLocalization.text(backupError ?? "apps.backup.error.io", locale: locale)) }
-        .onAppear { inventory.refresh(locale: locale) }
-        .onChange(of: locale.identifier) { _ in inventory.refresh(locale: locale) }
-        .onDisappear { inventory.cancelRefresh() }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var backupButtons: some View {
@@ -107,26 +123,22 @@ struct AppsView: View {
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             if inventory.isLoading && inventory.items.isEmpty {
                 ProgressView(SiloWellLocalization.text("apps.loading", locale: locale))
-            } else if let issue = inventory.issues.first, visibleItems.isEmpty {
-                VStack(spacing: 8) {
-                    Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                    Button { inventory.refresh(locale: locale) } label: { Label("apps.retry", systemImage: "arrow.clockwise") }
-                        .disabled(inventory.isLoading)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if visibleItems.isEmpty { emptyState }
             else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
-                            appRow(item, ordinal: index + 1)
-                            Divider().padding(.leading, 42)
+                GeometryReader { geometry in
+                    ScrollView {
+                        LazyVGrid(columns: AppsAdaptiveGridPolicy.columns(forContentWidth: geometry.size.width),
+                                  alignment: .leading, spacing: 12) {
+                            ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
+                                appRow(item, ordinal: index + 1)
+                            }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
-            issuesDisclosure
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var packagesContent: some View {
@@ -175,7 +187,6 @@ struct AppsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .clipped()
-            issuesDisclosure
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -190,28 +201,39 @@ struct AppsView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder private var issuesDisclosure: some View {
-        if !inventory.issues.isEmpty {
-            DisclosureGroup(isExpanded: $issuesExpanded) {
-                VStack(alignment: .leading, spacing: 4) {
+    private var issuesIndicator: some View {
+        Button { issuesPresented = true } label: {
+            Label(String(format: SiloWellLocalization.text("apps.issues.summary", locale: locale), inventory.issues.count),
+                  systemImage: "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(format: SiloWellLocalization.text("apps.issues.summary", locale: locale), inventory.issues.count))
+        .accessibilityHint(SiloWellLocalization.text("apps.issues.openDetails", locale: locale))
+        .accessibilityIdentifier("apps.issues.openDetails")
+        .popover(isPresented: $issuesPresented, arrowEdge: .top) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(inventory.issues.enumerated()), id: \.offset) { _, issue in
                         Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-            } label: {
-                Label(String(format: SiloWellLocalization.text("apps.issues.summary", locale: locale), inventory.issues.count), systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(14)
+            .frame(minWidth: 280, idealWidth: 340, maxWidth: 440, minHeight: 80, maxHeight: 340)
         }
     }
 
     private func appRow(_ item: AppsInventoryItem, ordinal: Int) -> some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .top, spacing: 10) {
             Text("\(ordinal)")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.tertiary)
-                .frame(minWidth: 24, alignment: .trailing)
+                .frame(width: 24, alignment: .trailing)
                 .accessibilityHidden(true)
             if item.kind == .macOSApplication {
                 Image(nsImage: AppsIconCache.shared.icon(at: item.path)).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
@@ -219,16 +241,25 @@ struct AppsView: View {
                 Image(systemName: item.kind.symbol).foregroundStyle(.secondary).frame(width: 30, height: 30).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.displayName).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(item.displayName)
+                        .font(.body.weight(.medium))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("v\(item.version)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
                 Text(item.kind == .macOSApplication
                      ? AppsInventoryPresentation.displayPath(item.path, relativeTo: item.sourcePath)
-                     : "\(SiloWellLocalization.text(item.kind.managerTitleKey, locale: locale)) · v\(item.version)")
+                     : SiloWellLocalization.text(item.kind.managerTitleKey, locale: locale))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
-            Spacer(minLength: 0)
-            if item.kind == .macOSApplication { Text(item.version).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1) }
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, 7)
+        .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .help("\(item.displayName) · \(item.bundleIdentifier) · \(item.path)")
@@ -269,5 +300,14 @@ struct AppsView: View {
     private func showBackupError(_ error: Error) {
         backupSaved = false
         backupError = (error as? AppsBackupError ?? .io).localizationKey
+    }
+}
+
+enum AppsAdaptiveGridPolicy {
+    static func columns(forContentWidth width: CGFloat) -> [GridItem] {
+        if width >= 580 {
+            return [GridItem(.flexible(minimum: 250)), GridItem(.flexible(minimum: 250))]
+        }
+        return [GridItem(.flexible(minimum: 0))]
     }
 }

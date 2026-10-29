@@ -410,6 +410,7 @@
 "apps.version" = "версия %@";
 "apps.sourceFolder" = "Папка: %@";
 "apps.issues.summary" = "Ошибки проверки: %d";
+"apps.issues.openDetails" = "Открыть подробности проверки";
 "apps.error.unavailable" = "Папка недоступна: %@";
 "apps.error.unsafe" = "Небезопасная папка или приложение пропущено: %@";
 "apps.error.metadata" = "Не удалось прочитать данные приложения: %@";

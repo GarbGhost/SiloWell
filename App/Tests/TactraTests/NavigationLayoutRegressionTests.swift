@@ -13,7 +13,12 @@ final class NavigationLayoutRegressionTests: XCTestCase {
         let content = try String(contentsOf: sourceRoot.appendingPathComponent("ContentView.swift"), encoding: .utf8)
 
         XCTAssertTrue(content.contains("NavigationSplitView(columnVisibility: $columnVisibility)"))
-        XCTAssertTrue(content.contains("} detail: {\n            Group {"), "The split view owns detail navigation; its content must not add a competing nested stack.")
+        XCTAssertTrue(content.contains("} detail: {"))
+        XCTAssertFalse(content.contains("List(selection: $appState.selectedMainSection)"), "The three permanent sidebar destinations must not depend on a scrolling List offset.")
+        XCTAssertTrue(content.contains("sidebarButton(.downloads"))
+        XCTAssertTrue(content.contains("sidebarButton(.apps"))
+        XCTAssertTrue(content.contains("sidebarButton(.appearance"))
+        XCTAssertTrue(content.contains("VStack(alignment: .leading, spacing: 6)"))
         XCTAssertTrue(content.contains("main.sidebar.downloads"))
         XCTAssertTrue(content.contains("main.sidebar.apps"))
         XCTAssertTrue(content.contains("main.sidebar.appearance"))

@@ -12,20 +12,16 @@ struct ContentView: View {
 
     private var mainContent: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            List(selection: $appState.selectedMainSection) {
-                Label("Downloads", systemImage: "arrow.down.circle")
-                    .tag(TactraMainSection.downloads)
-                    .accessibilityIdentifier("main.sidebar.downloads")
-                Label("Apps", systemImage: "square.grid.2x2")
-                    .tag(TactraMainSection.apps)
-                    .accessibilityIdentifier("main.sidebar.apps")
-                Label("Оформление", systemImage: "paintpalette")
-                    .tag(TactraMainSection.appearance)
-                    .accessibilityIdentifier("main.sidebar.appearance")
+            VStack(alignment: .leading, spacing: 6) {
+                sidebarButton(.downloads, title: "Downloads", symbol: "arrow.down.circle", id: "main.sidebar.downloads")
+                sidebarButton(.apps, title: "Apps", symbol: "square.grid.2x2", id: "main.sidebar.apps")
+                sidebarButton(.appearance, title: "Оформление", symbol: "paintpalette", id: "main.sidebar.appearance")
+                Spacer(minLength: 0)
             }
-            .listStyle(.sidebar)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
-            .scrollContentBackground(.hidden)
             .background(Color.clear)
             .accessibilityIdentifier("main.sidebar")
         } detail: {
@@ -72,6 +68,31 @@ struct ContentView: View {
         .onDisappear {
             appState.mainWindowDidClose()
         }
+    }
+
+    private func sidebarButton(
+        _ section: TactraMainSection,
+        title: LocalizedStringKey,
+        symbol: String,
+        id: String
+    ) -> some View {
+        let isSelected = appState.selectedMainSection == section
+        return Button {
+            appState.selectedMainSection = section
+        } label: {
+            Label(title, systemImage: symbol)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    isSelected ? Color.accentColor.opacity(0.22) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 8)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
 }

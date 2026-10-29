@@ -410,6 +410,7 @@
 "apps.version" = "v%@";
 "apps.sourceFolder" = "Folder: %@";
 "apps.issues.summary" = "Inventory warnings: %d";
+"apps.issues.openDetails" = "Open inventory issue details";
 "apps.error.unavailable" = "Folder is unavailable: %@";
 "apps.error.unsafe" = "Unsafe folder or app skipped: %@";
 "apps.error.metadata" = "App metadata could not be read: %@";
