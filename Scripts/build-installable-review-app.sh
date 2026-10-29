@@ -14,8 +14,18 @@ SCRATCH="$BUILD/SwiftPM"
 CACHE="$BUILD/Cache"
 CONFIG="$BUILD/Config"
 SECURITY="$BUILD/Security"
-VERSION="${SILOWELL_VERSION:-1.0.9}"
-BUILD_NUMBER="${SILOWELL_BUILD_NUMBER:-11}"
+: "${SILOWELL_VERSION:?Set SILOWELL_VERSION explicitly (for example 1.0.10)}"
+: "${SILOWELL_BUILD_NUMBER:?Set SILOWELL_BUILD_NUMBER explicitly (a positive integer)}"
+VERSION="$SILOWELL_VERSION"
+BUILD_NUMBER="$SILOWELL_BUILD_NUMBER"
+if [[ ! "$VERSION" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]]; then
+  print -u2 "Invalid SILOWELL_VERSION '$VERSION'; expected numeric MAJOR.MINOR.PATCH"
+  exit 2
+fi
+if [[ ! "$BUILD_NUMBER" =~ '^[1-9][0-9]*$' ]]; then
+  print -u2 "Invalid SILOWELL_BUILD_NUMBER '$BUILD_NUMBER'; expected a positive integer"
+  exit 2
+fi
 STABLE_ICON_ICNS="$ROOT/App/Sources/TactraApp/Resources/AppIcon.icns"
 ICON_ICNS="${SILOWELL_ICON_ICNS:-$STABLE_ICON_ICNS}"
 
