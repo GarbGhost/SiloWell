@@ -352,6 +352,36 @@ final class AppsInventoryTests: XCTestCase {
     }
 
     @MainActor
+    func testRetryNPMPreservesLastKnownNPMRowsAndDoesNotReplaceHomebrewOrApps() async throws {
+        let app = AppsInventoryItem(path: "/sandbox/Editor.app", bundleIdentifier: "test.editor",
+                                    displayName: "Editor", version: "1", sourcePath: "/sandbox")
+        let formula = AppsInventoryItem(path: "package://homebrewFormula/git", bundleIdentifier: "",
+                                        displayName: "git", version: "2.45", sourcePath: "Homebrew Formula",
+                                        kind: .homebrewFormula, managerIdentifier: "git", installationManager: .homebrewFormula)
+        let npm = AppsInventoryItem(path: "package://npm/corepack", bundleIdentifier: "",
+                                    displayName: "corepack", version: "0.31.0", sourcePath: "npm",
+                                    kind: .npmGlobal, managerIdentifier: "corepack", installationManager: .npmGlobal)
+        let model = AppsInventoryModel(isTestMode: true, sandboxRoot: nil, scanner: { _, _, _ in
+            AppsInventoryResult(items: [app, formula, npm], issues: [])
+        }, npmScanner: { _ in
+            AppsInventoryResult(items: [], issues: [
+                AppsInventoryIssue(path: "npm", message: "apps.error.managerPartial", kind: .npmGlobal,
+                                   npmPartialReasons: [.missingVersions(["corepack"])])
+            ])
+        })
+
+        model.refresh(locale: english)
+        for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
+        model.retryNPM(locale: english)
+        for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
+
+        XCTAssertEqual(Set(model.items.map(\.id)), Set([app.id, formula.id, npm.id]))
+        XCTAssertEqual(model.items.first(where: { $0.kind == .npmGlobal })?.version, "0.31.0")
+        XCTAssertTrue(model.items.contains { $0.kind == .homebrewFormula })
+        XCTAssertEqual(model.issues.first?.npmPartialReasons, [.missingVersions(["corepack"])])
+    }
+
+    @MainActor
     func testMissingSandboxRootsSetARecoverableLoadError() async throws {
         let model = AppsInventoryModel(isTestMode: true, sandboxRoot: nil)
 

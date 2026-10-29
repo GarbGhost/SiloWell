@@ -22,39 +22,51 @@ struct AppsBackupResultsView: View {
                         rows.count, rows.filter { $0.status == .installed || $0.status == .differentVersion }.count,
                         rows.filter { $0.status == .missing }.count, rows.filter { $0.status == .review }.count))
                 .font(.subheadline.monospacedDigit()).fixedSize(horizontal: false, vertical: true)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    comparisonGroup("apps.backup.status.missing", rows: filtered.filter { $0.status == .missing })
-                    comparisonGroup("apps.backup.status.review", rows: filtered.filter { $0.status == .review })
-                    let installed = filtered.filter { $0.status == .installed || $0.status == .differentVersion }
-                    if !installed.isEmpty {
-                        DisclosureGroup(isExpanded: $installedExpanded) {
-                            ForEach(installed) { comparisonRow($0) }
-                        } label: {
-                            Text(String(format: SiloWellLocalization.text("apps.backup.installedGroup", locale: locale), installed.count))
-                                .font(.headline)
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        comparisonGroup("apps.backup.status.missing", rows: filtered.filter { $0.status == .missing }, contentWidth: geometry.size.width)
+                        comparisonGroup("apps.backup.status.review", rows: filtered.filter { $0.status == .review }, contentWidth: geometry.size.width)
+                        let installed = filtered.filter { $0.status == .installed || $0.status == .differentVersion }
+                        if !installed.isEmpty {
+                            DisclosureGroup(isExpanded: $installedExpanded) {
+                                LazyVGrid(columns: AppsAdaptiveGridPolicy.columns(forContentWidth: geometry.size.width), alignment: .leading, spacing: 8) {
+                                    ForEach(Array(installed.enumerated()), id: \.element.id) { index, row in
+                                        comparisonRow(row, ordinal: index + 1)
+                                    }
+                                }
+                            } label: {
+                                Text(String(format: SiloWellLocalization.text("apps.backup.installedGroup", locale: locale), installed.count))
+                                    .font(.headline)
+                            }
+                            .accessibilityIdentifier("apps.backup.installedGroup")
                         }
-                        .accessibilityIdentifier("apps.backup.installedGroup")
+                        if filtered.isEmpty { Text(SiloWellLocalization.text("apps.backup.empty", locale: locale)).foregroundStyle(.secondary) }
                     }
-                    if filtered.isEmpty { Text(SiloWellLocalization.text("apps.backup.empty", locale: locale)).foregroundStyle(.secondary) }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipped()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    @ViewBuilder private func comparisonGroup(_ titleKey: String, rows: [AppsBackupComparison]) -> some View {
+    @ViewBuilder private func comparisonGroup(_ titleKey: String, rows: [AppsBackupComparison], contentWidth: CGFloat) -> some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text(String(format: SiloWellLocalization.text("apps.backup.groupCount", locale: locale),
                             SiloWellLocalization.text(titleKey, locale: locale), rows.count))
                     .font(.headline)
-                ForEach(rows) { comparisonRow($0) }
+                LazyVGrid(columns: AppsAdaptiveGridPolicy.columns(forContentWidth: contentWidth), alignment: .leading, spacing: 8) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        comparisonRow(row, ordinal: index + 1)
+                    }
+                }
             }
         }
     }
 
-    private func comparisonRow(_ row: AppsBackupComparison) -> some View {
+    private func comparisonRow(_ row: AppsBackupComparison, ordinal: Int) -> some View {
         DisclosureGroup {
             VStack(alignment: .leading, spacing: 3) {
                 Text(identifierDescription(row.entry)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
@@ -68,11 +80,19 @@ struct AppsBackupResultsView: View {
                 }
             }.padding(.top, 4)
         } label: {
-            HStack(spacing: 8) {
-                Text(row.entry.name).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                Label(SiloWellLocalization.text(row.status.localizationKey, locale: locale), systemImage: symbol(row.status))
-                    .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .top, spacing: 7) {
+                    Text("\(ordinal)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(width: 22, alignment: .trailing).accessibilityHidden(true)
+                    Image(systemName: symbol(for: row.entry)).foregroundStyle(.secondary).frame(width: 18).accessibilityHidden(true)
+                    Text(row.entry.name).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("v\(row.entry.version)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Label(SiloWellLocalization.text(row.status.localizationKey, locale: locale), systemImage: symbol(row.status))
+                        .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+                }
+                .padding(.leading, 47)
             }
         }
         .accessibilityElement(children: .contain)
@@ -84,6 +104,16 @@ struct AppsBackupResultsView: View {
         case .missing: "arrow.down.circle"
         case .review: "questionmark.circle"
         case .differentVersion: "arrow.triangle.2.circlepath"
+        }
+    }
+
+    private func symbol(for entry: AppsBackupEntry) -> String {
+        switch entry.installationManager ?? entry.kind {
+        case .macOSApplication: "app"
+        case .homebrewFormula: "shippingbox"
+        case .homebrewCask: "cup.and.saucer"
+        case .npmGlobal: "shippingbox.fill"
+        case nil: "square.grid.2x2"
         }
     }
 

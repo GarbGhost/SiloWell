@@ -146,47 +146,68 @@ struct AppsView: View {
             Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale),
                         visibleItems.count, inventory.items.filter { $0.kind != .macOSApplication }.count))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach([AppsInventoryKind.homebrewFormula, .homebrewCask, .npmGlobal]) { kind in
-                        let rows = visibleItems.filter { $0.kind == kind }
-                        let total = allItems(in: kind).count
-                        DisclosureGroup(isExpanded: Binding(
-                            get: { inventory.expandedPackageGroups.contains(kind) },
-                            set: { inventory.setPackageGroup(kind, expanded: $0) }
-                        )) {
-                            if let issue = inventory.issues.first(where: { $0.kind == kind }) {
-                                Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
-                                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                            }
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
-                                appRow(item, ordinal: index + 1)
-                            }
-                        } label: {
-                            HStack {
-                                Text(SiloWellLocalization.text(kind.titleKey, locale: locale)).font(.headline)
-                                Spacer()
-                                if let issue = inventory.issues.first(where: { $0.kind == kind }) {
-                                    Text(total == 0
-                                         ? SiloWellLocalization.text("apps.source.unavailable", locale: locale)
-                                         : String(format: SiloWellLocalization.text("apps.source.staleCount", locale: locale), rows.count, total))
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.orange)
-                                        .help(loadErrorDescription(issue))
-                                } else {
-                                    Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale), rows.count, total))
-                                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach([AppsInventoryKind.homebrewFormula, .homebrewCask, .npmGlobal]) { kind in
+                            let rows = visibleItems.filter { $0.kind == kind }
+                            let total = allItems(in: kind).count
+                            DisclosureGroup(isExpanded: Binding(
+                                get: { inventory.expandedPackageGroups.contains(kind) },
+                                set: { inventory.setPackageGroup(kind, expanded: $0) }
+                            )) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    if let issue = inventory.issues.first(where: { $0.kind == kind }) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
+                                                .font(.caption).foregroundStyle(.orange)
+                                            if let context = loadErrorContext(issue) {
+                                                Text(context).font(.caption).foregroundStyle(.secondary)
+                                            }
+                                            if issue.kind == .npmGlobal {
+                                                Button { inventory.retryNPM(locale: locale) } label: {
+                                                    Label(SiloWellLocalization.text("apps.retryNPM", locale: locale), systemImage: "arrow.clockwise")
+                                                }
+                                                .font(.caption)
+                                                .disabled(inventory.isLoading)
+                                            }
+                                        }
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    LazyVGrid(columns: AppsAdaptiveGridPolicy.columns(forContentWidth: geometry.size.width),
+                                              alignment: .leading, spacing: 8) {
+                                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
+                                            appRow(item, ordinal: index + 1)
+                                        }
+                                    }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            } label: {
+                                HStack {
+                                    Text(SiloWellLocalization.text(kind.titleKey, locale: locale)).font(.headline)
+                                    Spacer()
+                                    if let issue = inventory.issues.first(where: { $0.kind == kind }) {
+                                        Text(total == 0
+                                             ? SiloWellLocalization.text("apps.source.unavailable", locale: locale)
+                                             : String(format: SiloWellLocalization.text("apps.source.staleCount", locale: locale), rows.count, total))
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(.orange)
+                                            .help(loadErrorDescription(issue))
+                                    } else {
+                                        Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale), rows.count, total))
+                                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .contentShape(Rectangle())
                             }
-                            .contentShape(Rectangle())
+                            .accessibilityIdentifier("apps.packageGroup.\(kind.rawValue)")
+                            Divider()
                         }
-                        .accessibilityIdentifier("apps.packageGroup.\(kind.rawValue)")
-                        Divider()
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipped()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .clipped()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -217,8 +238,19 @@ struct AppsView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(inventory.issues.enumerated()), id: \.offset) { _, issue in
-                        Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
-                            .fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let context = loadErrorContext(issue) {
+                                Text(context).font(.caption).foregroundStyle(.secondary)
+                            }
+                            if issue.kind == .npmGlobal {
+                                Button { inventory.retryNPM(locale: locale) } label: {
+                                    Label(SiloWellLocalization.text("apps.retryNPM", locale: locale), systemImage: "arrow.clockwise")
+                                }
+                                .disabled(inventory.isLoading)
+                            }
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -276,14 +308,37 @@ struct AppsView: View {
         return String(format: message, locale: locale, issue.path)
     }
 
+    private func loadErrorContext(_ issue: AppsInventoryIssue) -> String? {
+        guard !issue.npmPartialReasons.isEmpty else { return nil }
+        return issue.npmPartialReasons.map { reason in
+            switch reason {
+            case .nonzeroExit(let status):
+                String(format: SiloWellLocalization.text("apps.error.npmExitStatus", locale: locale), status)
+            case .missingVersions(let names):
+                String(format: SiloWellLocalization.text("apps.error.npmMissingVersions", locale: locale), names.joined(separator: ", "))
+            case .problems(let count):
+                String(format: SiloWellLocalization.text("apps.error.npmProblems", locale: locale), count)
+            case .invalidEntries(let count):
+                String(format: SiloWellLocalization.text("apps.error.npmInvalidEntries", locale: locale), count)
+            }
+        }.joined(separator: "\n")
+    }
+
     private func exportBackup() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "SiloWell-Apps-Backup.json"
         panel.directoryURL = backupStore.isTestMode ? backupStore.sandboxRoot : nil
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try backupStore.write(AppsBackupCodec.document(items: inventory.items), to: url); backupSaved = true }
-        catch { showBackupError(error) }
+        let completion: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let url = panel.url else { return }
+            do { try backupStore.write(AppsBackupCodec.document(items: inventory.items), to: url); backupSaved = true }
+            catch { showBackupError(error) }
+        }
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            panel.begin(completionHandler: completion)
+        }
     }
 
     private func importBackup() {
@@ -292,9 +347,16 @@ struct AppsView: View {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.directoryURL = backupStore.isTestMode ? backupStore.sandboxRoot : nil
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { navigation.showComparison(try backupStore.read(from: url)); backupSaved = false }
-        catch { showBackupError(error) }
+        let completion: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let url = panel.url else { return }
+            do { navigation.showComparison(try backupStore.read(from: url)); backupSaved = false }
+            catch { showBackupError(error) }
+        }
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            panel.begin(completionHandler: completion)
+        }
     }
 
     private func showBackupError(_ error: Error) {

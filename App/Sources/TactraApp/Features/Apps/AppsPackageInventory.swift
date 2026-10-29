@@ -56,7 +56,17 @@ struct AppsCommandOutput: Sendable {
 
 struct AppsNPMParseResult: Sendable {
     let items: [AppsInventoryItem]
-    let hasInvalidEntries: Bool
+    let missingVersions: [String]
+    let problemCount: Int
+    let invalidEntryCount: Int
+    var hasInvalidEntries: Bool { !missingVersions.isEmpty || problemCount > 0 || invalidEntryCount > 0 }
+}
+
+enum AppsNPMPartialReason: Equatable, Sendable {
+    case nonzeroExit(Int32)
+    case missingVersions([String])
+    case problems(Int)
+    case invalidEntries(Int)
 }
 
 /// Executes only the fixed, read-only inventory commands. It never invokes a shell.
@@ -84,7 +94,7 @@ struct AppsPackageManagerReader: Sendable {
         self.commandRunner = commandRunner
     }
 
-    func scan(applicationItems: [AppsInventoryItem] = []) -> AppsInventoryResult {
+    func scan(applicationItems: [AppsInventoryItem] = [], includeHomebrew: Bool = true, includeNPM: Bool = true) -> AppsInventoryResult {
         if isTestMode {
             return Self.syntheticResult()
         }
@@ -94,7 +104,7 @@ struct AppsPackageManagerReader: Sendable {
         var caskBundleIdentifiers: [String: String] = [:]
         var caskApplicationNames: [String: String] = [:]
 
-        if let brewExecutable {
+        if includeHomebrew, let brewExecutable {
             let output = commandRunner(
                 brewExecutable, ["info", "--json=v2", "--installed"], 12, 8 * 1024 * 1024,
                 ["HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ANALYTICS": "1",
@@ -111,11 +121,11 @@ struct AppsPackageManagerReader: Sendable {
             } else {
                 issues += Self.homebrewIssues(for: .invalid)
             }
-        } else {
+        } else if includeHomebrew {
             issues += Self.homebrewIssues(for: .missing)
         }
 
-        if let npmExecutable {
+        if includeNPM, let npmExecutable {
             let output = commandRunner(
                 npmExecutable,
                 ["ls", "-g", "--depth=0", "--json", "--ignore-scripts", "--logs-max=0"],
@@ -128,12 +138,18 @@ struct AppsPackageManagerReader: Sendable {
             } else if let parsed = Self.parseNPM(output.data) {
                 packages += parsed.items
                 if output.status != 0 || parsed.hasInvalidEntries {
-                    issues.append(AppsInventoryIssue(path: "npm", message: "apps.error.managerPartial", kind: .npmGlobal))
+                    var reasons: [AppsNPMPartialReason] = []
+                    if let status = output.status, status != 0 { reasons.append(.nonzeroExit(status)) }
+                    if !parsed.missingVersions.isEmpty { reasons.append(.missingVersions(parsed.missingVersions)) }
+                    if parsed.problemCount > 0 { reasons.append(.problems(parsed.problemCount)) }
+                    if parsed.invalidEntryCount > 0 { reasons.append(.invalidEntries(parsed.invalidEntryCount)) }
+                    issues.append(AppsInventoryIssue(path: "npm", message: "apps.error.managerPartial", kind: .npmGlobal,
+                                                     npmPartialReasons: reasons))
                 }
             } else {
                 issues.append(Self.managerIssue(.npmGlobal, failure: .invalid))
             }
-        } else {
+        } else if includeNPM {
             issues.append(Self.managerIssue(.npmGlobal, failure: .missing))
         }
 
@@ -234,29 +250,39 @@ struct AppsPackageManagerReader: Sendable {
         } else if root["dependencies"] == nil,
                   nonEmpty(root["name"] as? String) != nil,
                   nonEmpty(root["version"] as? String) != nil,
-                  root["problems"] == nil, root["error"] == nil {
+                  root["error"] == nil {
             // npm may return only root metadata when the global prefix contains no
-            // top-level packages. A nonzero command status still marks that result partial.
-            return AppsNPMParseResult(items: [], hasInvalidEntries: false)
+            // top-level packages. A nonzero command status or reported problem still
+            // marks that result partial; explicit null dependencies is not an empty list.
+            let problems: [Any]
+            if let rawProblems = root["problems"] {
+                guard let parsedProblems = rawProblems as? [Any] else { return nil }
+                problems = parsedProblems
+            } else {
+                problems = []
+            }
+            return AppsNPMParseResult(items: [], missingVersions: [], problemCount: problems.count, invalidEntryCount: 0)
         } else {
             return nil
         }
-        var hasInvalidEntries = false
+        var problemCount = 0
         if let rawProblems = root["problems"] {
             guard let problems = rawProblems as? [Any] else { return nil }
-            hasInvalidEntries = !problems.isEmpty
+            problemCount = problems.count
         }
         var result: [AppsInventoryItem] = []
+        var missingVersions: [String] = []
+        var invalidEntryCount = 0
         for (name, value) in dependencies {
             guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   let dependency = value as? [String: Any] else {
-                hasInvalidEntries = true
+                invalidEntryCount += 1
                 continue
             }
             guard let version = nonEmpty(dependency["version"] as? String) else {
                 // npm ls can emit valid inventory JSON with incomplete dependency metadata.
                 // Keep the identifiable package visible, but never infer its version.
-                hasInvalidEntries = true
+                missingVersions.append(name)
                 result.append(package(kind: .npmGlobal, identifier: name, name: name, version: "—"))
                 continue
             }
@@ -264,7 +290,7 @@ struct AppsPackageManagerReader: Sendable {
         }
         return AppsNPMParseResult(
             items: result.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending },
-            hasInvalidEntries: hasInvalidEntries
+            missingVersions: missingVersions.sorted(), problemCount: problemCount, invalidEntryCount: invalidEntryCount
         )
     }
 

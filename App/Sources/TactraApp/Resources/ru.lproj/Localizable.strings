@@ -407,6 +407,7 @@
 "apps.error.noSources" = "Не настроена безопасная папка для чтения приложений.";
 "apps.loadError.title" = "Не удалось обновить список приложений";
 "apps.retry" = "Повторить";
+"apps.retryNPM" = "Повторить проверку npm";
 "apps.version" = "версия %@";
 "apps.sourceFolder" = "Папка: %@";
 "apps.issues.summary" = "Ошибки проверки: %d";
@@ -421,6 +422,10 @@
 "apps.error.managerOutputLimit" = "Ответ %@ превысил безопасный предел размера.";
 "apps.error.managerInvalid" = "%@ вернул некорректный каталог.";
 "apps.error.managerPartial" = "Не все записи %@ удалось прочитать; сохранённые записи требуют проверки.";
+"apps.error.npmExitStatus" = "npm завершился с кодом %d; показаны записи из полученного JSON.";
+"apps.error.npmMissingVersions" = "Версия не указана у пакетов: %@.";
+"apps.error.npmProblems" = "npm сообщил о проблемах в записях: %d.";
+"apps.error.npmInvalidEntries" = "Не удалось прочитать записи пакетов: %d.";
 "apps.error.homebrew" = "Не удалось полностью проверить каталог Homebrew.";
 "apps.error.npm" = "Не удалось полностью проверить каталог npm.";
 "apps.section.macos" = "Приложения macOS";

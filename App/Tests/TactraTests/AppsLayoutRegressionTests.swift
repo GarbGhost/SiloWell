@@ -41,6 +41,8 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains("apps.source.unavailable"))
         XCTAssertTrue(source.contains("apps.source.staleCount"))
         XCTAssertTrue(source.contains("loadErrorDescription(issue)"), "The issue popover reveals the concrete source error.")
+        XCTAssertTrue(source.contains("loadErrorContext(issue)"), "Partial npm reads must explain the detected cause.")
+        XCTAssertTrue(source.contains("inventory.retryNPM(locale: locale)"), "npm can be retried without scanning Homebrew again.")
     }
 
     func testCaskHeadingIsPackageWordingInBothLocalizations() throws {
@@ -86,7 +88,7 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains("@State private var installedExpanded = false"))
         XCTAssertTrue(source.contains("DisclosureGroup(isExpanded: $installedExpanded)"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"apps.backup.installedGroup\")"))
-        XCTAssertTrue(source.contains("LazyVStack(alignment: .leading, spacing: 8)"))
+        XCTAssertTrue(source.contains("LazyVGrid(columns: AppsAdaptiveGridPolicy.columns(forContentWidth: geometry.size.width)"))
     }
 
     func testMacRowsAreCompactAndExposeTechnicalDetailsAccessibly() throws {
@@ -104,5 +106,16 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains("Text(item.displayName)"))
         XCTAssertTrue(source.contains("Text(\"v\\(item.version)\")"))
         XCTAssertFalse(source.contains("Spacer(minLength: 0)\n            if item.kind == .macOSApplication"), "Versions must stay beside the row title, not at the far edge.")
+    }
+
+    func testPackageGroupsAndBackupPanelsUseStableIndependentLayout() throws {
+        let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
+        let comparison = try String(contentsOf: sources.appendingPathComponent("AppsBackupResultsView.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("LazyVGrid(columns: AppsAdaptiveGridPolicy.columns(forContentWidth: geometry.size.width)"))
+        XCTAssertTrue(comparison.contains("LazyVGrid(columns: AppsAdaptiveGridPolicy.columns(forContentWidth: geometry.size.width)"))
+        XCTAssertTrue(source.contains("panel.beginSheetModal(for: window, completionHandler: completion)"))
+        XCTAssertFalse(source.contains("runModal()"), "A synchronous modal event loop can disrupt the SwiftUI split view and titlebar layout.")
+        XCTAssertTrue(source.contains("private var fixedControls: some View"))
+        XCTAssertTrue(source.contains(".popover(isPresented: $issuesPresented"))
     }
 }

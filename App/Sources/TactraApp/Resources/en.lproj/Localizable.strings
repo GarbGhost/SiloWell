@@ -407,6 +407,7 @@
 "apps.error.noSources" = "No safe folder is configured for reading apps.";
 "apps.loadError.title" = "Could not refresh the app list";
 "apps.retry" = "Try Again";
+"apps.retryNPM" = "Retry npm check";
 "apps.version" = "v%@";
 "apps.sourceFolder" = "Folder: %@";
 "apps.issues.summary" = "Inventory warnings: %d";
@@ -421,6 +422,10 @@
 "apps.error.managerOutputLimit" = "The inventory output from %@ exceeded the safe size limit.";
 "apps.error.managerInvalid" = "%@ returned invalid inventory data.";
 "apps.error.managerPartial" = "Some entries from %@ could not be read; saved entries need review.";
+"apps.error.npmExitStatus" = "npm exited with code %d; entries from its JSON output are shown.";
+"apps.error.npmMissingVersions" = "Version is missing for packages: %@.";
+"apps.error.npmProblems" = "npm reported problems in %d entries.";
+"apps.error.npmInvalidEntries" = "Could not read %d package entries.";
 "apps.error.homebrew" = "Homebrew inventory could not be fully verified.";
 "apps.error.npm" = "npm inventory could not be fully verified.";
 "apps.section.macos" = "macOS Applications";

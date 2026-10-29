@@ -31,6 +31,7 @@ struct AppsInventoryIssue: Equatable, Sendable {
     let path: String
     let message: String
     var kind: AppsInventoryKind? = nil
+    var npmPartialReasons: [AppsNPMPartialReason] = []
 }
 
 struct AppsInventoryResult: Equatable, Sendable {
@@ -304,6 +305,7 @@ final class AppsInventoryModel: ObservableObject {
     private let roots: [URL]
     private let scannerWasInjected: Bool
     private let scanner: @Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult
+    private let npmScanner: @Sendable ([AppsInventoryItem]) -> AppsInventoryResult
     private var refreshTask: Task<Void, Never>?
     private var generation = 0
 
@@ -311,12 +313,18 @@ final class AppsInventoryModel: ObservableObject {
         isTestMode: Bool,
         sandboxRoot: URL?,
         appsRealInventoryReview: Bool = false,
-        scanner: (@Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult)? = nil
+        scanner: (@Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult)? = nil,
+        npmScanner: (@Sendable ([AppsInventoryItem]) -> AppsInventoryResult)? = nil
     ) {
         roots = AppsInventoryRoots.locations(
             isTestMode: isTestMode, appsRealInventoryReview: appsRealInventoryReview, sandboxRoot: sandboxRoot
         )
         scannerWasInjected = scanner != nil
+        let packageManagerIsSynthetic = isTestMode && !appsRealInventoryReview
+        self.npmScanner = npmScanner ?? { applicationItems in
+            AppsPackageManagerReader(isTestMode: packageManagerIsSynthetic)
+                .scan(applicationItems: applicationItems, includeHomebrew: false, includeNPM: true)
+        }
         self.scanner = scanner ?? { roots, locale, isCancelled in
             let applicationResult = AppsInventoryScanner.scan(
                 roots: roots, locale: locale, isCancelled: isCancelled,
@@ -386,6 +394,37 @@ final class AppsInventoryModel: ObservableObject {
         refreshTask?.cancel()
         refreshTask = nil
         isLoading = false
+    }
+
+    func retryNPM(locale: Locale) {
+        generation += 1
+        let requestedGeneration = generation
+        refreshTask?.cancel()
+        isLoading = true
+        let npmScanner = self.npmScanner
+        let applications = items.filter { $0.kind == .macOSApplication }
+        refreshTask = Task { [weak self] in
+            let worker = Task.detached(priority: .userInitiated) { npmScanner(applications) }
+            let result = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard let self, !Task.isCancelled, self.generation == requestedGeneration else { return }
+            let existingNPM = self.items.filter { $0.kind == .npmGlobal }
+            let npmFailed = result.issues.contains { $0.kind == .npmGlobal }
+            var merged = result.items.filter { $0.kind == .npmGlobal }
+            if npmFailed {
+                var byID = Dictionary(uniqueKeysWithValues: merged.map { ($0.id, $0) })
+                for item in existingNPM where byID[item.id] == nil { byID[item.id] = item }
+                merged = Array(byID.values)
+            }
+            self.items = Self.sorted(self.items.filter { $0.kind != .npmGlobal } + merged)
+            self.issues = self.issues.filter { $0.kind != .npmGlobal } + result.issues.filter { $0.kind == .npmGlobal }
+            self.loadError = self.items.isEmpty ? result.issues.first : nil
+            self.hasLoaded = true
+            self.isLoading = false
+        }
     }
 
     func setPackageGroup(_ kind: AppsInventoryKind, expanded: Bool) {
