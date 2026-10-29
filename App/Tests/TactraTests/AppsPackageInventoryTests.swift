@@ -13,6 +13,23 @@ final class AppsPackageInventoryTests: XCTestCase {
                           displayName: name, version: "4.2", sourcePath: "/Applications")
     }
 
+
+    func testFontCaskRemainsPackageWhenItHasNoApplicationArtifact() {
+        let json = #"""
+        {"formulae":[],"casks":[{"token":"font-hack-nerd-font","full_token":"homebrew/cask/font-hack-nerd-font","name":["Hack Nerd Font"],"version":"3.5.1","installed":"3.5.1","artifacts":[{"font":["HackNerdFont-Regular.ttf"]}]}]}
+        """#
+        let parsed = try! XCTUnwrap(AppsPackageManagerReader.parseHomebrew(Data(json.utf8)))
+        let result = AppsPackageManagerReader.mergeCaskApplications(
+            applicationItems: [], packageItems: parsed.items,
+            caskBundleIdentifiers: parsed.caskBundleIdentifiers,
+            caskApplicationNames: parsed.caskApplicationNames
+        )
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(result.first?.kind, .homebrewCask)
+        XCTAssertEqual(result.first?.displayName, "Hack Nerd Font")
+        XCTAssertEqual(result.first?.managerIdentifier, "homebrew:cask:homebrew/cask/font-hack-nerd-font")
+    }
+
     func testParsesInstalledFormulaCaskAndNPMAndLinksCaskByUniqueBundleID() {
         let npmJSON = #"{"dependencies":{"typescript":{"version":"5.9.2"},"@scope/tool":{"version":"2.1.0"}}}"#
         let reader = AppsPackageManagerReader(

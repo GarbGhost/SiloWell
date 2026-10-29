@@ -56,8 +56,11 @@ final class AppsBackupTests: XCTestCase {
             XCTAssertEqual(rows.filter { $0.status == .installed }.count, 10)
             XCTAssertEqual(rows.filter { $0.status == .missing }.count, 2)
 
-            navigation.returnToAppsList()
+            navigation.select(.packages)
+            XCTAssertEqual(navigation.section, .packages)
             XCTAssertFalse(navigation.isComparing)
+            navigation.select(.macOS)
+            XCTAssertEqual(navigation.comparisonDocument, imported)
             XCTAssertEqual(navigation.comparisonDocument, imported, "Switching tabs must retain the imported backup.")
             navigation.select(.comparison)
         }
@@ -72,7 +75,7 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertTrue(navigation.isComparing)
         XCTAssertEqual(navigation.comparisonDocument, firstBackup)
         XCTAssertEqual(AppsBackupMatcher.compare(firstBackup, with: [item()]).map(\.status), [.missing])
-        navigation.returnToAppsList()
+        navigation.select(.macOS)
         XCTAssertFalse(navigation.isComparing)
         XCTAssertEqual(navigation.comparisonDocument, firstBackup)
 
@@ -80,9 +83,26 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertTrue(navigation.isComparing)
         XCTAssertEqual(navigation.comparisonDocument, secondBackup)
         XCTAssertEqual(AppsBackupMatcher.compare(secondBackup, with: [item()]).map(\.status), [.missing])
-        navigation.returnToAppsList()
+        navigation.select(.macOS)
         XCTAssertFalse(navigation.isComparing)
         XCTAssertEqual(navigation.comparisonDocument, secondBackup)
+        navigation.select(.comparison)
+        XCTAssertTrue(navigation.isComparing)
+    }
+
+    func testThreeWaySectionSwitchingRetainsImportedBackup() throws {
+        let imported = try document([item("Example")])
+        var navigation = AppsBackupNavigationState()
+        XCTAssertEqual(navigation.section, .macOS)
+        navigation.select(.packages)
+        XCTAssertEqual(navigation.section, .packages)
+        navigation.select(.comparison)
+        XCTAssertNil(navigation.comparisonDocument, "Comparison is unavailable before import.")
+        navigation.showComparison(imported)
+        XCTAssertEqual(navigation.section, .comparison)
+        navigation.select(.macOS)
+        XCTAssertEqual(navigation.comparisonDocument, imported)
+        navigation.select(.packages)
         navigation.select(.comparison)
         XCTAssertTrue(navigation.isComparing)
     }
@@ -258,14 +278,17 @@ final class AppsBackupTests: XCTestCase {
         let pages = AppsInventoryItem(path: "/Applications/Pages.app", bundleIdentifier: "com.apple.iWork.Pages",
                                       displayName: "Pages", version: "14", sourcePath: "/Applications")
         let thirdParty = item("Editor", id: "com.vendor.editor")
+        let safariWebApp = AppsInventoryItem(path: "/Applications/AI Studio.app",
+                                             bundleIdentifier: "com.apple.Safari.WebApp.user-created",
+                                             displayName: "AI Studio", version: "1", sourcePath: "/Applications")
         let package = AppsInventoryItem(path: "package://npm/example", bundleIdentifier: "", displayName: "example",
                                         version: "2", sourcePath: "npm", kind: .npmGlobal,
                                         managerIdentifier: "example", installationManager: .npmGlobal)
 
-        let exported = try document([safari, messages, xcode, pages, thirdParty, package])
+        let exported = try document([safari, messages, xcode, pages, thirdParty, safariWebApp, package])
 
         XCTAssertEqual(Set(exported.applications.compactMap(\.bundleIdentifier)),
-                       ["com.apple.dt.Xcode", "com.apple.iWork.Pages", "com.vendor.editor"])
+                       ["com.apple.dt.Xcode", "com.apple.iWork.Pages", "com.apple.Safari.WebApp.user-created", "com.vendor.editor"])
         XCTAssertTrue(exported.applications.contains { $0.managerIdentifier == "example" })
     }
 
@@ -294,5 +317,7 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertFalse(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Pages.app", bundleIdentifier: "com.apple.iWork.Pages"))
         XCTAssertFalse(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Editor.app", bundleIdentifier: "com.vendor.editor"))
         XCTAssertFalse(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Unclassified Apple.app", bundleIdentifier: "com.apple.user-installed"))
+        XCTAssertFalse(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Safari Web App.app", bundleIdentifier: "com.apple.Safari.WebApp.user-created"))
+        XCTAssertFalse(AppsSystemApplicationPolicy.shouldExclude(path: "/Applications/Final Cut Pro.app", bundleIdentifier: "com.apple.FinalCut"))
     }
 }

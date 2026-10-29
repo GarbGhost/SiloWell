@@ -23,7 +23,6 @@ struct ContentView: View {
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
             .background(Color.clear)
-            .navigationTitle("SiloWell")
         } detail: {
             switch appState.selectedMainSection {
             case .downloads:
@@ -49,7 +48,6 @@ struct ContentView: View {
         }
         .background(Color.clear)
         .toolbarBackground(.visible, for: .windowToolbar)
-        .toolbarBackground(.ultraThinMaterial, for: .windowToolbar)
         .frame(minWidth: 660, minHeight: 500)
         .background {
             TactraMainWindowBackdrop(

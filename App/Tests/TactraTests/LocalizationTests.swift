@@ -81,6 +81,9 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(SiloWellLocalization.text("apps.backup.installedTab", locale: ru), "Установленные")
         XCTAssertEqual(SiloWellLocalization.text("apps.backup.comparisonTab", locale: en), "Comparison")
         XCTAssertEqual(SiloWellLocalization.text("apps.backup.comparisonTab", locale: ru), "Сравнение")
+        XCTAssertEqual(SiloWellLocalization.text("apps.tab.macos", locale: en), "macOS")
+        XCTAssertEqual(SiloWellLocalization.text("apps.tab.packages", locale: en), "Packages")
+        XCTAssertEqual(SiloWellLocalization.text("apps.tab.packages", locale: ru), "Пакеты")
     }
 
     func testHistorySortControlsHaveCompactEnglishAndRussianLabels() {

@@ -459,3 +459,9 @@
 "apps.backup.installationSource" = "Источник установки: %@";
 "apps.backup.versions" = "В списке: %@ · Установлено: %@";
 "apps.backup.title" = "Сравнение с резервным списком";
+
+"apps.sections" = "Разделы приложений";
+"apps.tab.macos" = "macOS";
+"apps.tab.packages" = "Пакеты";
+"apps.backup.installedGroup" = "Установлено (%d)";
+"apps.backup.groupCount" = "%@ (%d)";

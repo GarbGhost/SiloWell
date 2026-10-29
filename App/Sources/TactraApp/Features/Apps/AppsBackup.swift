@@ -17,19 +17,18 @@ struct AppsBackupDocument: Codable, Equatable, Sendable {
 
 struct AppsBackupNavigationState: Equatable {
     enum Section: String, CaseIterable, Identifiable {
-        case installed
+        case macOS
+        case packages
         case comparison
-
         var id: String { rawValue }
     }
 
     private(set) var comparisonDocument: AppsBackupDocument?
-    private(set) var section: Section = .installed
-
+    private(set) var section: Section = .macOS
     var isComparing: Bool { section == .comparison && comparisonDocument != nil }
 
     mutating func select(_ section: Section) {
-        guard section == .installed || comparisonDocument != nil else { return }
+        guard section != .comparison || comparisonDocument != nil else { return }
         self.section = section
     }
 
@@ -37,11 +36,6 @@ struct AppsBackupNavigationState: Equatable {
         comparisonDocument = document
         section = .comparison
     }
-
-    mutating func returnToAppsList() {
-        section = .installed
-    }
-
 }
 
 enum AppsBackupError: String, Error {

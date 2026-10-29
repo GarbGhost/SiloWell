@@ -459,3 +459,9 @@
 "apps.backup.installationSource" = "Installed through %@";
 "apps.backup.versions" = "Saved: %@ · Installed: %@";
 "apps.backup.title" = "Backup list comparison";
+
+"apps.sections" = "Apps sections";
+"apps.tab.macos" = "macOS";
+"apps.tab.packages" = "Packages";
+"apps.backup.installedGroup" = "Installed (%d)";
+"apps.backup.groupCount" = "%@ (%d)";

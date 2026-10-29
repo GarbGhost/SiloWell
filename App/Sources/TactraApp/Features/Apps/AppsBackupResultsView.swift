@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AppsBackupResultsView: View {
     @Environment(\.locale) private var locale
+    @State private var installedExpanded = false
     let document: AppsBackupDocument
     let items: [AppsInventoryItem]
     let query: String
@@ -13,54 +14,71 @@ struct AppsBackupResultsView: View {
             query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || $0.entry.name.localizedStandardContains(query)
                 || ($0.entry.bundleIdentifier?.localizedStandardContains(query) ?? false)
+                || ($0.entry.managerIdentifier?.localizedStandardContains(query) ?? false)
         }
-        VStack(alignment: .leading, spacing: 10) {
-            Text(document.createdAt, style: .date)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(document.createdAt, style: .date).font(.caption).foregroundStyle(.secondary)
             Text(String(format: SiloWellLocalization.text("apps.backup.summary", locale: locale),
                         rows.count, rows.filter { $0.status == .installed || $0.status == .differentVersion }.count,
                         rows.filter { $0.status == .missing }.count, rows.filter { $0.status == .review }.count))
                 .font(.subheadline.monospacedDigit()).fixedSize(horizontal: false, vertical: true)
-            if filtered.isEmpty {
-                Text(SiloWellLocalization.text("apps.backup.empty", locale: locale)).foregroundStyle(.secondary)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(filtered) { row in
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(row.entry.name).font(.body.weight(.medium))
-                                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                                Label(SiloWellLocalization.text(row.status.localizationKey, locale: locale),
-                                      systemImage: symbol(row.status))
-                                    .font(.subheadline)
-                                Text(identifierDescription(row.entry))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                    .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
-                                Text(String(format: SiloWellLocalization.text("apps.backup.versions", locale: locale),
-                                            row.entry.version, row.installedVersions.isEmpty ? "—" : row.installedVersions.joined(separator: ", ")))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 9)
-                            .accessibilityElement(children: .combine)
-                            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    comparisonGroup("apps.backup.status.missing", rows: filtered.filter { $0.status == .missing })
+                    comparisonGroup("apps.backup.status.review", rows: filtered.filter { $0.status == .review })
+                    let installed = filtered.filter { $0.status == .installed || $0.status == .differentVersion }
+                    if !installed.isEmpty {
+                        DisclosureGroup(isExpanded: $installedExpanded) {
+                            ForEach(installed) { comparisonRow($0) }
+                        } label: {
+                            Text(String(format: SiloWellLocalization.text("apps.backup.installedGroup", locale: locale), installed.count))
+                                .font(.headline)
                         }
+                        .accessibilityIdentifier("apps.backup.installedGroup")
                     }
+                    if filtered.isEmpty { Text(SiloWellLocalization.text("apps.backup.empty", locale: locale)).foregroundStyle(.secondary) }
                 }
-                .frame(maxHeight: .infinity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    @ViewBuilder private func comparisonGroup(_ titleKey: String, rows: [AppsBackupComparison]) -> some View {
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(String(format: SiloWellLocalization.text("apps.backup.groupCount", locale: locale),
+                            SiloWellLocalization.text(titleKey, locale: locale), rows.count))
+                    .font(.headline)
+                ForEach(rows) { comparisonRow($0) }
+            }
+        }
+    }
+
+    private func comparisonRow(_ row: AppsBackupComparison) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(identifierDescription(row.entry)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(String(format: SiloWellLocalization.text("apps.backup.versions", locale: locale),
+                            row.entry.version, row.installedVersions.isEmpty ? "—" : row.installedVersions.joined(separator: ", ")))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.padding(.top, 4)
+        } label: {
+            HStack(spacing: 8) {
+                Text(row.entry.name).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Label(SiloWellLocalization.text(row.status.localizationKey, locale: locale), systemImage: symbol(row.status))
+                    .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
     private func symbol(_ status: AppsBackupStatus) -> String {
         switch status {
-        case .installed: return "checkmark.circle"
-        case .missing: return "arrow.down.circle"
-        case .review: return "questionmark.circle"
-        case .differentVersion: return "arrow.triangle.2.circlepath"
+        case .installed: "checkmark.circle"
+        case .missing: "arrow.down.circle"
+        case .review: "questionmark.circle"
+        case .differentVersion: "arrow.triangle.2.circlepath"
         }
     }
 
@@ -69,13 +87,11 @@ struct AppsBackupResultsView: View {
         if let bundleIdentifier = entry.bundleIdentifier {
             guard let manager, let managerIdentifier = entry.managerIdentifier else { return bundleIdentifier }
             let source = SiloWellLocalization.text(manager.managerTitleKey, locale: locale)
-            let sourceLabel = String(format: SiloWellLocalization.text("apps.backup.installationSource", locale: locale), source)
-            return "\(bundleIdentifier) · \(sourceLabel) (\(managerIdentifier))"
+            return "\(bundleIdentifier) · \(String(format: SiloWellLocalization.text("apps.backup.installationSource", locale: locale), source)) (\(managerIdentifier))"
         }
         if let manager, let managerIdentifier = entry.managerIdentifier {
-            let source = SiloWellLocalization.text(manager.managerTitleKey, locale: locale)
             return String(format: SiloWellLocalization.text("apps.backup.packageIdentifier", locale: locale),
-                          source, managerIdentifier)
+                          SiloWellLocalization.text(manager.managerTitleKey, locale: locale), managerIdentifier)
         }
         return SiloWellLocalization.text("apps.backup.noID", locale: locale)
     }
