@@ -279,15 +279,14 @@ final class AppsInventoryTests: XCTestCase {
         })
         XCTAssertTrue(model.expandedPackageGroups.isEmpty)
         model.setPackageGroup(.homebrewFormula, expanded: true)
-        model.setPackageGroup(.npmGlobal, expanded: true)
         model.setPackageGroup(.macOSApplication, expanded: true)
-        XCTAssertEqual(model.expandedPackageGroups, [.homebrewFormula, .npmGlobal])
+        XCTAssertEqual(model.expandedPackageGroups, [.homebrewFormula])
 
         model.refresh(locale: english)
         for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
-        XCTAssertEqual(model.expandedPackageGroups, [.homebrewFormula, .npmGlobal])
-        model.setPackageGroup(.npmGlobal, expanded: false)
         XCTAssertEqual(model.expandedPackageGroups, [.homebrewFormula])
+        model.setPackageGroup(.homebrewCask, expanded: true)
+        XCTAssertEqual(model.expandedPackageGroups, [.homebrewFormula, .homebrewCask])
     }
 
     @MainActor
@@ -352,7 +351,7 @@ final class AppsInventoryTests: XCTestCase {
     }
 
     @MainActor
-    func testRetryNPMPreservesLastKnownNPMRowsAndDoesNotReplaceHomebrewOrApps() async throws {
+    func testLegacyNPMRowsAndIssuesAreFilteredFromPublishedInventory() async throws {
         let app = AppsInventoryItem(path: "/sandbox/Editor.app", bundleIdentifier: "test.editor",
                                     displayName: "Editor", version: "1", sourcePath: "/sandbox")
         let formula = AppsInventoryItem(path: "package://homebrewFormula/git", bundleIdentifier: "",
@@ -361,30 +360,16 @@ final class AppsInventoryTests: XCTestCase {
         let npm = AppsInventoryItem(path: "package://npm/corepack", bundleIdentifier: "",
                                     displayName: "corepack", version: "0.31.0", sourcePath: "npm",
                                     kind: .npmGlobal, managerIdentifier: "corepack", installationManager: .npmGlobal)
+        let npmIssue = AppsInventoryIssue(path: "npm", message: "legacy", kind: .npmGlobal)
         let model = AppsInventoryModel(isTestMode: true, sandboxRoot: nil, scanner: { _, _, _ in
-            AppsInventoryResult(items: [app, formula, npm], issues: [])
-        }, npmScanner: { _ in
-            let unknown = AppsInventoryItem(path: "package://npm/corepack", bundleIdentifier: "",
-                                            displayName: "corepack", version: "—", sourcePath: "npm",
-                                            kind: .npmGlobal, managerIdentifier: "corepack", installationManager: .npmGlobal)
-            return AppsInventoryResult(items: [unknown], issues: [
-                AppsInventoryIssue(path: "npm", message: "apps.error.npmVersionUnknown", kind: .npmGlobal,
-                                   npmPartialReasons: [.missingVersions(["corepack"])])
-            ])
+            AppsInventoryResult(items: [app, formula, npm], issues: [npmIssue])
         })
 
         model.refresh(locale: english)
         for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
-        model.retryNPM(locale: english)
-        for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
-        model.retryNPM(locale: english)
-        for _ in 0..<500 where model.isLoading { try await Task.sleep(for: .milliseconds(2)) }
-
-        XCTAssertEqual(Set(model.items.map(\.id)), Set([app.id, formula.id, npm.id]))
-        XCTAssertEqual(model.items.first(where: { $0.kind == .npmGlobal })?.version, "—")
-        XCTAssertTrue(model.items.contains { $0.kind == .homebrewFormula })
-        XCTAssertEqual(model.issues.first?.npmPartialReasons, [.missingVersions(["corepack"])])
-        XCTAssertFalse(try XCTUnwrap(model.issues.first).meansInventoryMayBeIncomplete)
+        XCTAssertEqual(Set(model.items.map(\.id)), Set([app.id, formula.id]))
+        XCTAssertEqual(Set(model.items.map(\.kind)), [.macOSApplication, .homebrewFormula])
+        XCTAssertTrue(model.issues.isEmpty)
     }
 
     @MainActor

@@ -7,12 +7,15 @@ struct AppsBackupEntry: Codable, Equatable, Sendable {
     var kind: AppsInventoryKind? = nil
     var managerIdentifier: String? = nil
     var installationManager: AppsInventoryKind? = nil
+    var relativePath: String? = nil
+    var caskLinkEvidence: String? = nil
 }
 
 struct AppsBackupDocument: Codable, Equatable, Sendable {
     let schemaVersion: Int
     let createdAt: Date
     let applications: [AppsBackupEntry]
+    var taps: [String]? = nil
 }
 
 /// Ephemeral presentation state for an imported comparison. The selected URL is
@@ -25,8 +28,10 @@ struct AppsBackupImport: Identifiable, Equatable {
     init(document: AppsBackupDocument, fileName: String) {
         self.document = document
         let safeName = URL(fileURLWithPath: fileName).lastPathComponent
-        self.fileName = safeName.isEmpty ? "SiloWell-Apps-Backup.json" : safeName
+        self.fileName = safeName.isEmpty ? "SiloWell-Backup.zip" : safeName
     }
+
+    var skippedLegacyNPMCount: Int { document.applications.filter { $0.kind == .npmGlobal }.count }
 }
 
 struct AppsBackupComparisonState: Equatable {
@@ -56,7 +61,7 @@ struct AppsBackupNavigationState: Equatable {
 }
 
 enum AppsBackupError: String, Error {
-    case invalid, unsupported, tooLarge, unsafePath, io
+    case invalid, unsupported, tooLarge, unsafePath, io, invalidArchive, invalidBrewfile
     var localizationKey: String { "apps.backup.error.\(rawValue)" }
 }
 
@@ -67,6 +72,7 @@ enum AppsBackupCodec {
 
     static func document(items: [AppsInventoryItem], date: Date = Date()) throws -> AppsBackupDocument {
         try validated(AppsBackupDocument(schemaVersion: 2, createdAt: date, applications: items.filter {
+            $0.kind != .npmGlobal &&
             !AppsSystemApplicationPolicy.shouldExclude(path: $0.path, bundleIdentifier: $0.bundleIdentifier)
         }.map {
             AppsBackupEntry(name: $0.displayName, bundleIdentifier: $0.bundleIdentifier.isEmpty ? nil : $0.bundleIdentifier,
@@ -79,7 +85,10 @@ enum AppsBackupCodec {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(validated(document))
+        let portable = try validated(document)
+        let data = try encoder.encode(AppsBackupDocument(schemaVersion: portable.schemaVersion,
+                                                         createdAt: portable.createdAt,
+                                                         applications: portable.applications))
         guard data.count <= maxBytes else { throw AppsBackupError.tooLarge }
         return data
     }
@@ -101,7 +110,9 @@ enum AppsBackupCodec {
                             bundleIdentifier: try entry.bundleIdentifier.map { try string($0) },
                             version: try string(entry.version), kind: entry.kind,
                             managerIdentifier: try entry.managerIdentifier.map { try string($0) },
-                            installationManager: entry.installationManager)
+                            installationManager: entry.installationManager,
+                            relativePath: try entry.relativePath.map { try string($0) },
+                            caskLinkEvidence: try entry.caskLinkEvidence.map { try string($0) })
         }.sorted {
             if $0.name != $1.name { return $0.name < $1.name }
             if $0.bundleIdentifier != $1.bundleIdentifier { return ($0.bundleIdentifier ?? "") < ($1.bundleIdentifier ?? "") }
@@ -111,12 +122,15 @@ enum AppsBackupCodec {
         }
         guard document.schemaVersion == 2 || entries.allSatisfy({
             $0.kind == nil && $0.managerIdentifier == nil && $0.installationManager == nil
+                && $0.relativePath == nil && $0.caskLinkEvidence == nil
         }) else { throw AppsBackupError.invalid }
+        guard document.schemaVersion != 1 || document.taps == nil else { throw AppsBackupError.invalid }
         guard document.schemaVersion == 1 || entries.allSatisfy({ entry in
             guard let kind = entry.kind else { return false }
             return kind == .macOSApplication || entry.managerIdentifier != nil
         }) else { throw AppsBackupError.invalid }
-        return AppsBackupDocument(schemaVersion: document.schemaVersion, createdAt: document.createdAt, applications: entries)
+        return AppsBackupDocument(schemaVersion: document.schemaVersion, createdAt: document.createdAt, applications: entries,
+                                  taps: document.taps)
     }
 
     private static func string(_ value: String) throws -> String {
@@ -159,8 +173,9 @@ enum AppsBackupMatcher {
                 && !AppsSystemApplicationPolicy.shouldExclude(path: $0.path, bundleIdentifier: $0.bundleIdentifier)
         }
         let byID = Dictionary(grouping: apps, by: { normalize($0.bundleIdentifier) })
-        let backupIDs = Dictionary(grouping: document.applications.compactMap(\.bundleIdentifier), by: normalize)
-        let productKeys = document.applications.compactMap { entry -> String? in
+        let supportedEntries = document.applications.filter { $0.kind != .npmGlobal }
+        let backupIDs = Dictionary(grouping: supportedEntries.compactMap(\.bundleIdentifier), by: normalize)
+        let productKeys = supportedEntries.compactMap { entry -> String? in
             if let kind = entry.kind, kind != .macOSApplication, let identifier = entry.managerIdentifier {
                 return packageKey(kind: kind, identifier: identifier)
             }
@@ -168,10 +183,17 @@ enum AppsBackupMatcher {
         }
         let duplicateProductKeys = Set(Dictionary(grouping: productKeys, by: { $0 }).filter { $0.value.count > 1 }.keys)
         let names = Set(apps.map { normalize($0.displayName) })
-        let packages = Dictionary(grouping: items.filter { $0.kind != .macOSApplication && $0.managerIdentifier != nil }) {
+        let linkedCaskItems = items.compactMap { item -> AppsInventoryItem? in
+            guard item.kind == .macOSApplication, item.installationManager == .homebrewCask,
+                  let identifier = item.managerIdentifier else { return nil }
+            return AppsInventoryItem(path: item.path, bundleIdentifier: "", displayName: item.installationManagerName ?? item.displayName,
+                                     version: item.installationManagerVersion ?? "—", sourcePath: item.sourcePath,
+                                     kind: .homebrewCask, managerIdentifier: identifier)
+        }
+        let packages = Dictionary(grouping: items.filter { $0.kind != .macOSApplication && $0.managerIdentifier != nil } + linkedCaskItems) {
             packageKey(kind: $0.kind, identifier: $0.managerIdentifier ?? "")
         }
-        let recoverableEntries = document.applications.filter {
+        let recoverableEntries = supportedEntries.filter {
             !AppsSystemApplicationPolicy.shouldExclude(bundleIdentifier: $0.bundleIdentifier)
         }
         return recoverableEntries.enumerated().map { index, entry in
@@ -258,5 +280,17 @@ struct AppsBackupFileStore {
         let data = try AppsBackupCodec.encode(document)
         try validate(url)
         try data.write(to: url, options: .atomic)
+    }
+
+    func writeArchive(items: [AppsInventoryItem], to url: URL, date: Date = Date()) throws {
+        try validate(url)
+        guard url.pathExtension.lowercased() == "zip" else { throw AppsBackupError.invalid }
+        try AppsBackupArchiveCodec.write(items: items, date: date, to: url)
+    }
+
+    func readBackup(from url: URL) throws -> AppsBackupDocument {
+        try validate(url)
+        guard url.pathExtension.lowercased() == "zip" else { return try read(from: url) }
+        return try AppsBackupArchiveCodec.read(from: url)
     }
 }

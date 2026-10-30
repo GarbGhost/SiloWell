@@ -403,11 +403,10 @@
 "apps.loading" = "Reading installed software…";
 "apps.empty" = "No inventory entries found";
 "apps.noMatches" = "No matching entries";
-"apps.sourcesHint" = "Installed macOS apps, Homebrew packages, and global npm packages are listed when their sources are available.";
+"apps.sourcesHint" = "Installed macOS apps and Homebrew packages are listed when their sources are available.";
 "apps.error.noSources" = "No safe folder is configured for reading apps.";
 "apps.loadError.title" = "Could not refresh the app list";
 "apps.retry" = "Try Again";
-"apps.retryNPM" = "Retry npm check";
 "apps.version" = "v%@";
 "apps.sourceFolder" = "Folder: %@";
 "apps.issues.summary" = "Inventory warnings: %d";
@@ -422,13 +421,7 @@
 "apps.error.managerOutputLimit" = "The inventory output from %@ exceeded the safe size limit.";
 "apps.error.managerInvalid" = "%@ returned invalid inventory data.";
 "apps.error.managerPartial" = "Some entries from %@ could not be read; saved entries need review.";
-"apps.error.npmExitStatus" = "npm exited with code %d; entries from its JSON output are shown.";
-"apps.error.npmMissingVersions" = "Version is missing for packages: %@.";
-"apps.error.npmVersionUnknown" = "The npm package list was read; one or more package versions are unknown.";
-"apps.error.npmProblems" = "npm reported problems in %d entries.";
-"apps.error.npmInvalidEntries" = "Could not read %d package entries.";
 "apps.error.homebrew" = "Homebrew inventory could not be fully verified.";
-"apps.error.npm" = "npm inventory could not be fully verified.";
 "apps.section.macos" = "macOS Applications";
 "apps.section.formula" = "Homebrew Formula";
 "apps.section.cask" = "Homebrew Cask Packages";
@@ -437,26 +430,28 @@
 "apps.source.warningCount" = "%d of %d · version unknown";
 "apps.source.caskCount" = "%d installed Casks · %d linked to apps · %d standalone";
 "apps.backup.installedCopy" = "Version %@ · %@";
-"apps.section.npm" = "npm Global";
 "apps.section.count" = "%d";
 "apps.manager.macos" = "macOS";
 "apps.manager.homebrewFormula" = "Homebrew Formula";
 "apps.manager.homebrewCask" = "Homebrew Cask";
-"apps.manager.npm" = "npm Global";
 "apps.installedBy" = "Installed through %@";
 
 /* Apps backup and comparison */
-"apps.backup.export" = "Back up app list";
+"apps.backup.export" = "Create apps and packages ZIP backup";
 "apps.backup.import" = "Load app list";
 "apps.backup.hint" = "Names, versions, identifiers, and installation sources are saved. Software and its data are not copied.";
 "apps.backup.saved" = "App list saved.";
+"apps.backup.savedPartial" = "ZIP backup saved. Check source warnings; some inventory may have been unavailable.";
 "apps.backup.error.title" = "Unable to process app list";
 "apps.backup.ok" = "OK";
 "apps.backup.error.invalid" = "The file is damaged or contains invalid data. Check the format and string lengths (up to 2048 bytes).";
-"apps.backup.error.unsupported" = "This backup format version is not supported. Versions 1 and 2 can be imported.";
+"apps.backup.error.unsupported" = "This backup format version is not supported. ZIP version 1 and JSON versions 1 and 2 can be imported.";
 "apps.backup.error.tooLarge" = "The list is too large. The limits are 8 MiB and 10,000 entries.";
 "apps.backup.error.unsafePath" = "In test mode, select a file inside Tests/DownloadsSandbox without symbolic links.";
 "apps.backup.error.io" = "Unable to read or save the file. Check access to the selected folder.";
+"apps.backup.error.invalidArchive" = "The ZIP archive is damaged or has an invalid structure.";
+"apps.backup.error.invalidBrewfile" = "Brewfile contains unsupported instructions or does not match manifest.json.";
+"apps.backup.skippedLegacyNPM" = "Skipped %d legacy npm entries. They are not compared or restored.";
 "apps.backup.status.installed" = "Installed";
 "apps.backup.status.missing" = "Not installed";
 "apps.backup.status.review" = "Needs review";
@@ -473,6 +468,7 @@
 "apps.restore.previewOnly" = "Preview only · nothing will be installed";
 "apps.restore.copySelected" = "Copy selected commands";
 "apps.restore.planTitle" = "Recovery plan (copy only)";
+"apps.restore.brewfilePreview" = "Preview safe Brewfile instructions";
 "apps.restore.select" = "Include in recovery plan";
 "apps.restore.versionUnknown" = "Saved version is unknown; check compatibility before restoring.";
 "apps.restore.versionWarning" = "This command installs the current package version; check compatibility with saved version %@.";

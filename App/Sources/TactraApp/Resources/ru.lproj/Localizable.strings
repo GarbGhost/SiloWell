@@ -403,11 +403,10 @@
 "apps.loading" = "Читаю каталог программ…";
 "apps.empty" = "Каталог пуст";
 "apps.noMatches" = "Совпадений нет";
-"apps.sourcesHint" = "Показываются приложения macOS и пакеты Homebrew/npm, если соответствующие источники доступны.";
+"apps.sourcesHint" = "Показываются приложения macOS и пакеты Homebrew, если соответствующие источники доступны.";
 "apps.error.noSources" = "Не настроена безопасная папка для чтения приложений.";
 "apps.loadError.title" = "Не удалось обновить список приложений";
 "apps.retry" = "Повторить";
-"apps.retryNPM" = "Повторить проверку npm";
 "apps.version" = "версия %@";
 "apps.sourceFolder" = "Папка: %@";
 "apps.issues.summary" = "Ошибки проверки: %d";
@@ -422,13 +421,7 @@
 "apps.error.managerOutputLimit" = "Ответ %@ превысил безопасный предел размера.";
 "apps.error.managerInvalid" = "%@ вернул некорректный каталог.";
 "apps.error.managerPartial" = "Не все записи %@ удалось прочитать; сохранённые записи требуют проверки.";
-"apps.error.npmExitStatus" = "npm завершился с кодом %d; показаны записи из полученного JSON.";
-"apps.error.npmMissingVersions" = "Версия не указана у пакетов: %@.";
-"apps.error.npmVersionUnknown" = "Каталог npm прочитан; версия одного или нескольких пакетов неизвестна.";
-"apps.error.npmProblems" = "npm сообщил о проблемах в записях: %d.";
-"apps.error.npmInvalidEntries" = "Не удалось прочитать записи пакетов: %d.";
 "apps.error.homebrew" = "Не удалось полностью проверить каталог Homebrew.";
-"apps.error.npm" = "Не удалось полностью проверить каталог npm.";
 "apps.section.macos" = "Приложения macOS";
 "apps.section.formula" = "Формулы Homebrew";
 "apps.section.cask" = "Пакеты Homebrew Cask";
@@ -437,26 +430,28 @@
 "apps.source.warningCount" = "%d из %d · версия неизвестна";
 "apps.source.caskCount" = "Установлено Cask: %d · связано с приложениями: %d · отдельно: %d";
 "apps.backup.installedCopy" = "Версия %@ · %@";
-"apps.section.npm" = "Глобальные пакеты npm";
 "apps.section.count" = "%d";
 "apps.manager.macos" = "macOS";
 "apps.manager.homebrewFormula" = "Формула Homebrew";
 "apps.manager.homebrewCask" = "Homebrew Cask";
-"apps.manager.npm" = "Глобальный npm";
 "apps.installedBy" = "Источник установки: %@";
 
 /* Apps backup and comparison */
-"apps.backup.export" = "Создать резервную копию списка";
+"apps.backup.export" = "Создать ZIP-копию приложений и пакетов";
 "apps.backup.import" = "Загрузить список приложений";
 "apps.backup.hint" = "Сохраняются имена, версии, идентификаторы и источники установки. Программы и их данные не копируются.";
 "apps.backup.saved" = "Список приложений сохранён.";
+"apps.backup.savedPartial" = "ZIP-копия сохранена. Проверьте предупреждения источников: часть каталога могла быть недоступна.";
 "apps.backup.error.title" = "Не удалось обработать список";
 "apps.backup.ok" = "ОК";
 "apps.backup.error.invalid" = "Файл повреждён или содержит недопустимые данные. Проверьте формат и длину строк (до 2048 байт).";
-"apps.backup.error.unsupported" = "Версия резервной копии не поддерживается. Можно импортировать версии 1 и 2.";
+"apps.backup.error.unsupported" = "Версия резервной копии не поддерживается. Можно импортировать ZIP версии 1 и JSON версии 1 или 2.";
 "apps.backup.error.tooLarge" = "Список слишком большой. Допускается до 8 МиБ и 10 000 записей.";
 "apps.backup.error.unsafePath" = "В тестовом режиме выбирайте файл внутри Tests/DownloadsSandbox без символических ссылок.";
 "apps.backup.error.io" = "Не удалось прочитать или сохранить файл. Проверьте доступ к выбранной папке.";
+"apps.backup.error.invalidArchive" = "ZIP-архив повреждён или содержит недопустимую структуру.";
+"apps.backup.error.invalidBrewfile" = "Brewfile содержит неподдерживаемые или не совпадающие с manifest.json инструкции.";
+"apps.backup.skippedLegacyNPM" = "Пропущено устаревших записей npm: %d. Они не сравниваются и не восстанавливаются.";
 "apps.backup.status.installed" = "Установлено";
 "apps.backup.status.missing" = "Не установлено";
 "apps.backup.status.review" = "Требует проверки";
@@ -473,6 +468,7 @@
 "apps.restore.previewOnly" = "Только предварительный план · установка не выполняется";
 "apps.restore.copySelected" = "Скопировать выбранные команды";
 "apps.restore.planTitle" = "План восстановления (только копирование)";
+"apps.restore.brewfilePreview" = "Предпросмотр безопасных инструкций Brewfile";
 "apps.restore.select" = "Добавить в план восстановления";
 "apps.restore.versionUnknown" = "Сохранённая версия неизвестна; перед восстановлением проверьте совместимость.";
 "apps.restore.versionWarning" = "Команда установит текущую версию пакета; проверьте совместимость с сохранённой версией %@.";

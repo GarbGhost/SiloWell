@@ -4,6 +4,7 @@ enum AppsInventoryKind: String, CaseIterable, Codable, Hashable, Identifiable, S
     case macOSApplication
     case homebrewFormula
     case homebrewCask
+    /// Retained only so legacy JSON v1/v2 records can be decoded and skipped.
     case npmGlobal
 
     var id: String { rawValue }
@@ -54,16 +55,6 @@ struct AppsCommandOutput: Sendable {
     static func success(_ string: String) -> Self { Self(data: Data(string.utf8), status: 0, failure: nil) }
 }
 
-struct AppsNPMParseResult: Sendable {
-    let items: [AppsInventoryItem]
-    let missingVersions: [String]
-    let problemCount: Int
-    let invalidEntryCount: Int
-    /// A missing version is a precise metadata warning; it does not mean the
-    /// package catalogue itself is incomplete.
-    var hasInvalidEntries: Bool { problemCount > 0 || invalidEntryCount > 0 }
-}
-
 struct AppsCaskInventoryCounts: Equatable {
     let listedSeparately: Int
     let installed: Int
@@ -84,26 +75,17 @@ struct AppsCaskInventoryCounts: Equatable {
     }
 }
 
-enum AppsNPMPartialReason: Equatable, Sendable {
-    case nonzeroExit(Int32)
-    case missingVersions([String])
-    case problems(Int)
-    case invalidEntries(Int)
-}
-
 /// Executes only the fixed, read-only inventory commands. It never invokes a shell.
 struct AppsPackageManagerReader: Sendable {
     typealias CommandRunner = @Sendable (URL, [String], TimeInterval, Int, [String: String]) -> AppsCommandOutput
 
     let isTestMode: Bool
     let brewExecutable: URL?
-    let npmExecutable: URL?
     let commandRunner: CommandRunner
 
     init(
         isTestMode: Bool,
         brewExecutable: URL? = nil,
-        npmExecutable: URL? = nil,
         resolveExecutables: Bool = true,
         commandRunner: @escaping CommandRunner = { executable, arguments, timeout, maxOutputBytes, environment in
             AppsPackageManagerReader.run(executable: executable, arguments: arguments, timeout: timeout,
@@ -112,11 +94,10 @@ struct AppsPackageManagerReader: Sendable {
     ) {
         self.isTestMode = isTestMode
         self.brewExecutable = isTestMode ? nil : (brewExecutable ?? (resolveExecutables ? Self.findExecutable("brew") : nil))
-        self.npmExecutable = isTestMode ? nil : (npmExecutable ?? (resolveExecutables ? Self.findExecutable("npm") : nil))
         self.commandRunner = commandRunner
     }
 
-    func scan(applicationItems: [AppsInventoryItem] = [], includeHomebrew: Bool = true, includeNPM: Bool = true) -> AppsInventoryResult {
+    func scan(applicationItems: [AppsInventoryItem] = [], includeHomebrew: Bool = true) -> AppsInventoryResult {
         if isTestMode {
             return Self.syntheticResult()
         }
@@ -158,38 +139,6 @@ struct AppsPackageManagerReader: Sendable {
             }
         } else if includeHomebrew {
             issues += Self.homebrewIssues(for: .missing)
-        }
-
-        if includeNPM, let npmExecutable {
-            let output = commandRunner(
-                npmExecutable,
-                ["ls", "-g", "--depth=0", "--json", "--ignore-scripts", "--logs-max=0"],
-                8, 4 * 1024 * 1024,
-                ["npm_config_update_notifier": "false", "npm_config_audit": "false",
-                 "npm_config_fund": "false", "npm_config_logs_max": "0"]
-            )
-            if let failure = output.failure {
-                issues.append(Self.managerIssue(.npmGlobal, failure: failure))
-            } else if let parsed = Self.parseNPM(output.data) {
-                packages += parsed.items
-                if output.status != 0 || parsed.hasInvalidEntries || !parsed.missingVersions.isEmpty {
-                    var reasons: [AppsNPMPartialReason] = []
-                    if let status = output.status, status != 0 { reasons.append(.nonzeroExit(status)) }
-                    if !parsed.missingVersions.isEmpty { reasons.append(.missingVersions(parsed.missingVersions)) }
-                    if parsed.problemCount > 0 { reasons.append(.problems(parsed.problemCount)) }
-                    if parsed.invalidEntryCount > 0 { reasons.append(.invalidEntries(parsed.invalidEntryCount)) }
-                    let isPartial = reasons.contains { reason in
-                        if case .missingVersions = reason { return false }
-                        return true
-                    }
-                    issues.append(AppsInventoryIssue(path: "npm", message: isPartial ? "apps.error.managerPartial" : "apps.error.npmVersionUnknown", kind: .npmGlobal,
-                                                     npmPartialReasons: reasons))
-                }
-            } else {
-                issues.append(Self.managerIssue(.npmGlobal, failure: .invalid))
-            }
-        } else if includeNPM {
-            issues.append(Self.managerIssue(.npmGlobal, failure: .missing))
         }
 
         let merged = Self.mergeCaskApplications(
@@ -282,58 +231,6 @@ struct AppsPackageManagerReader: Sendable {
         }
     }
 
-    static func parseNPM(_ data: Data) -> AppsNPMParseResult? {
-        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        let dependencies: [String: Any]
-        if let parsed = root["dependencies"] as? [String: Any] {
-            dependencies = parsed
-        } else if root["dependencies"] == nil,
-                  nonEmpty(root["name"] as? String) != nil,
-                  nonEmpty(root["version"] as? String) != nil,
-                  root["error"] == nil {
-            // npm may return only root metadata when the global prefix contains no
-            // top-level packages. A nonzero command status or reported problem still
-            // marks that result partial; explicit null dependencies is not an empty list.
-            let problems: [Any]
-            if let rawProblems = root["problems"] {
-                guard let parsedProblems = rawProblems as? [Any] else { return nil }
-                problems = parsedProblems
-            } else {
-                problems = []
-            }
-            return AppsNPMParseResult(items: [], missingVersions: [], problemCount: problems.count, invalidEntryCount: 0)
-        } else {
-            return nil
-        }
-        var problemCount = 0
-        if let rawProblems = root["problems"] {
-            guard let problems = rawProblems as? [Any] else { return nil }
-            problemCount = problems.count
-        }
-        var result: [AppsInventoryItem] = []
-        var missingVersions: [String] = []
-        var invalidEntryCount = 0
-        for (name, value) in dependencies {
-            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  let dependency = value as? [String: Any] else {
-                invalidEntryCount += 1
-                continue
-            }
-            guard let version = nonEmpty(dependency["version"] as? String) else {
-                // npm ls can emit valid inventory JSON with incomplete dependency metadata.
-                // Keep the identifiable package visible, but never infer its version.
-                missingVersions.append(name)
-                result.append(package(kind: .npmGlobal, identifier: name, name: name, version: "—"))
-                continue
-            }
-            result.append(package(kind: .npmGlobal, identifier: name, name: name, version: version))
-        }
-        return AppsNPMParseResult(
-            items: result.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending },
-            missingVersions: missingVersions.sorted(), problemCount: problemCount, invalidEntryCount: invalidEntryCount
-        )
-    }
-
     static func mergeCaskApplications(
         applicationItems: [AppsInventoryItem],
         packageItems: [AppsInventoryItem],
@@ -343,6 +240,10 @@ struct AppsPackageManagerReader: Sendable {
     ) -> [AppsInventoryItem] {
         var mergedApps = applicationItems
         var linkedCasks = Set<String>()
+        let caskItems = Dictionary(uniqueKeysWithValues: packageItems.compactMap { item -> (String, AppsInventoryItem)? in
+            guard item.kind == .homebrewCask, let identifier = item.managerIdentifier else { return nil }
+            return (identifier, item)
+        })
         let receiptStates = Dictionary(uniqueKeysWithValues: packageItems.compactMap { item -> (String, AppsCaskReceiptVerification)? in
             guard item.kind == .homebrewCask, let identifier = item.managerIdentifier,
                   let state = item.caskReceiptVerification else { return nil }
@@ -380,7 +281,9 @@ struct AppsPackageManagerReader: Sendable {
                 path: app.path, bundleIdentifier: app.bundleIdentifier, displayName: app.displayName,
                 version: app.version, sourcePath: app.sourcePath, kind: app.kind,
                 managerIdentifier: managerIdentifier, installationManager: .homebrewCask,
-                caskReceiptVerification: receiptStates[managerIdentifier]
+                caskReceiptVerification: receiptStates[managerIdentifier],
+                installationManagerName: caskItems[managerIdentifier]?.displayName,
+                installationManagerVersion: caskItems[managerIdentifier]?.version
             )
             linkedCasks.insert(managerIdentifier)
         }
@@ -390,8 +293,7 @@ struct AppsPackageManagerReader: Sendable {
     static func syntheticResult() -> AppsInventoryResult {
         AppsInventoryResult(items: [
             package(kind: .homebrewFormula, identifier: "synthetic-formula", name: "Synthetic Formula", version: "1.0"),
-            package(kind: .homebrewCask, identifier: "synthetic-cask", name: "Synthetic Cask", version: "2.0"),
-            package(kind: .npmGlobal, identifier: "synthetic-npm-package", name: "Synthetic npm Package", version: "3.0")
+            package(kind: .homebrewCask, identifier: "synthetic-cask", name: "Synthetic Cask", version: "2.0")
         ], issues: [])
     }
 
@@ -400,19 +302,6 @@ struct AppsPackageManagerReader: Sendable {
         var candidates: [URL] = []
         if name == "brew" {
             candidates += ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].map { URL(fileURLWithPath: $0) }
-        } else if name == "npm" {
-            candidates += ["/opt/homebrew/bin/npm", "/usr/local/bin/npm", "/opt/local/bin/npm",
-                           home.appendingPathComponent(".volta/bin/npm").path,
-                           home.appendingPathComponent(".asdf/shims/npm").path].map { URL(fileURLWithPath: $0) }
-            candidates += (environment["PATH"] ?? "").split(separator: ":").map {
-                URL(fileURLWithPath: String($0), isDirectory: true).appendingPathComponent("npm")
-            }
-            for managerPath in [".nvm/versions/node", ".fnm/node-versions"] {
-                let root = home.appendingPathComponent(managerPath, isDirectory: true)
-                if let versions = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
-                    candidates += versions.map { $0.appendingPathComponent(managerPath.hasSuffix("node-versions") ? "installation/bin/npm" : "bin/npm") }
-                }
-            }
         }
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
@@ -441,7 +330,9 @@ struct AppsPackageManagerReader: Sendable {
             return AppsInventoryItem(path: item.path, bundleIdentifier: item.bundleIdentifier, displayName: item.displayName,
                                      version: item.version, sourcePath: item.sourcePath, kind: item.kind,
                                      managerIdentifier: item.managerIdentifier, installationManager: item.installationManager,
-                                     caskReceiptVerification: verification)
+                                     caskReceiptVerification: verification,
+                                     installationManagerName: item.installationManagerName,
+                                     installationManagerVersion: item.installationManagerVersion)
         }
     }
 

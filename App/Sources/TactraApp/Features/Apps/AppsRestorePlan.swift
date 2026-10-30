@@ -37,11 +37,32 @@ enum AppsRestorePlanner {
             guard validHomebrewToken(token) else { return nil }
             return "brew install --cask \(token)"
         case .npmGlobal:
-            guard validNPMName(identifier) else { return nil }
-            return "npm install -g \(identifier)"
+            return nil
         case .macOSApplication:
             return nil
         }
+    }
+
+    static func brewfilePreview(for comparisons: [AppsBackupComparison], taps: [String]) -> String? {
+        let missing = comparisons.filter { $0.status == .missing }
+        let formulae = missing.compactMap { row -> String? in
+            guard row.entry.kind == .homebrewFormula, let token = row.entry.managerIdentifier,
+                  validHomebrewToken(token) else { return nil }
+            return token
+        }.sorted()
+        let casks = missing.compactMap { row -> String? in
+            guard row.entry.kind == .homebrewCask, let raw = row.entry.managerIdentifier else { return nil }
+            let token = raw.hasPrefix("homebrew:cask:") ? String(raw.dropFirst("homebrew:cask:".count)) : raw
+            return validHomebrewToken(token) ? token : nil
+        }.sorted()
+        guard !formulae.isEmpty || !casks.isEmpty else { return nil }
+        let allTokens = formulae + casks
+        let requiredTaps = taps.filter { tap in
+            validTap(tap) && allTokens.contains(where: { $0.hasPrefix(tap + "/") })
+        }.sorted()
+        return (requiredTaps.map { "tap \"\($0)\"" }
+                + formulae.map { "brew \"\($0)\"" }
+                + casks.map { "cask \"\($0)\"" }).joined(separator: "\n")
     }
 
     private static func validHomebrewToken(_ value: String) -> Bool {
@@ -51,8 +72,8 @@ enum AppsRestorePlanner {
         return value.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { !$0.isEmpty }
     }
 
-    private static func validNPMName(_ value: String) -> Bool {
-        let pattern = #"^(?:[a-z0-9][a-z0-9._-]*|@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*)$"#
-        return value.range(of: pattern, options: .regularExpression) != nil
+    private static func validTap(_ value: String) -> Bool {
+        value.range(of: #"^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$"#, options: .regularExpression) != nil
     }
+
 }

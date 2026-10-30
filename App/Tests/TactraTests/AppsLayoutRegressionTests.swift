@@ -42,8 +42,7 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains("apps.source.unavailable"))
         XCTAssertTrue(source.contains("apps.source.staleCount"))
         XCTAssertTrue(source.contains("loadErrorDescription(issue)"), "The issue popover reveals the concrete source error.")
-        XCTAssertTrue(source.contains("loadErrorContext(issue)"), "Partial npm reads must explain the detected cause.")
-        XCTAssertTrue(source.contains("inventory.retryNPM(locale: locale)"), "npm can be retried without scanning Homebrew again.")
+        XCTAssertFalse(source.contains("retryNPM"))
     }
 
     func testCaskHeadingIsPackageWordingInBothLocalizations() throws {
@@ -57,7 +56,8 @@ final class AppsLayoutRegressionTests: XCTestCase {
     func testPackagesAreIndependentlyCollapsibleAndErrorsRemainVisible() throws {
         let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
         XCTAssertTrue(source.contains("DisclosureGroup(isExpanded: Binding("))
-        XCTAssertTrue(source.contains("AppsInventoryKind.homebrewFormula, .homebrewCask, .npmGlobal"))
+        XCTAssertTrue(source.contains("AppsInventoryKind.homebrewFormula, .homebrewCask"))
+        XCTAssertFalse(source.contains(".npmGlobal"))
         XCTAssertTrue(source.contains("loadErrorDescription(issue)"))
         XCTAssertTrue(source.contains(#"apps.packageGroup.\(kind.rawValue)"#))
         XCTAssertTrue(source.contains(".popover(isPresented: $issuesPresented"))

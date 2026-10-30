@@ -25,6 +25,11 @@ struct AppsBackupResultsView: View {
                     Text(fileName).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     Text(SiloWellLocalization.text("apps.backup.readOnlyHint", locale: locale))
                         .font(.caption).foregroundStyle(.secondary)
+                    if document.applications.contains(where: { $0.kind == .npmGlobal }) {
+                        Text(String(format: SiloWellLocalization.text("apps.backup.skippedLegacyNPM", locale: locale),
+                                    document.applications.filter { $0.kind == .npmGlobal }.count))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Text(document.createdAt, style: .date).font(.caption2).foregroundStyle(.tertiary)
                 }
                 Spacer(minLength: 4)
@@ -56,6 +61,13 @@ struct AppsBackupResultsView: View {
                         if !missing.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(SiloWellLocalization.text("apps.restore.planTitle", locale: locale)).font(.headline)
+                                if let brewfile = AppsRestorePlanner.brewfilePreview(for: rows, taps: document.taps ?? []) {
+                                    DisclosureGroup(SiloWellLocalization.text("apps.restore.brewfilePreview", locale: locale)) {
+                                        Text(brewfile).font(.caption.monospaced()).textSelection(.enabled)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .accessibilityIdentifier("apps.restore.brewfilePreview")
+                                }
                                 ForEach(planRows.filter { $0.comparison.status == .missing }) { row in
                                     restorePlanRow(row)
                                 }

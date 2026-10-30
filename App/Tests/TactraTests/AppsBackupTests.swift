@@ -211,26 +211,26 @@ final class AppsBackupTests: XCTestCase {
             row(2, "Cask", .homebrewCask, "homebrew:cask:example-editor"),
             row(3, "npm", .npmGlobal, "@scope/tool", "—"),
             row(4, "App", .macOSApplication, "bundle-id"),
-            row(5, "Injected", .npmGlobal, "tool;touch /tmp/injected"),
+            row(5, "Injected", .npmGlobal, "tool;touch not-allowed"),
             row(6, "Review", .npmGlobal, "tool", status: .review)
         ]
         let plan = AppsRestorePlanner.rows(from: comparisons)
         XCTAssertEqual(plan[0].command, "brew install homebrew/core/git")
         XCTAssertEqual(plan[1].command, "brew install --cask example-editor")
-        XCTAssertEqual(plan[2].command, "npm install -g @scope/tool")
+        XCTAssertNil(plan[2].command)
         XCTAssertTrue(plan[2].requiresVersionReview)
         XCTAssertNil(plan[3].command)
         XCTAssertNil(plan[4].command)
         XCTAssertFalse(plan[4].selectableByDefault)
         XCTAssertNil(plan[5].command)
         XCTAssertFalse(plan[5].selectableByDefault)
-        XCTAssertEqual(plan.filter(\.selectableByDefault).map(\.id), [1, 2, 3])
+        XCTAssertEqual(plan.filter(\.selectableByDefault).map(\.id), [1, 2])
     }
 
     func testRestorePlannerDeduplicatesNeitherDifferentProductsNorUncertainDuplicates() throws {
         let entries = (0..<143).map { index in
             AppsBackupEntry(name: "tool-\(index)", bundleIdentifier: nil, version: "1.0",
-                            kind: .npmGlobal, managerIdentifier: "tool-\(index)", installationManager: .npmGlobal)
+                            kind: .homebrewFormula, managerIdentifier: "homebrew/core/tool-\(index)", installationManager: .homebrewFormula)
         } + [
             AppsBackupEntry(name: "duplicate A", bundleIdentifier: "same.bundle", version: "1",
                             kind: .macOSApplication, managerIdentifier: nil, installationManager: .macOSApplication),
@@ -239,9 +239,9 @@ final class AppsBackupTests: XCTestCase {
         ]
         let document = try AppsBackupCodec.decode(AppsBackupCodec.encode(AppsBackupDocument(schemaVersion: 2, createdAt: date, applications: entries)))
         let current = entries.prefix(141).enumerated().map { index, entry in
-            AppsInventoryItem(path: "package://npm/\(index)", bundleIdentifier: "", displayName: entry.name,
-                              version: entry.version, sourcePath: "npm", kind: .npmGlobal,
-                              managerIdentifier: entry.managerIdentifier, installationManager: .npmGlobal)
+            AppsInventoryItem(path: "package://homebrewFormula/\(index)", bundleIdentifier: "", displayName: entry.name,
+                              version: entry.version, sourcePath: "Homebrew Formula", kind: .homebrewFormula,
+                              managerIdentifier: entry.managerIdentifier, installationManager: .homebrewFormula)
         }
         let comparisons = AppsBackupMatcher.compare(document, with: current)
         XCTAssertEqual(comparisons.filter { $0.status == .missing }.count, 2)
@@ -395,7 +395,7 @@ final class AppsBackupTests: XCTestCase {
 
         XCTAssertEqual(Set(exported.applications.compactMap(\.bundleIdentifier)),
                        ["com.apple.dt.Xcode", "com.apple.iWork.Pages", "com.apple.Safari.WebApp.user-created", "com.vendor.editor"])
-        XCTAssertTrue(exported.applications.contains { $0.managerIdentifier == "example" })
+        XCTAssertFalse(exported.applications.contains { $0.managerIdentifier == "example" })
     }
 
     func testImportedV1AndV2ComparisonHidesBuiltInsWithoutMutatingDocuments() throws {
@@ -412,7 +412,8 @@ final class AppsBackupTests: XCTestCase {
           {"name":"npm package","version":"2","kind":"npmGlobal","managerIdentifier":"npm-package"}]}
         """.utf8))
         XCTAssertEqual(modern.applications.count, 3)
-        XCTAssertEqual(AppsBackupMatcher.compare(modern, with: []).map(\.entry.name), ["Pages", "npm package"])
+        XCTAssertEqual(AppsBackupMatcher.compare(modern, with: []).map(\.entry.name), ["Pages"])
+        XCTAssertEqual(AppsBackupImport(document: modern, fileName: "legacy.json").skippedLegacyNPMCount, 1)
     }
 
     func testSystemRootIsExcludedButApplicationFolderIsNotExcludedAsAWhole() {

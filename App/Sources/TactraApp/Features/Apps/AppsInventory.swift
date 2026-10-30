@@ -12,6 +12,8 @@ struct AppsInventoryItem: Identifiable, Equatable, Sendable {
     var managerIdentifier: String? = nil
     var installationManager: AppsInventoryKind? = nil
     var caskReceiptVerification: AppsCaskReceiptVerification? = nil
+    var installationManagerName: String? = nil
+    var installationManagerVersion: String? = nil
 
     var id: String { path }
 }
@@ -32,9 +34,8 @@ struct AppsInventoryIssue: Equatable, Sendable {
     let path: String
     let message: String
     var kind: AppsInventoryKind? = nil
-    var npmPartialReasons: [AppsNPMPartialReason] = []
 
-    var meansInventoryMayBeIncomplete: Bool { message != "apps.error.npmVersionUnknown" }
+    var meansInventoryMayBeIncomplete: Bool { true }
 }
 
 struct AppsInventoryResult: Equatable, Sendable {
@@ -308,7 +309,6 @@ final class AppsInventoryModel: ObservableObject {
     private let roots: [URL]
     private let scannerWasInjected: Bool
     private let scanner: @Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult
-    private let npmScanner: @Sendable ([AppsInventoryItem]) -> AppsInventoryResult
     private var refreshTask: Task<Void, Never>?
     private var generation = 0
 
@@ -316,18 +316,12 @@ final class AppsInventoryModel: ObservableObject {
         isTestMode: Bool,
         sandboxRoot: URL?,
         appsRealInventoryReview: Bool = false,
-        scanner: (@Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult)? = nil,
-        npmScanner: (@Sendable ([AppsInventoryItem]) -> AppsInventoryResult)? = nil
+        scanner: (@Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult)? = nil
     ) {
         roots = AppsInventoryRoots.locations(
             isTestMode: isTestMode, appsRealInventoryReview: appsRealInventoryReview, sandboxRoot: sandboxRoot
         )
         scannerWasInjected = scanner != nil
-        let packageManagerIsSynthetic = isTestMode && !appsRealInventoryReview
-        self.npmScanner = npmScanner ?? { applicationItems in
-            AppsPackageManagerReader(isTestMode: packageManagerIsSynthetic)
-                .scan(applicationItems: applicationItems, includeHomebrew: false, includeNPM: true)
-        }
         self.scanner = scanner ?? { roots, locale, isCancelled in
             let applicationResult = AppsInventoryScanner.scan(
                 roots: roots, locale: locale, isCancelled: isCancelled,
@@ -368,25 +362,29 @@ final class AppsInventoryModel: ObservableObject {
                 worker.cancel()
             }
             guard let self, !Task.isCancelled, self.generation == requestedGeneration else { return }
-            let failedWithoutResults = result.items.isEmpty && !result.issues.isEmpty
+            // Legacy data and injected scanners can still produce the old npm kind;
+            // it is not part of the supported inventory or presentation state.
+            let supportedResult = AppsInventoryResult(items: result.items.filter { $0.kind != .npmGlobal },
+                                                      issues: result.issues.filter { $0.kind != .npmGlobal })
+            let failedWithoutResults = supportedResult.items.isEmpty && !supportedResult.issues.isEmpty
             if failedWithoutResults, !self.items.isEmpty {
                 // A total refresh failure cannot replace the last complete inventory.
-            } else if !result.issues.isEmpty, !self.items.isEmpty {
-                let failedKinds = Set(result.issues.compactMap(\.kind))
-                let failedPaths = Set(result.issues.filter { $0.kind == nil }.map(\.path))
+            } else if !supportedResult.issues.isEmpty, !self.items.isEmpty {
+                let failedKinds = Set(supportedResult.issues.compactMap(\.kind))
+                let failedPaths = Set(supportedResult.issues.filter { $0.kind == nil }.map(\.path))
                 let preserved = self.items.filter { item in
                     failedKinds.contains(item.kind)
                         || failedKinds.contains(item.installationManager ?? item.kind)
                         || failedPaths.contains(item.sourcePath)
                 }
-                var byID = Dictionary(uniqueKeysWithValues: result.items.map { ($0.id, $0) })
+                var byID = Dictionary(uniqueKeysWithValues: supportedResult.items.map { ($0.id, $0) })
                 for item in preserved where byID[item.id] == nil { byID[item.id] = item }
                 self.items = Self.sorted(Array(byID.values))
             } else if !failedWithoutResults || self.items.isEmpty {
-                self.items = Self.sorted(result.items)
+                self.items = Self.sorted(supportedResult.items)
             }
-            self.issues = result.issues
-            self.loadError = failedWithoutResults ? result.issues.first : nil
+            self.issues = supportedResult.issues
+            self.loadError = failedWithoutResults ? supportedResult.issues.first : nil
             self.hasLoaded = true
             self.isLoading = false
         }
@@ -399,39 +397,8 @@ final class AppsInventoryModel: ObservableObject {
         isLoading = false
     }
 
-    func retryNPM(locale: Locale) {
-        generation += 1
-        let requestedGeneration = generation
-        refreshTask?.cancel()
-        isLoading = true
-        let npmScanner = self.npmScanner
-        let applications = items.filter { $0.kind == .macOSApplication }
-        refreshTask = Task { [weak self] in
-            let worker = Task.detached(priority: .userInitiated) { npmScanner(applications) }
-            let result = await withTaskCancellationHandler {
-                await worker.value
-            } onCancel: {
-                worker.cancel()
-            }
-            guard let self, !Task.isCancelled, self.generation == requestedGeneration else { return }
-            let existingNPM = self.items.filter { $0.kind == .npmGlobal }
-            let npmFailed = result.issues.contains { $0.kind == .npmGlobal && $0.meansInventoryMayBeIncomplete }
-            var merged = result.items.filter { $0.kind == .npmGlobal }
-            if npmFailed {
-                var byID = Dictionary(uniqueKeysWithValues: merged.map { ($0.id, $0) })
-                for item in existingNPM where byID[item.id] == nil { byID[item.id] = item }
-                merged = Array(byID.values)
-            }
-            self.items = Self.sorted(self.items.filter { $0.kind != .npmGlobal } + merged)
-            self.issues = self.issues.filter { $0.kind != .npmGlobal } + result.issues.filter { $0.kind == .npmGlobal }
-            self.loadError = self.items.isEmpty ? result.issues.first : nil
-            self.hasLoaded = true
-            self.isLoading = false
-        }
-    }
-
     func setPackageGroup(_ kind: AppsInventoryKind, expanded: Bool) {
-        guard [.homebrewFormula, .homebrewCask, .npmGlobal].contains(kind) else { return }
+        guard [.homebrewFormula, .homebrewCask].contains(kind) else { return }
         if expanded { expandedPackageGroups.insert(kind) }
         else { expandedPackageGroups.remove(kind) }
     }

@@ -9,7 +9,7 @@ struct AppsView: View {
     @State private var navigation = AppsBackupNavigationState()
     @State private var comparisonState = AppsBackupComparisonState(imported: nil)
     @State private var backupError: String?
-    @State private var backupSaved = false
+    @State private var backupResultKey: String?
     @State private var issuesPresented = false
     private let backupStore: AppsBackupFileStore
 
@@ -97,8 +97,8 @@ struct AppsView: View {
                 VStack(alignment: .leading, spacing: 6) { backupButtons }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if backupSaved {
-                Text(SiloWellLocalization.text("apps.backup.saved", locale: locale))
+            if let backupResultKey {
+                Text(SiloWellLocalization.text(backupResultKey, locale: locale))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -142,7 +142,7 @@ struct AppsView: View {
             GeometryReader { geometry in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach([AppsInventoryKind.homebrewFormula, .homebrewCask, .npmGlobal]) { kind in
+                        ForEach([AppsInventoryKind.homebrewFormula, .homebrewCask]) { kind in
                             let rows = visibleItems.filter { $0.kind == kind }
                             let total = allItems(in: kind).count
                             let caskCounts = AppsCaskInventoryCounts.count(inventory.items)
@@ -155,16 +155,6 @@ struct AppsView: View {
                                         VStack(alignment: .leading, spacing: 4) {
                                             Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
                                                 .font(.caption).foregroundStyle(.orange)
-                                            if let context = loadErrorContext(issue) {
-                                                Text(context).font(.caption).foregroundStyle(.secondary)
-                                            }
-                                            if issue.kind == .npmGlobal {
-                                                Button { inventory.retryNPM(locale: locale) } label: {
-                                                    Label(SiloWellLocalization.text("apps.retryNPM", locale: locale), systemImage: "arrow.clockwise")
-                                                }
-                                                .font(.caption)
-                                                .disabled(inventory.isLoading)
-                                            }
                                         }
                                         .fixedSize(horizontal: false, vertical: true)
                                     }
@@ -238,15 +228,6 @@ struct AppsView: View {
                         VStack(alignment: .leading, spacing: 5) {
                             Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
                                 .fixedSize(horizontal: false, vertical: true)
-                            if let context = loadErrorContext(issue) {
-                                Text(context).font(.caption).foregroundStyle(.secondary)
-                            }
-                            if issue.kind == .npmGlobal {
-                                Button { inventory.retryNPM(locale: locale) } label: {
-                                    Label(SiloWellLocalization.text("apps.retryNPM", locale: locale), systemImage: "arrow.clockwise")
-                                }
-                                .disabled(inventory.isLoading)
-                            }
                         }
                     }
                 }
@@ -312,37 +293,23 @@ struct AppsView: View {
     private func loadErrorDescription(_ issue: AppsInventoryIssue) -> String {
         let message = SiloWellLocalization.text(issue.message, locale: locale)
         if let kind = issue.kind {
-            if issue.message == "apps.error.npmVersionUnknown" { return message }
             return String(format: message, locale: locale, SiloWellLocalization.text(kind.managerTitleKey, locale: locale))
         }
         guard !issue.path.isEmpty else { return message }
         return String(format: message, locale: locale, issue.path)
     }
 
-    private func loadErrorContext(_ issue: AppsInventoryIssue) -> String? {
-        guard !issue.npmPartialReasons.isEmpty else { return nil }
-        return issue.npmPartialReasons.map { reason in
-            switch reason {
-            case .nonzeroExit(let status):
-                String(format: SiloWellLocalization.text("apps.error.npmExitStatus", locale: locale), status)
-            case .missingVersions(let names):
-                String(format: SiloWellLocalization.text("apps.error.npmMissingVersions", locale: locale), names.joined(separator: ", "))
-            case .problems(let count):
-                String(format: SiloWellLocalization.text("apps.error.npmProblems", locale: locale), count)
-            case .invalidEntries(let count):
-                String(format: SiloWellLocalization.text("apps.error.npmInvalidEntries", locale: locale), count)
-            }
-        }.joined(separator: "\n")
-    }
-
     private func exportBackup() {
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "SiloWell-Apps-Backup.json"
+        panel.allowedContentTypes = [.zip]
+        panel.nameFieldStringValue = "SiloWell-Backup.zip"
         panel.directoryURL = backupStore.isTestMode ? backupStore.sandboxRoot : nil
         let completion: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let url = panel.url else { return }
-            do { try backupStore.write(AppsBackupCodec.document(items: inventory.items), to: url); backupSaved = true }
+            do {
+                try backupStore.writeArchive(items: inventory.items, to: url)
+                backupResultKey = inventory.issues.isEmpty ? "apps.backup.saved" : "apps.backup.savedPartial"
+            }
             catch { showBackupError(error) }
         }
         if let window = NSApp.keyWindow ?? NSApp.mainWindow {
@@ -354,16 +321,16 @@ struct AppsView: View {
 
     private func importBackup() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
+        panel.allowedContentTypes = [.zip, .json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.directoryURL = backupStore.isTestMode ? backupStore.sandboxRoot : nil
         let completion: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let url = panel.url else { return }
             do {
-                let document = try backupStore.read(from: url)
+                let document = try backupStore.readBackup(from: url)
                 comparisonState.present(document: document, fileName: url.lastPathComponent)
-                backupSaved = false
+                backupResultKey = nil
             }
             catch { showBackupError(error) }
         }
@@ -375,7 +342,7 @@ struct AppsView: View {
     }
 
     private func showBackupError(_ error: Error) {
-        backupSaved = false
+        backupResultKey = nil
         backupError = (error as? AppsBackupError ?? .io).localizationKey
     }
 }
