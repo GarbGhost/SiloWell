@@ -46,17 +46,18 @@ struct AppsBackupComparisonState: Equatable {
     }
 }
 
-struct AppsBackupNavigationState: Equatable {
-    enum Section: String, CaseIterable, Identifiable {
-        case macOS
-        case packages
+struct AppsLibraryNavigationState: Equatable {
+    enum Filter: String, CaseIterable, Identifiable {
+        case all
+        case applications
+        case homebrew
         var id: String { rawValue }
     }
 
-    private(set) var section: Section = .macOS
+    private(set) var filter: Filter = .all
 
-    mutating func select(_ section: Section) {
-        self.section = section
+    mutating func select(_ filter: Filter) {
+        self.filter = filter
     }
 }
 

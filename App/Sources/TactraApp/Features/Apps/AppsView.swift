@@ -6,7 +6,11 @@ struct AppsView: View {
     @Environment(\.locale) private var locale
     @ObservedObject private var inventory: AppsInventoryModel
     @State private var searchText = ""
-    @State private var navigation = AppsBackupNavigationState()
+    @State private var navigation = AppsLibraryNavigationState()
+    @State private var displayMode = AppsLibraryDisplayMode.grid
+    @State private var sortOrder = AppsLibrarySortOrder.name
+    @State private var caskFilter = AppsCaskFilter.all
+    @State private var selectedApplication: AppsInventoryItem?
     @State private var comparisonState = AppsBackupComparisonState(imported: nil)
     @State private var backupError: String?
     @State private var backupResultKey: String?
@@ -18,39 +22,49 @@ struct AppsView: View {
         _inventory = ObservedObject(wrappedValue: inventory)
     }
 
-    private var visibleItems: [AppsInventoryItem] {
-        let items = inventory.items.filter { item in
-            switch navigation.section {
-            case .macOS: item.kind == .macOSApplication
-            case .packages: item.kind != .macOSApplication
-            }
-        }
-        return AppsInventorySearch.filter(items, query: searchText)
+    private var visibleApplications: [AppsInventoryItem] {
+        AppsLibraryPresentation.applications(in: inventory.items, query: searchText,
+                                             filter: navigation.filter, sort: sortOrder)
     }
 
-    private func allItems(in kind: AppsInventoryKind) -> [AppsInventoryItem] {
-        inventory.items.filter { $0.kind == kind }
+    private var visibleFormulae: [AppsInventoryItem] {
+        AppsLibraryPresentation.formulae(in: inventory.items, query: searchText, sort: sortOrder)
+    }
+
+    private var visibleCasks: [AppsInventoryItem] {
+        AppsLibraryPresentation.casks(in: inventory.items, query: searchText,
+                                      filter: caskFilter, sort: sortOrder)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             fixedControls
             if !inventory.issues.isEmpty { issuesIndicator }
-            ZStack {
-                macOSContent
-                    .opacity(navigation.section == .macOS ? 1 : 0)
-                    .allowsHitTesting(navigation.section == .macOS)
-                    .accessibilityHidden(navigation.section != .macOS)
-                packagesContent
-                    .opacity(navigation.section == .packages ? 1 : 0)
-                    .allowsHitTesting(navigation.section == .packages)
-                    .accessibilityHidden(navigation.section != .packages)
+            GeometryReader { geometry in
+                ZStack(alignment: .topLeading) {
+                    libraryScroll(filter: .all, width: geometry.size.width)
+                        .opacity(navigation.filter == .all ? 1 : 0)
+                        .allowsHitTesting(navigation.filter == .all)
+                        .accessibilityHidden(navigation.filter != .all)
+                    libraryScroll(filter: .applications, width: geometry.size.width)
+                        .opacity(navigation.filter == .applications ? 1 : 0)
+                        .allowsHitTesting(navigation.filter == .applications)
+                        .accessibilityHidden(navigation.filter != .applications)
+                    libraryScroll(filter: .homebrew, width: geometry.size.width)
+                        .opacity(navigation.filter == .homebrew ? 1 : 0)
+                        .allowsHitTesting(navigation.filter == .homebrew)
+                        .accessibilityHidden(navigation.filter != .homebrew)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipped()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .clipped()
         }
         .padding(14)
         .navigationTitle(SiloWellLocalization.text("apps.title", locale: locale))
+        .sheet(item: $selectedApplication) { item in
+            applicationDetails(item)
+                .frame(minWidth: 440, idealWidth: 520, minHeight: 340)
+        }
         .sheet(item: $comparisonState.imported) { imported in
             AppsBackupResultsView(
                 document: imported.document,
@@ -74,10 +88,11 @@ struct AppsView: View {
     private var fixedControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             Picker(SiloWellLocalization.text("apps.sections", locale: locale), selection: Binding(
-                get: { navigation.section }, set: { navigation.select($0) }
+                get: { navigation.filter }, set: { navigation.select($0) }
             )) {
-                Text(SiloWellLocalization.text("apps.tab.macos", locale: locale)).tag(AppsBackupNavigationState.Section.macOS)
-                Text(SiloWellLocalization.text("apps.tab.packages", locale: locale)).tag(AppsBackupNavigationState.Section.packages)
+                Text(SiloWellLocalization.text("apps.filter.all", locale: locale)).tag(AppsLibraryNavigationState.Filter.all)
+                Text(SiloWellLocalization.text("apps.filter.applications", locale: locale)).tag(AppsLibraryNavigationState.Filter.applications)
+                Text(SiloWellLocalization.text("apps.filter.homebrew", locale: locale)).tag(AppsLibraryNavigationState.Filter.homebrew)
             }
             .pickerStyle(.segmented)
             .accessibilityLabel(SiloWellLocalization.text("apps.sections", locale: locale))
@@ -92,6 +107,29 @@ struct AppsView: View {
                     .labelStyle(.iconOnly).help(SiloWellLocalization.text("apps.refresh", locale: locale))
                     .accessibilityLabel(SiloWellLocalization.text("apps.refresh", locale: locale)).disabled(inventory.isLoading)
             }
+
+            HStack(spacing: 8) {
+                if navigation.filter != .homebrew {
+                    Picker(SiloWellLocalization.text("apps.viewMode", locale: locale), selection: $displayMode) {
+                        Label(SiloWellLocalization.text("apps.view.grid", locale: locale), systemImage: "square.grid.2x2")
+                            .tag(AppsLibraryDisplayMode.grid)
+                        Label(SiloWellLocalization.text("apps.view.list", locale: locale), systemImage: "list.bullet")
+                            .tag(AppsLibraryDisplayMode.list)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 180)
+                    .accessibilityLabel(SiloWellLocalization.text("apps.viewMode", locale: locale))
+                    .accessibilityIdentifier("apps.viewMode")
+                }
+                Picker(SiloWellLocalization.text("apps.sort", locale: locale), selection: $sortOrder) {
+                    Text(SiloWellLocalization.text("apps.sort.name", locale: locale)).tag(AppsLibrarySortOrder.name)
+                    Text(SiloWellLocalization.text("apps.sort.source", locale: locale)).tag(AppsLibrarySortOrder.source)
+                }
+                .frame(maxWidth: 190)
+                .accessibilityLabel(SiloWellLocalization.text("apps.sort", locale: locale))
+                Spacer(minLength: 0)
+            }
+
             ViewThatFits(in: .horizontal) {
                 HStack { backupButtons }
                 VStack(alignment: .leading, spacing: 6) { backupButtons }
@@ -112,101 +150,266 @@ struct AppsView: View {
             .disabled(!inventory.hasLoaded || inventory.isLoading)
     }
 
-    private var macOSContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale),
-                        visibleItems.count, inventory.items.filter { $0.kind == .macOSApplication }.count))
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            if inventory.isLoading && inventory.items.isEmpty {
-                ProgressView(SiloWellLocalization.text("apps.loading", locale: locale))
-            } else if visibleItems.isEmpty { emptyState }
-            else {
-                GeometryReader { geometry in
-                    ScrollView {
-                        LazyVGrid(columns: AppsAdaptiveGridPolicy.columns(forContentWidth: geometry.size.width),
-                                  alignment: .leading, spacing: 12) {
-                            ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
-                                appRow(item, ordinal: index + 1)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+    private func libraryScroll(filter: AppsLibraryNavigationState.Filter, width: CGFloat) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if filter != .homebrew {
+                    applicationSection(width: width)
+                }
+                if filter != .applications {
+                    formulaSection
+                    caskSection
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(.bottom, 12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityIdentifier("apps.libraryScroll.\(filter.rawValue)")
     }
 
-    private var packagesContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            GeometryReader { geometry in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach([AppsInventoryKind.homebrewFormula, .homebrewCask]) { kind in
-                            let rows = visibleItems.filter { $0.kind == kind }
-                            let total = allItems(in: kind).count
-                            let caskCounts = AppsCaskInventoryCounts.count(inventory.items)
-                            DisclosureGroup(isExpanded: Binding(
-                                get: { inventory.expandedPackageGroups.contains(kind) },
-                                set: { inventory.setPackageGroup(kind, expanded: $0) }
-                            )) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    if let issue = inventory.issues.first(where: { $0.kind == kind }) {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
-                                                .font(.caption).foregroundStyle(.orange)
-                                        }
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                    LazyVGrid(columns: AppsAdaptiveGridPolicy.columns(forContentWidth: geometry.size.width),
-                                              alignment: .leading, spacing: 8) {
-                                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
-                                            appRow(item, ordinal: index + 1)
-                                        }
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            } label: {
-                                HStack {
-                                    Text(SiloWellLocalization.text(kind.titleKey, locale: locale)).font(.headline)
-                                    Spacer()
-                                    if let issue = inventory.issues.first(where: { $0.kind == kind }) {
-                                        Text(total == 0
-                                             ? SiloWellLocalization.text("apps.source.unavailable", locale: locale)
-                                             : String(format: SiloWellLocalization.text(issue.meansInventoryMayBeIncomplete ? "apps.source.staleCount" : "apps.source.warningCount", locale: locale), rows.count, total))
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(.orange)
-                                            .help(loadErrorDescription(issue))
-                                    } else if kind == .homebrewCask {
-                                        Text(String(format: SiloWellLocalization.text("apps.source.caskCount", locale: locale), caskCounts.installed, caskCounts.linkedToApplications, caskCounts.listedSeparately))
-                                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                                    } else {
-                                        Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale), rows.count, total))
-                                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                                    }
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .accessibilityIdentifier("apps.packageGroup.\(kind.rawValue)")
-                            Divider()
-                        }
+    private func applicationSection(width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeading("apps.section.macos", count: visibleApplications.count,
+                           total: inventory.items.filter { $0.kind == .macOSApplication }.count)
+            if inventory.isLoading && inventory.items.isEmpty {
+                ProgressView(SiloWellLocalization.text("apps.loading", locale: locale))
+            } else if visibleApplications.isEmpty {
+                emptyState
+            } else if displayMode == .grid {
+                LazyVGrid(columns: AppsApplicationGridPolicy.columns(forContentWidth: width),
+                          alignment: .leading, spacing: 14) {
+                    ForEach(Array(visibleApplications.enumerated()), id: \.element.id) { index, item in
+                        applicationTile(item, ordinal: index + 1)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .clipped()
+            } else {
+                LazyVStack(alignment: .leading, spacing: 5) {
+                    ForEach(Array(visibleApplications.enumerated()), id: \.element.id) { index, item in
+                        applicationListRow(item, ordinal: index + 1)
+                    }
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var formulaSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeading("apps.section.formula", count: visibleFormulae.count,
+                           total: inventory.items.filter { $0.kind == .homebrewFormula }.count)
+            if let issue = inventory.issues.first(where: { $0.kind == .homebrewFormula }) {
+                Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            if visibleFormulae.isEmpty {
+                Text(emptyPackageKey(for: .homebrewFormula))
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(visibleFormulae.enumerated()), id: \.element.id) { index, item in
+                        packageRow(item, ordinal: index + 1)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityIdentifier("apps.packageGroup.homebrewFormula")
+    }
+
+    private var caskSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                sectionHeading("apps.section.cask", count: visibleCasks.count,
+                               total: AppsCaskInventoryCounts.count(inventory.items).installed)
+                Spacer(minLength: 8)
+                Text(String(format: SiloWellLocalization.text("apps.source.caskCount", locale: locale),
+                            AppsCaskInventoryCounts.count(inventory.items).installed,
+                            AppsCaskInventoryCounts.count(inventory.items).linkedToApplications,
+                            AppsCaskInventoryCounts.count(inventory.items).listedSeparately))
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("apps.cask.counts")
+            }
+            Picker(SiloWellLocalization.text("apps.cask.filter", locale: locale), selection: $caskFilter) {
+                Text(SiloWellLocalization.text("apps.cask.filter.all", locale: locale)).tag(AppsCaskFilter.all)
+                Text(SiloWellLocalization.text("apps.cask.filter.linked", locale: locale)).tag(AppsCaskFilter.linked)
+                Text(SiloWellLocalization.text("apps.cask.filter.standalone", locale: locale)).tag(AppsCaskFilter.standalone)
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 360)
+            .accessibilityLabel(SiloWellLocalization.text("apps.cask.filter", locale: locale))
+            .accessibilityIdentifier("apps.cask.filter")
+
+            if let issue = inventory.issues.first(where: { $0.kind == .homebrewCask }) {
+                Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+
+            if visibleCasks.isEmpty {
+                Text(emptyPackageKey(for: .homebrewCask))
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(visibleCasks.enumerated()), id: \.element.id) { index, item in
+                        caskRow(item, ordinal: index + 1)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityIdentifier("apps.packageGroup.homebrewCask")
+    }
+
+    private func sectionHeading(_ key: String, count: Int, total: Int) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(SiloWellLocalization.text(key, locale: locale)).font(.headline)
+            Spacer()
+            Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale), count, total))
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
+    }
+
+    private func applicationTile(_ item: AppsInventoryItem, ordinal: Int) -> some View {
+        Button { selectedApplication = item } label: {
+            VStack(spacing: 8) {
+                Image(nsImage: AppsIconCache.shared.icon(at: item.path))
+                    .resizable().interpolation(.high).scaledToFit()
+                    .frame(width: 60, height: 60)
+                    .accessibilityHidden(true)
+                Text(item.displayName)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .top)
+            }
+            .frame(maxWidth: .infinity, minHeight: 112, alignment: .top)
+            .padding(10)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help("\(item.displayName) · \(item.bundleIdentifier) · \(item.path)")
+        .accessibilityLabel("\(item.displayName), \(item.version), \(item.bundleIdentifier)")
+        .accessibilityHint(SiloWellLocalization.text("apps.details.openHint", locale: locale))
+        .accessibilityIdentifier("apps.application.\(ordinal)")
+    }
+
+    private func applicationListRow(_ item: AppsInventoryItem, ordinal: Int) -> some View {
+        Button { selectedApplication = item } label: {
+            HStack(spacing: 10) {
+                Text("\(ordinal)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(width: 28, alignment: .trailing)
+                Image(nsImage: AppsIconCache.shared.icon(at: item.path)).resizable().interpolation(.high)
+                    .frame(width: 38, height: 38).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.displayName).font(.body.weight(.medium)).lineLimit(1)
+                    Text("v\(item.version) · \(sourceDescription(item))")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(item.displayName), v\(item.version), \(item.bundleIdentifier), \(item.path)")
+        .accessibilityIdentifier("apps.application.\(ordinal)")
+    }
+
+    private func packageRow(_ item: AppsInventoryItem, ordinal: Int) -> some View {
+        HStack(spacing: 10) {
+            Text("\(ordinal)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(width: 28, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.displayName).font(.body.weight(.medium)).lineLimit(1)
+                Text(item.managerIdentifier ?? item.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            Text("v\(item.version)").font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(item.displayName), v\(item.version), \(item.managerIdentifier ?? item.path)")
+    }
+
+    private func caskRow(_ item: AppsInventoryItem, ordinal: Int) -> some View {
+        let linkedApplication = AppsLibraryPresentation.linkedApplication(for: item, in: inventory.items)
+        return HStack(spacing: 10) {
+            Text("\(ordinal)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(width: 28, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.displayName).font(.body.weight(.medium)).lineLimit(1)
+                Text(item.managerIdentifier ?? item.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            if let linkedApplication {
+                Label(SiloWellLocalization.text("apps.cask.linked", locale: locale), systemImage: "app.badge.checkmark")
+                    .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+                    .help("\(linkedApplication.displayName) · \(linkedApplication.bundleIdentifier)")
+                Button(SiloWellLocalization.text("apps.cask.showApplication", locale: locale)) {
+                    selectedApplication = linkedApplication
+                }
+                .accessibilityHint(SiloWellLocalization.text("apps.details.openHint", locale: locale))
+            } else {
+                Label(SiloWellLocalization.text("apps.cask.standalone", locale: locale), systemImage: "shippingbox")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text("v\(item.version)").font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("apps.cask.\(ordinal)")
+    }
+
+    private func applicationDetails(_ item: AppsInventoryItem) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(nsImage: AppsIconCache.shared.icon(at: item.path)).resizable().interpolation(.high)
+                    .frame(width: 56, height: 56).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.displayName).font(.title3.weight(.semibold))
+                    Text("v\(item.version)").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            Divider()
+            detailLine("apps.details.bundleID", value: item.bundleIdentifier)
+            detailLine("apps.details.location", value: item.path)
+            detailLine("apps.details.source", value: sourceDescription(item))
+            if let manager = item.managerIdentifier {
+                detailLine("apps.details.managerID", value: manager)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityIdentifier("apps.applicationDetails")
+    }
+
+    private func detailLine(_ key: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(SiloWellLocalization.text(key, locale: locale)).font(.caption).foregroundStyle(.secondary)
+            Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Image(systemName: searchText.isEmpty ? "square.grid.2x2" : "magnifyingglass").font(.largeTitle).foregroundStyle(.secondary)
-            Text(searchText.isEmpty ? SiloWellLocalization.text("apps.empty", locale: locale) : SiloWellLocalization.text("apps.noMatches", locale: locale))
+            Image(systemName: searchText.isEmpty ? "square.grid.2x2" : "magnifyingglass")
+                .font(.largeTitle).foregroundStyle(.secondary)
+            Text(searchText.isEmpty ? SiloWellLocalization.text("apps.empty", locale: locale)
+                                    : SiloWellLocalization.text("apps.noMatches", locale: locale))
                 .font(.headline)
             Text(SiloWellLocalization.text("apps.sourcesHint", locale: locale)).font(.subheadline).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, minHeight: 180)
+    }
+
+    private func emptyPackageKey(for kind: AppsInventoryKind) -> String {
+        if inventory.issues.contains(where: { $0.kind == kind }) {
+            return SiloWellLocalization.text("apps.source.unavailable", locale: locale)
+        }
+        return searchText.isEmpty ? SiloWellLocalization.text("apps.package.none", locale: locale)
+                                  : SiloWellLocalization.text("apps.noMatches", locale: locale)
     }
 
     private var issuesIndicator: some View {
@@ -225,10 +428,8 @@ struct AppsView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(inventory.issues.enumerated()), id: \.offset) { _, issue in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -238,56 +439,25 @@ struct AppsView: View {
         }
     }
 
-    private func appRow(_ item: AppsInventoryItem, ordinal: Int) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text("\(ordinal)")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.tertiary)
-                .frame(width: 24, alignment: .trailing)
-                .accessibilityHidden(true)
-            if item.kind == .macOSApplication {
-                Image(nsImage: AppsIconCache.shared.icon(at: item.path)).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
-            } else {
-                Image(systemName: item.kind.symbol).foregroundStyle(.secondary).frame(width: 30, height: 30).accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(item.displayName)
-                        .font(.body.weight(.medium))
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("v\(item.version)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                Text(sourceDescription(item))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            }
+    private func sourceDescription(_ item: AppsInventoryItem) -> String {
+        if item.installationManager == .homebrewCask {
+            let name = item.installationManagerName ?? "Homebrew Cask"
+            let version = item.installationManagerVersion.map { " · v\($0)" } ?? ""
+            let verification = receiptDescription(item.caskReceiptVerification)
+            return "\(name)\(version)\(verification)"
         }
-        .padding(.vertical, 7)
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .help("\(item.displayName) · \(item.bundleIdentifier) · \(item.path)")
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(String(format: SiloWellLocalization.text("apps.row.number", locale: locale), ordinal)), \(item.displayName), v\(item.version), \(item.bundleIdentifier), \(item.path)")
+        return AppsInventoryPresentation.displayPath(item.path, relativeTo: item.sourcePath)
     }
 
-    private func sourceDescription(_ item: AppsInventoryItem) -> String {
-        let base = item.kind == .macOSApplication
-            ? AppsInventoryPresentation.displayPath(item.path, relativeTo: item.sourcePath)
-            : SiloWellLocalization.text(item.kind.managerTitleKey, locale: locale)
-        guard item.installationManager == .homebrewCask || item.kind == .homebrewCask,
-              let verification = item.caskReceiptVerification else { return base }
+    private func receiptDescription(_ verification: AppsCaskReceiptVerification?) -> String {
         let key: String
         switch verification {
         case .verified: key = "apps.cask.receipt.verified"
         case .unverified: key = "apps.cask.receipt.unverified"
         case .stale: key = "apps.cask.receipt.stale"
+        case .none: return ""
         }
-        return "\(base) · \(SiloWellLocalization.text(key, locale: locale))"
+        return " · \(SiloWellLocalization.text(key, locale: locale))"
     }
 
     private func loadErrorDescription(_ issue: AppsInventoryIssue) -> String {
@@ -347,6 +517,25 @@ struct AppsView: View {
     }
 }
 
+enum AppsApplicationGridPolicy {
+    static let minimumCellWidth: CGFloat = 132
+    static let spacing: CGFloat = 14
+    static let maximumColumns = 6
+
+    static func columnCount(forContentWidth width: CGFloat) -> Int {
+        guard width > 0 else { return 1 }
+        let fit = Int((width + spacing) / (minimumCellWidth + spacing))
+        return min(maximumColumns, max(1, fit))
+    }
+
+    static func columns(forContentWidth width: CGFloat) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(minimum: minimumCellWidth), spacing: spacing),
+              count: columnCount(forContentWidth: width))
+    }
+}
+
+/// Kept for the existing comparison sheet; the new denser catalog grid uses
+/// AppsApplicationGridPolicy so the backup comparison layout does not change.
 enum AppsAdaptiveGridPolicy {
     static func columns(forContentWidth width: CGFloat) -> [GridItem] {
         if width >= 580 {

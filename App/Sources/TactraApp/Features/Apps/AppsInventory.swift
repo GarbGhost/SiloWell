@@ -55,6 +55,115 @@ enum AppsInventorySearch {
     }
 }
 
+enum AppsLibrarySortOrder: String, CaseIterable, Identifiable {
+    case name
+    case source
+    var id: String { rawValue }
+}
+
+enum AppsLibraryDisplayMode: String, CaseIterable, Identifiable {
+    case grid
+    case list
+    var id: String { rawValue }
+}
+
+enum AppsCaskFilter: String, CaseIterable, Identifiable {
+    case all
+    case linked
+    case standalone
+    var id: String { rawValue }
+}
+
+/// Presentation-only projections. Inventory discovery and ownership matching remain in
+/// AppsPackageManagerReader; this layer makes confirmed linked Casks visible as packages.
+enum AppsLibraryPresentation {
+    static func applications(in items: [AppsInventoryItem], query: String,
+                             filter: AppsLibraryNavigationState.Filter,
+                             sort: AppsLibrarySortOrder) -> [AppsInventoryItem] {
+        guard filter != .homebrew else { return [] }
+        let apps = items.filter { $0.kind == .macOSApplication }
+        return sorted(search(apps, query: query), by: sort)
+    }
+
+    static func formulae(in items: [AppsInventoryItem], query: String,
+                         sort: AppsLibrarySortOrder) -> [AppsInventoryItem] {
+        sorted(search(items.filter { $0.kind == .homebrewFormula }, query: query), by: sort)
+    }
+
+    static func casks(in items: [AppsInventoryItem], query: String, filter: AppsCaskFilter,
+                      sort: AppsLibrarySortOrder) -> [AppsInventoryItem] {
+        var byIdentifier: [String: AppsInventoryItem] = [:]
+        for item in items where item.kind == .homebrewCask {
+            guard let identifier = item.managerIdentifier else { continue }
+            byIdentifier[identifier] = item
+        }
+        for app in items where app.kind == .macOSApplication && app.installationManager == .homebrewCask {
+            guard let identifier = app.managerIdentifier, byIdentifier[identifier] == nil else { continue }
+            byIdentifier[identifier] = AppsInventoryItem(
+                path: "package://\(identifier)", bundleIdentifier: "",
+                displayName: app.installationManagerName ?? app.displayName,
+                version: app.installationManagerVersion ?? app.version,
+                sourcePath: "Homebrew Cask", kind: .homebrewCask,
+                managerIdentifier: identifier, installationManager: .homebrewCask,
+                caskReceiptVerification: app.caskReceiptVerification
+            )
+        }
+        let linkedIdentifiers = Set(items.compactMap { item -> String? in
+            guard item.kind == .macOSApplication, item.installationManager == .homebrewCask else { return nil }
+            return item.managerIdentifier
+        })
+        let filtered = byIdentifier.values.filter { item in
+            switch filter {
+            case .all: true
+            case .linked: linkedIdentifiers.contains(item.managerIdentifier ?? "")
+            case .standalone: !linkedIdentifiers.contains(item.managerIdentifier ?? "")
+            }
+        }
+        return sorted(search(Array(filtered), query: query), by: sort)
+    }
+
+    static func linkedApplication(for cask: AppsInventoryItem, in items: [AppsInventoryItem]) -> AppsInventoryItem? {
+        guard let identifier = cask.managerIdentifier else { return nil }
+        return items.first {
+            $0.kind == .macOSApplication && $0.installationManager == .homebrewCask
+                && $0.managerIdentifier == identifier
+        }
+    }
+
+    private static func search(_ items: [AppsInventoryItem], query: String) -> [AppsInventoryItem] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return items }
+        return items.filter {
+            $0.displayName.localizedStandardContains(query)
+                || $0.bundleIdentifier.localizedStandardContains(query)
+                || $0.path.localizedStandardContains(query)
+                || $0.sourcePath.localizedStandardContains(query)
+                || ($0.managerIdentifier ?? "").localizedStandardContains(query)
+                || ($0.installationManagerName ?? "").localizedStandardContains(query)
+        }
+    }
+
+    private static func sorted(_ items: [AppsInventoryItem], by order: AppsLibrarySortOrder) -> [AppsInventoryItem] {
+        items.sorted { lhs, rhs in
+            let left = order == .name ? lhs.displayName : sourceLabel(lhs)
+            let right = order == .name ? rhs.displayName : sourceLabel(rhs)
+            let comparison = left.localizedStandardCompare(right)
+            if comparison != .orderedSame { return comparison == .orderedAscending }
+            let nameComparison = lhs.displayName.localizedStandardCompare(rhs.displayName)
+            if nameComparison != .orderedSame { return nameComparison == .orderedAscending }
+            return lhs.id < rhs.id
+        }
+    }
+
+    private static func sourceLabel(_ item: AppsInventoryItem) -> String {
+        if item.installationManager == .homebrewCask {
+            return "Homebrew Cask \(item.installationManagerName ?? item.displayName)"
+        }
+        if item.kind == .homebrewFormula { return "Homebrew Formula" }
+        return item.sourcePath
+    }
+}
+
 /// Explicitly excludes the macOS apps shipped by Apple while retaining user-installed
 /// Apple software such as Xcode, Pages, Numbers, Keynote, iMovie, and Final Cut Pro.
 /// Entries without a known system bundle ID are retained to avoid false positives.
@@ -426,7 +535,7 @@ final class AppsIconCache {
     func icon(at path: String) -> NSImage {
         if let cached = cache.object(forKey: path as NSString) { return cached }
         let image = NSWorkspace.shared.icon(forFile: path)
-        image.size = NSSize(width: 36, height: 36)
+        image.size = NSSize(width: 64, height: 64)
         cache.setObject(image, forKey: path as NSString)
         return image
     }

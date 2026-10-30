@@ -69,9 +69,10 @@ struct AppsCaskInventoryCounts: Equatable {
             return identifier
         })
         let standaloneIDs = Set(standalone.compactMap(\.managerIdentifier))
-        return Self(listedSeparately: standalone.count,
+        let standaloneOnlyIDs = standaloneIDs.subtracting(linkedIDs)
+        return Self(listedSeparately: standaloneOnlyIDs.count,
                     installed: standaloneIDs.union(linkedIDs).count,
-                    linkedToApplications: linkedIDs.subtracting(standaloneIDs).count)
+                    linkedToApplications: linkedIDs.count)
     }
 }
 

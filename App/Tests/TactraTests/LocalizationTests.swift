@@ -81,12 +81,19 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(String(format: SiloWellLocalization.text("apps.version", locale: ru), "1.2"), "версия 1.2")
     }
 
-    func testInventoryTabsAndComparisonSheetHaveEnglishAndRussianLabels() {
+    func testLibraryFiltersAndComparisonSheetHaveEnglishAndRussianLabels() {
         let en = Locale(identifier: "en")
         let ru = Locale(identifier: "ru")
-        XCTAssertEqual(SiloWellLocalization.text("apps.tab.macos", locale: en), "macOS")
-        XCTAssertEqual(SiloWellLocalization.text("apps.tab.packages", locale: en), "Packages")
-        XCTAssertEqual(SiloWellLocalization.text("apps.tab.packages", locale: ru), "Пакеты")
+        XCTAssertEqual(SiloWellLocalization.text("apps.filter.all", locale: en), "All")
+        XCTAssertEqual(SiloWellLocalization.text("apps.filter.applications", locale: ru), "Приложения")
+        XCTAssertEqual(SiloWellLocalization.text("apps.filter.homebrew", locale: en), "Homebrew")
+        XCTAssertEqual(SiloWellLocalization.text("apps.view.grid", locale: ru), "Сетка")
+        XCTAssertEqual(SiloWellLocalization.text("apps.view.list", locale: en), "List")
+        XCTAssertEqual(SiloWellLocalization.text("apps.sort.source", locale: ru), "По источнику")
+        XCTAssertEqual(SiloWellLocalization.text("apps.cask.filter.linked", locale: en), "Linked apps")
+        XCTAssertEqual(SiloWellLocalization.text("apps.cask.filter.standalone", locale: ru), "Отдельные пакеты")
+        XCTAssertEqual(SiloWellLocalization.text("apps.details.source", locale: en), "Confirmed source")
+        XCTAssertEqual(SiloWellLocalization.text("apps.details.bundleID", locale: ru), "Bundle ID")
         XCTAssertEqual(SiloWellLocalization.text("apps.backup.closeComparison", locale: en), "Close comparison")
         XCTAssertEqual(SiloWellLocalization.text("apps.backup.closeComparison", locale: ru), "Закрыть сравнение")
         XCTAssertEqual(SiloWellLocalization.text("apps.backup.title", locale: en), "App comparison")

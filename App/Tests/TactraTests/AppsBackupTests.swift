@@ -70,43 +70,43 @@ final class AppsBackupTests: XCTestCase {
         }
         let backup = try document(saved)
         let encoded = try AppsBackupCodec.encode(backup)
-        var navigation = AppsBackupNavigationState()
+        var navigation = AppsLibraryNavigationState()
         let firstBackup = try document([item("First editor", id: "test.first")])
         let secondBackup = try document([item("Second editor", id: "test.second")])
         let importedTwelve = try AppsBackupCodec.decode(encoded)
         var comparison = AppsBackupComparisonState(imported: nil)
 
-        XCTAssertEqual(navigation.section, .macOS)
+        XCTAssertEqual(navigation.filter, .all)
         XCTAssertEqual(AppsBackupMatcher.compare(importedTwelve, with: installed).count, 12)
         XCTAssertEqual(AppsBackupMatcher.compare(importedTwelve, with: installed).filter { $0.status == .installed }.count, 10)
         XCTAssertEqual(AppsBackupMatcher.compare(importedTwelve, with: installed).filter { $0.status == .missing }.count, 2)
 
-        navigation.select(.packages)
-        XCTAssertEqual(navigation.section, .packages)
+        navigation.select(.homebrew)
+        XCTAssertEqual(navigation.filter, .homebrew)
         comparison.present(document: firstBackup, fileName: "/private/backup/first.json")
         XCTAssertEqual(comparison.imported?.fileName, "first.json")
         XCTAssertEqual(AppsBackupMatcher.compare(try XCTUnwrap(comparison.imported?.document), with: [item()]).map(\.status), [.missing])
-        XCTAssertEqual(navigation.section, .packages, "Presenting a sheet must leave the parent Apps tab selected.")
+        XCTAssertEqual(navigation.filter, .homebrew, "Presenting a sheet must leave the parent Apps filter selected.")
         comparison.close()
         XCTAssertNil(comparison.imported)
 
-        navigation.select(.macOS)
+        navigation.select(.applications)
         comparison.present(document: secondBackup, fileName: "/private/backup/second.json")
         XCTAssertEqual(comparison.imported?.fileName, "second.json")
         XCTAssertEqual(AppsBackupMatcher.compare(try XCTUnwrap(comparison.imported?.document), with: [item()]).map(\.status), [.missing])
-        XCTAssertEqual(navigation.section, .macOS)
+        XCTAssertEqual(navigation.filter, .applications)
         comparison.close()
         XCTAssertNil(comparison.imported)
-        XCTAssertEqual(navigation.section, .macOS)
+        XCTAssertEqual(navigation.filter, .applications)
     }
 
-    func testAppsNavigationOnlyContainsTheTwoInventorySections() {
-        var navigation = AppsBackupNavigationState()
-        XCTAssertEqual(AppsBackupNavigationState.Section.allCases, [.macOS, .packages])
-        navigation.select(.packages)
-        XCTAssertEqual(navigation.section, .packages)
-        navigation.select(.macOS)
-        XCTAssertEqual(navigation.section, .macOS)
+    func testAppsLibraryFiltersRemainIndependentFromComparisonPresentation() {
+        var navigation = AppsLibraryNavigationState()
+        XCTAssertEqual(AppsLibraryNavigationState.Filter.allCases, [.all, .applications, .homebrew])
+        navigation.select(.homebrew)
+        XCTAssertEqual(navigation.filter, .homebrew)
+        navigation.select(.applications)
+        XCTAssertEqual(navigation.filter, .applications)
     }
 
     func testComparisonStateReplacesThePriorImport() throws {
