@@ -112,4 +112,39 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains("backupStore.readBackup(from: url)"))
         XCTAssertTrue(source.contains("enum AppsAdaptiveGridPolicy"))
     }
+
+    func testAppsApprovedLayoutUsesSharedNativeToolbarAndCompactPageHeader() throws {
+        let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
+        let contentView = try String(contentsOf: sources.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("ContentView.swift"), encoding: .utf8)
+
+        XCTAssertTrue(contentView.contains("ToolbarItem(placement: .navigation)"))
+        XCTAssertTrue(contentView.contains("NSApp.applicationIconImage"))
+        XCTAssertTrue(contentView.contains(".toolbarBackground(.visible, for: .windowToolbar)"))
+        XCTAssertTrue(source.contains("ToolbarItem(placement: .principal)"))
+        XCTAssertTrue(source.contains("ToolbarItemGroup(placement: .primaryAction)"))
+        XCTAssertTrue(source.contains(".accessibilityIdentifier(\"apps.toolbar.search\")"))
+        XCTAssertTrue(source.contains("private var pageHeader: some View"))
+        XCTAssertTrue(source.contains("apps.subtitle"))
+        XCTAssertTrue(source.contains("apps.inventorySummary"))
+        XCTAssertTrue(source.contains("apps.backup.exportCompact"))
+        XCTAssertTrue(source.contains("apps.backup.importCompact"))
+        XCTAssertFalse(source.contains("apps.count.shown"))
+        XCTAssertTrue(source.contains("apps.count.foundApplications"))
+        XCTAssertTrue(source.contains("apps.count.foundPackages"))
+    }
+
+    func testApprovedAppsLayoutStringsStayAlignedInRussianAndEnglish() throws {
+        let resources = sources.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources")
+        let ru = try String(contentsOf: resources.appendingPathComponent("ru.lproj/Localizable.strings"), encoding: .utf8)
+        let en = try String(contentsOf: resources.appendingPathComponent("en.lproj/Localizable.strings"), encoding: .utf8)
+
+        for key in ["apps.subtitle", "apps.metric.applications", "apps.metric.formula", "apps.metric.cask",
+                    "apps.count.foundApplications", "apps.count.foundPackages", "apps.count.filtered",
+                    "apps.backup.exportCompact", "apps.backup.importCompact", "apps.cask.filter.allCount",
+                    "apps.cask.filter.linkedCount", "apps.cask.filter.standaloneCount"] {
+            XCTAssertTrue(ru.contains("\"\(key)\" ="), "Missing Russian localization for \(key)")
+            XCTAssertTrue(en.contains("\"\(key)\" ="), "Missing English localization for \(key)")
+        }
+        XCTAssertTrue(ru.contains("\"apps.title\" = \"Программы\";"))
+    }
 }

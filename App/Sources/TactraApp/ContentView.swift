@@ -50,6 +50,17 @@ struct ContentView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                HStack(spacing: 8) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().scaledToFit().frame(width: 24, height: 24)
+                        .accessibilityHidden(true)
+                    Text("SiloWell").font(.headline)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("SiloWell")
+            }
+        }
         .background(Color.clear)
         .toolbarBackground(.visible, for: .windowToolbar)
         .frame(minWidth: 660, minHeight: 500)

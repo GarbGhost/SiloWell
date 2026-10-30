@@ -61,7 +61,7 @@ final class LocalizationTests: XCTestCase {
         let en = Locale(identifier: "en")
         let ru = Locale(identifier: "ru")
         XCTAssertEqual(SiloWellLocalization.text("apps.title", locale: en), "Apps")
-        XCTAssertEqual(SiloWellLocalization.text("apps.title", locale: ru), "Приложения")
+        XCTAssertEqual(SiloWellLocalization.text("apps.title", locale: ru), "Программы")
         XCTAssertEqual(SiloWellLocalization.text("apps.search", locale: en), "Search installed software")
         XCTAssertEqual(SiloWellLocalization.text("apps.search", locale: ru), "Поиск программ")
         XCTAssertEqual(SiloWellLocalization.text("apps.section.formula", locale: en), "Homebrew Formula")

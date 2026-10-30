@@ -394,6 +394,13 @@
 "sidebar.hide" = "Hide sidebar";
 "sidebar.show" = "Show sidebar";
 "apps.title" = "Apps";
+"apps.subtitle" = "Installed applications and packages on your Mac";
+"apps.metric.applications" = "Apps";
+"apps.metric.formula" = "Formula";
+"apps.metric.cask" = "Cask";
+"apps.count.foundApplications" = "Found %d applications";
+"apps.count.foundPackages" = "Found %d packages";
+"apps.count.filtered" = "Showing %d of %d";
 "apps.count" = "%d inventory entries";
 "apps.count.shown" = "Showing %d of %d";
 "apps.row.number" = "No. %d";
@@ -439,6 +446,8 @@
 /* Apps backup and comparison */
 "apps.backup.export" = "Create apps and packages ZIP backup";
 "apps.backup.import" = "Load app list";
+"apps.backup.exportCompact" = "ZIP backup";
+"apps.backup.importCompact" = "Import list";
 "apps.backup.hint" = "Names, versions, identifiers, and installation sources are saved. Software and its data are not copied.";
 "apps.backup.saved" = "App list saved.";
 "apps.backup.savedPartial" = "ZIP backup saved. Check source warnings; some inventory may have been unavailable.";
@@ -493,6 +502,9 @@
 "apps.cask.filter.all" = "All";
 "apps.cask.filter.linked" = "Linked apps";
 "apps.cask.filter.standalone" = "Standalone";
+"apps.cask.filter.allCount" = "All · %d";
+"apps.cask.filter.linkedCount" = "Linked · %d";
+"apps.cask.filter.standaloneCount" = "Standalone · %d";
 "apps.cask.linked" = "Linked app";
 "apps.cask.standalone" = "Standalone package";
 "apps.cask.showApplication" = "App details";

@@ -393,7 +393,14 @@
 "history.sortColumnHint" = "Нажмите, чтобы сортировать по этому столбцу";
 "sidebar.hide" = "Скрыть боковую панель";
 "sidebar.show" = "Показать боковую панель";
-"apps.title" = "Приложения";
+"apps.title" = "Программы";
+"apps.subtitle" = "Установленные приложения и пакеты на вашем Mac";
+"apps.metric.applications" = "Приложения";
+"apps.metric.formula" = "Formula";
+"apps.metric.cask" = "Cask";
+"apps.count.foundApplications" = "Найдено %d приложений";
+"apps.count.foundPackages" = "Найдено %d пакетов";
+"apps.count.filtered" = "Показано %d из %d";
 "apps.count" = "Всего записей: %d";
 "apps.count.shown" = "Показано %d из %d";
 "apps.row.number" = "№ %d";
@@ -439,6 +446,8 @@
 /* Apps backup and comparison */
 "apps.backup.export" = "Создать ZIP-копию приложений и пакетов";
 "apps.backup.import" = "Загрузить список приложений";
+"apps.backup.exportCompact" = "ZIP-копия";
+"apps.backup.importCompact" = "Импорт списка";
 "apps.backup.hint" = "Сохраняются имена, версии, идентификаторы и источники установки. Программы и их данные не копируются.";
 "apps.backup.saved" = "Список приложений сохранён.";
 "apps.backup.savedPartial" = "ZIP-копия сохранена. Проверьте предупреждения источников: часть каталога могла быть недоступна.";
@@ -493,6 +502,9 @@
 "apps.cask.filter.all" = "Все";
 "apps.cask.filter.linked" = "Связанные приложения";
 "apps.cask.filter.standalone" = "Отдельные пакеты";
+"apps.cask.filter.allCount" = "Все · %d";
+"apps.cask.filter.linkedCount" = "Связанные · %d";
+"apps.cask.filter.standaloneCount" = "Отдельные · %d";
 "apps.cask.linked" = "Связано с приложением";
 "apps.cask.standalone" = "Отдельный пакет";
 "apps.cask.showApplication" = "Сведения о приложении";

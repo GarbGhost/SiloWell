@@ -36,9 +36,13 @@ struct AppsView: View {
                                       filter: caskFilter, sort: sortOrder)
     }
 
+    private var applicationCount: Int { inventory.items.filter { $0.kind == .macOSApplication }.count }
+    private var formulaCount: Int { inventory.items.filter { $0.kind == .homebrewFormula }.count }
+    private var caskCounts: AppsCaskInventoryCounts { AppsCaskInventoryCounts.count(inventory.items) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            fixedControls
+            pageHeader
             if !inventory.issues.isEmpty { issuesIndicator }
             GeometryReader { geometry in
                 ZStack(alignment: .topLeading) {
@@ -60,7 +64,49 @@ struct AppsView: View {
             }
         }
         .padding(14)
-        .navigationTitle(SiloWellLocalization.text("apps.title", locale: locale))
+        .navigationTitle("")
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField(SiloWellLocalization.text("apps.search", locale: locale), text: $searchText)
+                        .textFieldStyle(.plain)
+                        .frame(minWidth: 150, idealWidth: 300, maxWidth: 420)
+                        .accessibilityLabel(SiloWellLocalization.text("apps.search", locale: locale))
+                        .accessibilityIdentifier("apps.search")
+                        .keyboardShortcut("f", modifiers: [.command])
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityIdentifier("apps.toolbar.search")
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                if navigation.filter != .homebrew {
+                    Picker(SiloWellLocalization.text("apps.viewMode", locale: locale), selection: $displayMode) {
+                        Image(systemName: "square.grid.2x2").tag(AppsLibraryDisplayMode.grid)
+                        Image(systemName: "list.bullet").tag(AppsLibraryDisplayMode.list)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 88)
+                    .accessibilityLabel(SiloWellLocalization.text("apps.viewMode", locale: locale))
+                    .accessibilityIdentifier("apps.viewMode")
+                }
+                Picker(SiloWellLocalization.text("apps.sort", locale: locale), selection: $sortOrder) {
+                    Text(SiloWellLocalization.text("apps.sort.name", locale: locale)).tag(AppsLibrarySortOrder.name)
+                    Text(SiloWellLocalization.text("apps.sort.source", locale: locale)).tag(AppsLibrarySortOrder.source)
+                }
+                .frame(width: 150)
+                .accessibilityLabel(SiloWellLocalization.text("apps.sort", locale: locale))
+                .accessibilityIdentifier("apps.sort")
+                Button { inventory.refresh(locale: locale) } label: {
+                    Label(SiloWellLocalization.text("apps.refresh", locale: locale), systemImage: "arrow.clockwise")
+                }
+                .help(SiloWellLocalization.text("apps.refresh", locale: locale))
+                .accessibilityLabel(SiloWellLocalization.text("apps.refresh", locale: locale))
+                .disabled(inventory.isLoading)
+            }
+        }
         .sheet(item: $comparisonState.imported) { imported in
             AppsBackupResultsView(
                 document: imported.document,
@@ -81,56 +127,32 @@ struct AppsView: View {
         .onDisappear { inventory.cancelRefresh() }
     }
 
-    private var fixedControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Picker(SiloWellLocalization.text("apps.sections", locale: locale), selection: Binding(
-                get: { navigation.filter }, set: { navigation.select($0) }
-            )) {
-                Text(SiloWellLocalization.text("apps.filter.all", locale: locale)).tag(AppsLibraryNavigationState.Filter.all)
-                Text(SiloWellLocalization.text("apps.filter.applications", locale: locale)).tag(AppsLibraryNavigationState.Filter.applications)
-                Text(SiloWellLocalization.text("apps.filter.homebrew", locale: locale)).tag(AppsLibraryNavigationState.Filter.homebrew)
-            }
-            .pickerStyle(.segmented)
-            .accessibilityLabel(SiloWellLocalization.text("apps.sections", locale: locale))
-            .accessibilityIdentifier("apps.sections")
-
-            HStack(spacing: 8) {
-                TextField(SiloWellLocalization.text("apps.search", locale: locale), text: $searchText)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel(SiloWellLocalization.text("apps.search", locale: locale))
-                    .accessibilityIdentifier("apps.search")
-                Button { inventory.refresh(locale: locale) } label: { Label("apps.refresh", systemImage: "arrow.clockwise") }
-                    .labelStyle(.iconOnly).help(SiloWellLocalization.text("apps.refresh", locale: locale))
-                    .accessibilityLabel(SiloWellLocalization.text("apps.refresh", locale: locale)).disabled(inventory.isLoading)
-            }
-
-            HStack(spacing: 8) {
-                if navigation.filter != .homebrew {
-                    Picker(SiloWellLocalization.text("apps.viewMode", locale: locale), selection: $displayMode) {
-                        Label(SiloWellLocalization.text("apps.view.grid", locale: locale), systemImage: "square.grid.2x2")
-                            .tag(AppsLibraryDisplayMode.grid)
-                        Label(SiloWellLocalization.text("apps.view.list", locale: locale), systemImage: "list.bullet")
-                            .tag(AppsLibraryDisplayMode.list)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 180)
-                    .accessibilityLabel(SiloWellLocalization.text("apps.viewMode", locale: locale))
-                    .accessibilityIdentifier("apps.viewMode")
+    private var pageHeader: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 18) {
+                    titleBlock
+                    Spacer(minLength: 8)
+                    backupButtons
                 }
-                Picker(SiloWellLocalization.text("apps.sort", locale: locale), selection: $sortOrder) {
-                    Text(SiloWellLocalization.text("apps.sort.name", locale: locale)).tag(AppsLibrarySortOrder.name)
-                    Text(SiloWellLocalization.text("apps.sort.source", locale: locale)).tag(AppsLibrarySortOrder.source)
+                VStack(alignment: .leading, spacing: 10) {
+                    titleBlock
+                    backupButtons
                 }
-                .frame(maxWidth: 190)
-                .accessibilityLabel(SiloWellLocalization.text("apps.sort", locale: locale))
-                Spacer(minLength: 0)
             }
 
             ViewThatFits(in: .horizontal) {
-                HStack { backupButtons }
-                VStack(alignment: .leading, spacing: 6) { backupButtons }
+                HStack(alignment: .center, spacing: 14) {
+                    filterPicker
+                    Spacer(minLength: 0)
+                    inventorySummary
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    filterPicker
+                    inventorySummary
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+
             if let backupResultKey {
                 Text(SiloWellLocalization.text(backupResultKey, locale: locale))
                     .font(.caption).foregroundStyle(.secondary)
@@ -139,10 +161,68 @@ struct AppsView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(SiloWellLocalization.text("apps.title", locale: locale))
+                .font(.largeTitle.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(SiloWellLocalization.text("apps.subtitle", locale: locale))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("apps.pageHeading")
+    }
+
+    private var filterPicker: some View {
+        Picker(SiloWellLocalization.text("apps.sections", locale: locale), selection: Binding(
+                get: { navigation.filter }, set: { navigation.select($0) }
+            )) {
+                Text(SiloWellLocalization.text("apps.filter.all", locale: locale)).tag(AppsLibraryNavigationState.Filter.all)
+                Text(SiloWellLocalization.text("apps.filter.applications", locale: locale)).tag(AppsLibraryNavigationState.Filter.applications)
+                Text(SiloWellLocalization.text("apps.filter.homebrew", locale: locale)).tag(AppsLibraryNavigationState.Filter.homebrew)
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 340)
+            .accessibilityLabel(SiloWellLocalization.text("apps.sections", locale: locale))
+            .accessibilityIdentifier("apps.sections")
+    }
+
+    private var inventorySummary: some View {
+        HStack(spacing: 8) {
+            summaryCard(titleKey: "apps.metric.applications", count: applicationCount, symbol: "app.badge", tint: .blue)
+            summaryCard(titleKey: "apps.metric.formula", count: formulaCount, symbol: "shippingbox", tint: .green)
+            summaryCard(titleKey: "apps.metric.cask", count: caskCounts.installed, symbol: "shippingbox.fill", tint: .orange)
+        }
+        .accessibilityIdentifier("apps.inventorySummary")
+    }
+
+    private func summaryCard(titleKey: String, count: Int, symbol: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Image(systemName: symbol).font(.callout.weight(.semibold)).foregroundStyle(tint)
+            Text(count, format: .number).font(.title3.weight(.semibold).monospacedDigit())
+            Text(SiloWellLocalization.text(titleKey, locale: locale))
+                .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(minWidth: 72, maxWidth: 94, minHeight: 66, alignment: .leading)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(count), \(SiloWellLocalization.text(titleKey, locale: locale))")
+    }
+
     @ViewBuilder private var backupButtons: some View {
-        Button(SiloWellLocalization.text("apps.backup.export", locale: locale), action: exportBackup)
+        Button { exportBackup() } label: {
+            Label(SiloWellLocalization.text("apps.backup.exportCompact", locale: locale), systemImage: "archivebox")
+        }
+        .help(SiloWellLocalization.text("apps.backup.export", locale: locale))
             .disabled(!inventory.hasLoaded || inventory.isLoading)
-        Button(SiloWellLocalization.text("apps.backup.import", locale: locale), action: importBackup)
+        Button { importBackup() } label: {
+            Label(SiloWellLocalization.text("apps.backup.importCompact", locale: locale), systemImage: "square.and.arrow.down")
+        }
+        .help(SiloWellLocalization.text("apps.backup.import", locale: locale))
             .disabled(!inventory.hasLoaded || inventory.isLoading)
     }
 
@@ -167,7 +247,7 @@ struct AppsView: View {
     private func applicationSection(width: CGFloat, filter: AppsLibraryNavigationState.Filter) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeading("apps.section.macos", count: visibleApplications.count,
-                           total: inventory.items.filter { $0.kind == .macOSApplication }.count)
+                           total: applicationCount, package: false)
             if inventory.isLoading && inventory.items.isEmpty {
                 ProgressView(SiloWellLocalization.text("apps.loading", locale: locale))
             } else if visibleApplications.isEmpty {
@@ -193,7 +273,7 @@ struct AppsView: View {
     private func formulaSection(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             sectionHeading("apps.section.formula", count: visibleFormulae.count,
-                           total: inventory.items.filter { $0.kind == .homebrewFormula }.count)
+                           total: formulaCount, package: true)
             if let issue = inventory.issues.first(where: { $0.kind == .homebrewFormula }) {
                 Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -216,25 +296,29 @@ struct AppsView: View {
 
     private func caskSection(width: CGFloat, presentingFilter: AppsLibraryNavigationState.Filter) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(SiloWellLocalization.text("apps.section.cask", locale: locale))
-                .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale),
-                        visibleCasks.count, AppsCaskInventoryCounts.count(inventory.items).installed))
-                .font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+            HStack(alignment: .firstTextBaseline) {
+                Text(SiloWellLocalization.text("apps.section.cask", locale: locale))
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 6)
+                Text(countText(count: visibleCasks.count, total: caskCounts.installed, package: true))
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("apps.cask.foundCount")
+            }
             Text(String(format: SiloWellLocalization.text("apps.source.caskCount", locale: locale),
-                        AppsCaskInventoryCounts.count(inventory.items).installed,
-                        AppsCaskInventoryCounts.count(inventory.items).linkedToApplications,
-                        AppsCaskInventoryCounts.count(inventory.items).listedSeparately))
+                        caskCounts.installed, caskCounts.linkedToApplications, caskCounts.listedSeparately))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("apps.cask.counts")
             Picker(SiloWellLocalization.text("apps.cask.filter", locale: locale), selection: $caskFilter) {
-                Text(SiloWellLocalization.text("apps.cask.filter.all", locale: locale)).tag(AppsCaskFilter.all)
-                Text(SiloWellLocalization.text("apps.cask.filter.linked", locale: locale)).tag(AppsCaskFilter.linked)
-                Text(SiloWellLocalization.text("apps.cask.filter.standalone", locale: locale)).tag(AppsCaskFilter.standalone)
+                Text(String(format: SiloWellLocalization.text("apps.cask.filter.allCount", locale: locale), caskCounts.installed))
+                    .tag(AppsCaskFilter.all)
+                Text(String(format: SiloWellLocalization.text("apps.cask.filter.linkedCount", locale: locale), caskCounts.linkedToApplications))
+                    .tag(AppsCaskFilter.linked)
+                Text(String(format: SiloWellLocalization.text("apps.cask.filter.standaloneCount", locale: locale), caskCounts.listedSeparately))
+                    .tag(AppsCaskFilter.standalone)
             }
             .pickerStyle(.segmented)
             .frame(maxWidth: 460)
@@ -262,13 +346,20 @@ struct AppsView: View {
         .accessibilityIdentifier("apps.packageGroup.homebrewCask")
     }
 
-    private func sectionHeading(_ key: String, count: Int, total: Int) -> some View {
+    private func sectionHeading(_ key: String, count: Int, total: Int, package: Bool) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(SiloWellLocalization.text(key, locale: locale)).font(.headline)
             Spacer()
-            Text(String(format: SiloWellLocalization.text("apps.count.shown", locale: locale), count, total))
+            Text(countText(count: count, total: total, package: package))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
+    }
+
+    private func countText(count: Int, total: Int, package: Bool) -> String {
+        if !searchText.isEmpty, count != total {
+            return String(format: SiloWellLocalization.text("apps.count.filtered", locale: locale), count, total)
+        }
+        return String(format: SiloWellLocalization.text(package ? "apps.count.foundPackages" : "apps.count.foundApplications", locale: locale), count)
     }
 
     private func applicationTile(_ item: AppsInventoryItem, ordinal: Int, filter: AppsLibraryNavigationState.Filter) -> some View {
