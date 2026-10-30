@@ -30,19 +30,49 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"apps.search\")"))
         XCTAssertTrue(source.contains("Image(nsImage: AppsIconCache.shared.icon(at: item.path))"))
         XCTAssertTrue(source.contains("AppsApplicationGridPolicy.columns(forContentWidth: width)"))
-        XCTAssertTrue(source.contains(".frame(width: 60, height: 60)"))
+        XCTAssertTrue(source.contains(".frame(width: 54, height: 54)"))
+        XCTAssertTrue(source.contains(".frame(maxWidth: 150, minHeight: 128"))
+        XCTAssertTrue(source.contains("Text(\"v\\(item.version)\")"))
+        XCTAssertTrue(source.contains(".lineLimit(2)"))
     }
 
-    func testFormulaAndCaskRemainCompactListsAndCaskCanBeFilteredByLink() throws {
+    func testFormulaAndCaskUseResponsiveCompactGridsAndCaskLinkFilter() throws {
         let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
-        XCTAssertTrue(source.contains("private var formulaSection"))
-        XCTAssertTrue(source.contains("private var caskSection"))
-        XCTAssertTrue(source.contains("LazyVStack(alignment: .leading, spacing: 2)"))
+        XCTAssertTrue(source.contains("private func formulaSection(width: CGFloat)"))
+        XCTAssertTrue(source.contains("private func caskSection(width: CGFloat, presentingFilter: AppsLibraryNavigationState.Filter)"))
+        XCTAssertTrue(source.contains("AppsFormulaGridPolicy.columns(forContentWidth: width)"))
+        XCTAssertTrue(source.contains("AppsCaskGridPolicy.columns(forContentWidth: width)"))
+        XCTAssertTrue(source.contains("formulaTile(item, ordinal: index + 1)"))
+        let formulaTile = try XCTUnwrap(source.range(of: "private func formulaTile"))
+        let caskTile = try XCTUnwrap(source.range(of: "private func caskTile", range: formulaTile.lowerBound..<source.endIndex))
+        let formulaSource = source[formulaTile.lowerBound..<caskTile.lowerBound]
+        XCTAssertEqual(formulaSource.components(separatedBy: "Text(item.displayName)").count - 1, 1)
+        XCTAssertFalse(formulaSource.contains("managerIdentifier ?? item.path"))
+        XCTAssertTrue(source.contains("caskTile(item, ordinal: index + 1, presentingFilter: presentingFilter)"))
         XCTAssertTrue(source.contains("AppsCaskFilter.linked"))
         XCTAssertTrue(source.contains("AppsCaskFilter.standalone"))
         XCTAssertTrue(source.contains("AppsLibraryPresentation.linkedApplication(for: item, in: inventory.items)"))
-        XCTAssertTrue(source.contains("apps.cask.showApplication"))
+        XCTAssertTrue(source.contains("Image(systemName: \"info.circle\")"))
         XCTAssertTrue(source.contains("apps.cask.counts"))
+        XCTAssertTrue(source.contains("Text(SiloWellLocalization.text(\"apps.section.cask\", locale: locale))"))
+        XCTAssertTrue(source.contains("apps.source.caskCount"))
+        XCTAssertTrue(source.contains(".pickerStyle(.segmented)"))
+    }
+
+    func testApplicationDetailsUseCompactDismissiblePopoversAndTruthfulSource() throws {
+        let source = try String(contentsOf: sources.appendingPathComponent("AppsView.swift"), encoding: .utf8)
+        XCTAssertFalse(source.contains(".sheet(item: $selectedApplication)"))
+        XCTAssertGreaterThanOrEqual(source.components(separatedBy: ".popover(isPresented: detailsPresented(for:").count - 1, 3)
+        XCTAssertTrue(source.contains("private func detailsPresented(for item: AppsInventoryItem, in filter: AppsLibraryNavigationState.Filter)"))
+        XCTAssertTrue(source.contains("Image(systemName: \"xmark.circle.fill\")"))
+        XCTAssertTrue(source.contains(".keyboardShortcut(.cancelAction)"))
+        XCTAssertTrue(source.contains("apps.applicationDetails.close"))
+        XCTAssertTrue(source.contains("selectedApplication = nil"))
+        XCTAssertTrue(source.contains("navigation.filter == filter && selectedApplication?.id == item.id"))
+        XCTAssertTrue(source.contains("confirmedSourceDescription(item)"))
+        XCTAssertTrue(source.contains("apps.details.sourceUnknown"))
+        XCTAssertFalse(source.contains("return AppsInventoryPresentation.displayPath(item.path, relativeTo: item.sourcePath)"))
+        XCTAssertTrue(source.contains("apps.details.close"))
     }
 
     func testPackageErrorsRemainVisibleAndNoNPMUIIsReintroduced() throws {

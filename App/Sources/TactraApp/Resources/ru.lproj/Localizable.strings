@@ -499,7 +499,9 @@
 "apps.details.openHint" = "Показать версию, расположение, Bundle ID и подтверждённый источник";
 "apps.details.bundleID" = "Bundle ID";
 "apps.details.location" = "Расположение";
-"apps.details.source" = "Подтверждённый источник";
+"apps.details.source" = "Источник установки";
+"apps.details.sourceUnknown" = "Не подтверждён";
+"apps.details.close" = "Закрыть";
 "apps.details.managerID" = "Идентификатор пакета Homebrew";
 "apps.package.none" = "Пакеты не найдены";
 "apps.backup.installedGroup" = "Установлено (%d)";

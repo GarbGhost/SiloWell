@@ -499,7 +499,9 @@
 "apps.details.openHint" = "Show version, location, Bundle ID, and confirmed source";
 "apps.details.bundleID" = "Bundle ID";
 "apps.details.location" = "Location";
-"apps.details.source" = "Confirmed source";
+"apps.details.source" = "Installation source";
+"apps.details.sourceUnknown" = "Not confirmed";
+"apps.details.close" = "Close";
 "apps.details.managerID" = "Homebrew package ID";
 "apps.package.none" = "No packages found";
 "apps.backup.installedGroup" = "Installed (%d)";
