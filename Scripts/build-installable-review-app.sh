@@ -18,6 +18,13 @@ SECURITY="$BUILD/Security"
 : "${SILOWELL_BUILD_NUMBER:?Set SILOWELL_BUILD_NUMBER explicitly (a positive integer)}"
 VERSION="$SILOWELL_VERSION"
 BUILD_NUMBER="$SILOWELL_BUILD_NUMBER"
+CONFIGURATION="${SILOWELL_CONFIGURATION:-release}"
+DISPLAY_NAME="${SILOWELL_DISPLAY_NAME:-SiloWell}"
+SYNTHETIC_APPS_REVIEW="${SILOWELL_APPS_SYNTHETIC_REVIEW:-0}"
+if [[ "$CONFIGURATION" != "release" && "$CONFIGURATION" != "debug" ]]; then
+  print -u2 "Invalid SILOWELL_CONFIGURATION '$CONFIGURATION'; expected debug or release"
+  exit 2
+fi
 if [[ ! "$VERSION" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]]; then
   print -u2 "Invalid SILOWELL_VERSION '$VERSION'; expected numeric MAJOR.MINOR.PATCH"
   exit 2
@@ -46,10 +53,10 @@ swift build \
   --config-path "$CONFIG" \
   --security-path "$SECURITY" \
   --triple arm64-apple-macosx13.0 \
-  --configuration release \
+  --configuration "$CONFIGURATION" \
   --product Tactra
 
-BIN_DIR="$(swift build --package-path "$ROOT/App" --scratch-path "$SCRATCH" --cache-path "$CACHE" --config-path "$CONFIG" --security-path "$SECURITY" --triple arm64-apple-macosx13.0 --configuration release --show-bin-path)"
+BIN_DIR="$(swift build --package-path "$ROOT/App" --scratch-path "$SCRATCH" --cache-path "$CACHE" --config-path "$CONFIG" --security-path "$SECURITY" --triple arm64-apple-macosx13.0 --configuration "$CONFIGURATION" --show-bin-path)"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Engine"
 cp "$BIN_DIR/Tactra" "$APP/Contents/MacOS/Tactra"
 ditto "$BIN_DIR/Tactra_TactraApp.bundle" "$APP/Contents/Resources/Tactra_TactraApp.bundle"
@@ -77,8 +84,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>Tactra</string>
   <key>CFBundleIdentifier</key><string>com.tactra.app</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>SiloWell</string>
-  <key>CFBundleDisplayName</key><string>SiloWell</string>
+  <key>CFBundleName</key><string>$DISPLAY_NAME</string>
+  <key>CFBundleDisplayName</key><string>$DISPLAY_NAME</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
@@ -92,9 +99,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 chmod 755 "$APP/Contents/MacOS/Tactra"
+if [[ "$SYNTHETIC_APPS_REVIEW" == "1" ]]; then
+  /usr/libexec/PlistBuddy -c 'Add :SiloWellAppsSyntheticReview bool true' "$APP/Contents/Info.plist"
+fi
 plutil -lint "$APP/Contents/Info.plist"
 codesign --force --deep --sign - --timestamp=none "$APP"
 codesign --verify --deep --strict "$APP"
 PYTHONDONTWRITEBYTECODE=1 python3 -B "$ROOT/Scripts/verify-review-bundle.py" "$APP" --version "$VERSION" --build "$BUILD_NUMBER" > "$BUILD/bundle-verification.json"
-"$APP/Contents/MacOS/Tactra" --diagnose-launch --downloads-test-mode > "$BUILD/launch-diagnostics.json"
+DIAGNOSTIC_ARGS=(--diagnose-launch --downloads-test-mode)
+if [[ "$SYNTHETIC_APPS_REVIEW" == "1" ]]; then
+  DIAGNOSTIC_ARGS+=(--apps-synthetic-review)
+fi
+"$APP/Contents/MacOS/Tactra" "${DIAGNOSTIC_ARGS[@]}" > "$BUILD/launch-diagnostics.json"
 print "Built and verified: $APP"

@@ -66,8 +66,8 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(SiloWellLocalization.text("apps.search", locale: ru), "Поиск программ")
         XCTAssertEqual(SiloWellLocalization.text("apps.section.formula", locale: en), "Homebrew Formula")
         XCTAssertEqual(SiloWellLocalization.text("apps.section.formula", locale: ru), "Формулы Homebrew")
-        XCTAssertEqual(SiloWellLocalization.text("apps.section.cask", locale: ru), "Пакеты Homebrew Cask")
-        XCTAssertEqual(SiloWellLocalization.text("apps.section.cask", locale: en), "Homebrew Cask Packages")
+        XCTAssertEqual(SiloWellLocalization.text("apps.section.cask", locale: ru), "Homebrew Cask")
+        XCTAssertEqual(SiloWellLocalization.text("apps.section.cask", locale: en), "Homebrew Cask")
         XCTAssertEqual(SiloWellLocalization.text("apps.backup.error.invalidArchive", locale: en), "The ZIP archive is damaged or has an invalid structure.")
         XCTAssertEqual(SiloWellLocalization.text("apps.backup.error.invalidArchive", locale: ru), "ZIP-архив повреждён или содержит недопустимую структуру.")
         XCTAssertEqual(SiloWellLocalization.text("apps.source.unavailable", locale: ru), "Не удалось проверить")
@@ -79,6 +79,27 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(String(format: SiloWellLocalization.text("apps.row.number", locale: ru), 3), "№ 3")
         XCTAssertEqual(String(format: SiloWellLocalization.text("apps.version", locale: en), "1.2"), "v1.2")
         XCTAssertEqual(String(format: SiloWellLocalization.text("apps.version", locale: ru), "1.2"), "версия 1.2")
+    }
+
+    func testHomebrewStatusCardLabelsResolveInEnglishAndRussian() {
+        let en = Locale(identifier: "en")
+        let ru = Locale(identifier: "ru")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.description", locale: ru), "Нужен для установки и восстановления программ.")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.description", locale: en), "Needed to install and restore apps.")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.status.ready", locale: ru), "Установлен / Готов")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.status.ready", locale: en), "Installed / Ready")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.status.missing", locale: ru), "Не установлен")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.status.missing", locale: en), "Not installed")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.status.broken", locale: ru), "Ошибка Homebrew")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.status.broken", locale: en), "Homebrew error")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.install", locale: ru), "Установить Homebrew")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.install", locale: en), "Install Homebrew")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.cancel", locale: ru), "Отменить")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.cancel", locale: en), "Cancel")
+        XCTAssertTrue(SiloWellLocalization.text("apps.homebrew.install.unavailable", locale: ru).contains("находится в разработке"))
+        XCTAssertTrue(SiloWellLocalization.text("apps.homebrew.install.unavailable", locale: en).contains("in development"))
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.install.error.network", locale: ru), "Симуляция: сеть недоступна. Можно безопасно повторить попытку.")
+        XCTAssertEqual(SiloWellLocalization.text("apps.homebrew.install.error.network", locale: en), "Simulation: network unavailable. You can safely retry.")
     }
 
     func testLibraryFiltersAndComparisonSheetHaveEnglishAndRussianLabels() {

@@ -294,16 +294,17 @@ final class AppsPackageInventoryTests: XCTestCase {
         XCTAssertEqual(result.issues.count, 2)
     }
 
-    func testSyntheticModeNeverResolvesOrRunsRealPackageManagers() {
+    func testTestModePreservesApplicationsWithoutSyntheticPackageFallback() {
+        let application = app()
         let reader = AppsPackageManagerReader(
             isTestMode: true,
             brewExecutable: URL(fileURLWithPath: "/must-not-use/brew"),
             commandRunner: { _, _, _, _, _ in XCTFail("Synthetic test mode called a real command"); return .success("{}") }
         )
-        let result = reader.scan()
+        let result = reader.scan(applicationItems: [application])
         XCTAssertTrue(result.issues.isEmpty)
-        XCTAssertEqual(Set(result.items.map(\.kind)), [.homebrewFormula, .homebrewCask])
-        XCTAssertTrue(result.items.allSatisfy { $0.path.hasPrefix("package://") })
+        XCTAssertEqual(result.items, [application])
+        XCTAssertFalse(result.items.contains { $0.kind == .homebrewFormula || $0.kind == .homebrewCask })
     }
 
     func testInvalidHomebrewJSONAndFailedCommandsAreWarningsNotMissingEntries() {

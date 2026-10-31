@@ -5,6 +5,7 @@ struct TactraLaunchConfiguration {
     static let reviewKey = "SiloWellReviewBuild"
     static let diagnosticsArgument = "--diagnose-launch"
     static let realAppsInventoryReviewArgument = "--apps-real-inventory-review"
+    static let syntheticAppsReviewArgument = "--apps-synthetic-review"
     static let current = Result {
         try resolve(arguments: CommandLine.arguments, bundleURL: Bundle.main.bundleURL,
                     info: Bundle.main.infoDictionary ?? [:])
@@ -13,6 +14,7 @@ struct TactraLaunchConfiguration {
     let isIsolatedTest: Bool
     let isReviewBuild: Bool
     let isAppsRealInventoryReview: Bool
+    let isAppsSyntheticReview: Bool
     let projectRoot: URL
 
     static func resolve(
@@ -26,8 +28,13 @@ struct TactraLaunchConfiguration {
         guard !arguments.contains(where: {
             $0.hasPrefix(realAppsInventoryReviewArgument) && $0 != realAppsInventoryReviewArgument
         }) else { throw LaunchError.invalidRealAppsArgument }
+        guard !arguments.contains(where: {
+            $0.hasPrefix(syntheticAppsReviewArgument) && $0 != syntheticAppsReviewArgument
+        }) else { throw LaunchError.invalidSyntheticAppsArgument }
         let requestsRealAppsReview = arguments.contains(realAppsInventoryReviewArgument)
-        guard !(requestsRealAppsReview && arguments.contains(DownloadsRuntimeContext.testModeArgument)) else {
+        let requestsSyntheticAppsReview = arguments.contains(syntheticAppsReviewArgument)
+        guard !(requestsRealAppsReview && arguments.contains(DownloadsRuntimeContext.testModeArgument)),
+              !(requestsRealAppsReview && requestsSyntheticAppsReview) else {
             throw LaunchError.conflictingModes
         }
 
@@ -40,6 +47,10 @@ struct TactraLaunchConfiguration {
         // A marked review copied outside the sandbox must fail closed.
         guard !markedReview || sandboxIndex != nil else { throw LaunchError.reviewOutsideSandbox }
         guard !requestsRealAppsReview || sandboxIndex != nil else { throw LaunchError.realAppsReviewOutsideSandbox }
+        guard !requestsSyntheticAppsReview
+                || (sandboxIndex != nil && markedReview && info["SiloWellAppsSyntheticReview"] as? Bool == true) else {
+            throw LaunchError.syntheticAppsReviewOutsideSandbox
+        }
         let isolated = markedReview || sandboxIndex != nil
             || arguments.contains(DownloadsRuntimeContext.testModeArgument) || requestsRealAppsReview
         let project: URL
@@ -54,18 +65,22 @@ struct TactraLaunchConfiguration {
         }
         return Self(isIsolatedTest: isolated, isReviewBuild: markedReview || sandboxIndex != nil,
                     isAppsRealInventoryReview: requestsRealAppsReview,
+                    isAppsSyntheticReview: requestsSyntheticAppsReview,
                     projectRoot: project.standardizedFileURL)
     }
 
     enum LaunchError: LocalizedError {
-        case invalidTestArgument, invalidRealAppsArgument, conflictingModes, reviewOutsideSandbox, realAppsReviewOutsideSandbox
+        case invalidTestArgument, invalidRealAppsArgument, invalidSyntheticAppsArgument, conflictingModes
+        case reviewOutsideSandbox, realAppsReviewOutsideSandbox, syntheticAppsReviewOutsideSandbox
         var errorDescription: String? {
             switch self {
             case .invalidTestArgument: "Некорректный аргумент --downloads-test-mode. Запуск отменён."
             case .invalidRealAppsArgument: "Некорректный аргумент --apps-real-inventory-review. Запуск отменён."
+            case .invalidSyntheticAppsArgument: "Некорректный аргумент --apps-synthetic-review. Запуск отменён."
             case .conflictingModes: "Выберите только один режим Apps: синтетический или обзор реального инвентаря."
             case .reviewOutsideSandbox: "Review-сборку можно запускать только внутри Tests/DownloadsSandbox."
             case .realAppsReviewOutsideSandbox: "Обзор реальных Apps доступен только в review-сборке из Tests/DownloadsSandbox."
+            case .syntheticAppsReviewOutsideSandbox: "Синтетический Apps-каталог доступен только в review-сборке внутри Tests/DownloadsSandbox."
             }
         }
     }
@@ -89,9 +104,12 @@ enum TactraLaunchDiagnostics {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let payload: [String: Any] = [
             "guiStarted": false, "watcherStarted": false, "preferencesAccessed": false,
-            "mode": configuration.isAppsRealInventoryReview ? "appsRealInventoryReview" : (isolated ? "isolatedTest" : "regular"),
+            "mode": configuration.isAppsSyntheticReview ? "appsSyntheticReview"
+                : (configuration.isAppsRealInventoryReview ? "appsRealInventoryReview" : (isolated ? "isolatedTest" : "regular")),
             "reviewBuild": configuration.isReviewBuild,
             "appsScanned": false,
+            "appsSyntheticReview": configuration.isAppsSyntheticReview,
+            "appsSyntheticItemCount": configuration.isAppsSyntheticReview ? AppsSyntheticReviewCatalog.items.count : 0,
             "bundlePath": bundle.bundleURL.path,
             "version": bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
             "build": bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",

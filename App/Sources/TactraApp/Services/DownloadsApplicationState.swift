@@ -88,7 +88,8 @@ final class DownloadsApplicationState: ObservableObject {
         return "arrow.down.circle"
     }
 
-    init(context: DownloadsRuntimeContext?, appsRealInventoryReview: Bool = false) {
+    init(context: DownloadsRuntimeContext?, appsRealInventoryReview: Bool = false,
+         appsSyntheticReview: Bool = false) {
         self.context = context
         guard let context else {
             sandboxWatcher = nil
@@ -100,7 +101,8 @@ final class DownloadsApplicationState: ObservableObject {
         appsInventory = AppsInventoryModel(
             isTestMode: context.isIsolatedTest,
             sandboxRoot: context.sandboxRoot,
-            appsRealInventoryReview: appsRealInventoryReview
+            appsRealInventoryReview: appsRealInventoryReview,
+            appsSyntheticReview: appsSyntheticReview
         )
 
         let isolatedContext: DownloadsRuntimeContext?

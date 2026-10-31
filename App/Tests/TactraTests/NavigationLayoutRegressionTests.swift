@@ -42,13 +42,17 @@ final class NavigationLayoutRegressionTests: XCTestCase {
         XCTAssertFalse(content.contains("toolbar(removing: .sidebarToggle)"))
     }
 
-    func testWindowToolbarIsVisibleAndDownloadsKeepsOneVerticalScrollView() throws {
+    func testSharedTransparentWindowToolbarAndDownloadsKeepsOneVerticalScrollView() throws {
         let content = try String(contentsOf: sourceRoot.appendingPathComponent("ContentView.swift"), encoding: .utf8)
         let downloads = try String(contentsOf: sourceRoot.appendingPathComponent("Features/Downloads/DownloadsView.swift"), encoding: .utf8)
 
-        XCTAssertTrue(content.contains(".toolbarBackground(.visible, for: .windowToolbar)"))
+        XCTAssertTrue(content.contains(".toolbarBackground(.hidden, for: .windowToolbar)"))
         XCTAssertFalse(content.contains(".toolbarBackground(.ultraThinMaterial, for: .windowToolbar)"))
         XCTAssertTrue(downloads.contains(".navigationTitle(\"Downloads\")"))
         XCTAssertTrue(downloads.contains("ScrollView {\n            LazyVStack"))
+        let appDelegate = try String(contentsOf: sourceRoot.appendingPathComponent("TactraApp.swift"), encoding: .utf8)
+        XCTAssertTrue(appDelegate.contains("window.styleMask.insert(.fullSizeContentView)"))
+        XCTAssertTrue(appDelegate.contains("window.titlebarAppearsTransparent = true"))
+        XCTAssertTrue(appDelegate.contains("window.toolbarStyle = .unified"))
     }
 }

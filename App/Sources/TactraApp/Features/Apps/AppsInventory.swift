@@ -14,6 +14,7 @@ struct AppsInventoryItem: Identifiable, Equatable, Sendable {
     var caskReceiptVerification: AppsCaskReceiptVerification? = nil
     var installationManagerName: String? = nil
     var installationManagerVersion: String? = nil
+    var syntheticIconName: String? = nil
 
     var id: String { path }
 }
@@ -77,6 +78,29 @@ enum AppsCaskFilter: String, CaseIterable, Identifiable {
 /// Presentation-only projections. Inventory discovery and ownership matching remain in
 /// AppsPackageManagerReader; this layer makes confirmed linked Casks visible as packages.
 enum AppsLibraryPresentation {
+    static func sortedApplications(in items: [AppsInventoryItem], query: String,
+                                   filter: AppsLibraryNavigationState.Filter,
+                                   state: AppsSectionSortState,
+                                   metadata: [String: AppsSortMetadata]) -> [AppsInventoryItem] {
+        AppsSectionSorting.sorted(
+            applications(in: items, query: query, filter: filter, sort: .name),
+            state: state, metadata: metadata
+        )
+    }
+
+    static func sortedFormulae(in items: [AppsInventoryItem], query: String,
+                               state: AppsSectionSortState,
+                               metadata: [String: AppsSortMetadata]) -> [AppsInventoryItem] {
+        AppsSectionSorting.sorted(formulae(in: items, query: query, sort: .name), state: state, metadata: metadata)
+    }
+
+    static func sortedCasks(in items: [AppsInventoryItem], query: String, filter: AppsCaskFilter,
+                            state: AppsSectionSortState,
+                            metadata: [String: AppsSortMetadata]) -> [AppsInventoryItem] {
+        AppsSectionSorting.sorted(casks(in: items, query: query, filter: filter, sort: .name),
+                                  state: state, metadata: metadata)
+    }
+
     static func applications(in items: [AppsInventoryItem], query: String,
                              filter: AppsLibraryNavigationState.Filter,
                              sort: AppsLibrarySortOrder) -> [AppsInventoryItem] {
@@ -415,7 +439,10 @@ final class AppsInventoryModel: ObservableObject {
     @Published private(set) var loadError: AppsInventoryIssue?
     @Published private(set) var expandedPackageGroups: Set<AppsInventoryKind> = []
 
+    let isAppsSyntheticReview: Bool
+    let syntheticSortMetadata: [String: AppsSortMetadata]
     private let roots: [URL]
+    let sortMetadataRoots: AppsSortMetadataScanner.Roots
     private let scannerWasInjected: Bool
     private let scanner: @Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult
     private var refreshTask: Task<Void, Never>?
@@ -425,10 +452,21 @@ final class AppsInventoryModel: ObservableObject {
         isTestMode: Bool,
         sandboxRoot: URL?,
         appsRealInventoryReview: Bool = false,
+        appsSyntheticReview: Bool = false,
         scanner: (@Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult)? = nil
     ) {
-        roots = AppsInventoryRoots.locations(
-            isTestMode: isTestMode, appsRealInventoryReview: appsRealInventoryReview, sandboxRoot: sandboxRoot
+        isAppsSyntheticReview = appsSyntheticReview
+        syntheticSortMetadata = appsSyntheticReview ? AppsSyntheticReviewCatalog.metadata : [:]
+        let inventoryRoots = AppsInventoryRoots.locations(
+            isTestMode: isTestMode || appsSyntheticReview,
+            appsRealInventoryReview: appsRealInventoryReview,
+            sandboxRoot: sandboxRoot
+        )
+        roots = inventoryRoots
+        sortMetadataRoots = AppsSortMetadataScanner.roots(
+            isTestMode: isTestMode, appsRealInventoryReview: appsRealInventoryReview,
+            appsSyntheticReview: appsSyntheticReview,
+            sandboxRoot: sandboxRoot, applicationRoots: inventoryRoots
         )
         scannerWasInjected = scanner != nil
         self.scanner = scanner ?? { roots, locale, isCancelled in
@@ -445,9 +483,23 @@ final class AppsInventoryModel: ObservableObject {
                 issues: applicationResult.issues + packageResult.issues
             )
         }
+        if appsSyntheticReview {
+            items = AppsSyntheticReviewCatalog.items
+            issues = []
+            hasLoaded = true
+        }
     }
 
     func refresh(locale: Locale) {
+        if isAppsSyntheticReview {
+            // Deliberately bypass all filesystem, Homebrew, and application discovery.
+            items = AppsSyntheticReviewCatalog.items
+            issues = []
+            loadError = nil
+            hasLoaded = true
+            isLoading = false
+            return
+        }
         generation += 1
         let requestedGeneration = generation
         refreshTask?.cancel()

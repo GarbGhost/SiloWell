@@ -36,7 +36,9 @@ struct ContentView: View {
                     }
                 case .apps:
                     if let context = appState.context, let inventory = appState.appsInventory {
-                        AppsView(inventory: inventory, isTestMode: context.isIsolatedTest, sandboxRoot: context.sandboxRoot)
+                        AppsView(inventory: inventory, isTestMode: context.isIsolatedTest,
+                                 sandboxRoot: context.sandboxRoot,
+                                 isAppsSyntheticReview: appState.appsInventory?.isAppsSyntheticReview == true)
                     } else {
                         Text("Безопасный запуск Downloads недоступен")
                             .foregroundStyle(.secondary)
@@ -62,7 +64,7 @@ struct ContentView: View {
             }
         }
         .background(Color.clear)
-        .toolbarBackground(.visible, for: .windowToolbar)
+        .toolbarBackground(.hidden, for: .windowToolbar)
         .frame(minWidth: 660, minHeight: 500)
         .background {
             TactraMainWindowBackdrop(

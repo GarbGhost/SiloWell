@@ -110,6 +110,74 @@ final class LaunchSafetyTests: XCTestCase {
         ))
     }
 
+    func testSyntheticAppsReviewRequiresMarkedSandboxAndIsolatesDownloads() throws {
+        let project = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-synthetic-apps")
+        let bundle = project.appendingPathComponent("Tests/DownloadsSandbox/SyntheticReview/SiloWell.app")
+        let config = try TactraLaunchConfiguration.resolve(
+            arguments: ["Tactra", "--downloads-test-mode", TactraLaunchConfiguration.syntheticAppsReviewArgument],
+            bundleURL: bundle,
+            info: [TactraLaunchConfiguration.reviewKey: true,
+                   "SiloWellAppsSyntheticReview": true]
+        )
+        XCTAssertTrue(config.isIsolatedTest)
+        XCTAssertTrue(config.isReviewBuild)
+        XCTAssertTrue(config.isAppsSyntheticReview)
+        XCTAssertFalse(config.isAppsRealInventoryReview)
+        XCTAssertEqual(config.projectRoot.path, project.path)
+
+        XCTAssertThrowsError(try TactraLaunchConfiguration.resolve(
+            arguments: ["Tactra", TactraLaunchConfiguration.syntheticAppsReviewArgument],
+            bundleURL: URL(fileURLWithPath: "/Applications/SiloWell.app"),
+            info: [:]
+        ))
+        XCTAssertThrowsError(try TactraLaunchConfiguration.resolve(
+            arguments: ["Tactra", TactraLaunchConfiguration.syntheticAppsReviewArgument],
+            bundleURL: bundle,
+            info: [:]
+        ))
+        XCTAssertThrowsError(try TactraLaunchConfiguration.resolve(
+            arguments: ["Tactra", TactraLaunchConfiguration.syntheticAppsReviewArgument,
+                        TactraLaunchConfiguration.realAppsInventoryReviewArgument],
+            bundleURL: bundle,
+            info: [TactraLaunchConfiguration.reviewKey: true]
+        ))
+    }
+
+    func testSyntheticAppsReviewDiagnosticsDeclareSyntheticInventoryWithoutScanning() throws {
+        let project = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-synthetic-diagnostics")
+        let bundleURL = project.appendingPathComponent("Tests/DownloadsSandbox/Review/SiloWell.app")
+        let resources = bundleURL.appendingPathComponent("Contents/Resources", isDirectory: true)
+        let engine = resources.appendingPathComponent("Engine", isDirectory: true)
+        try FileManager.default.createDirectory(at: engine, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: bundleURL.appendingPathComponent("Contents", isDirectory: true),
+                                                withIntermediateDirectories: true)
+        try (["CFBundleIdentifier": "com.tactra.app", "CFBundleExecutable": "Tactra"] as NSDictionary)
+            .write(to: bundleURL.appendingPathComponent("Contents/Info.plist"))
+        for name in ["sort", "rename_journal", "safe_rename", "independent_history", "metadata_reader",
+                     "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
+            try Data().write(to: engine.appendingPathComponent(name + ".py"))
+        }
+        let categories = resources.appendingPathComponent("Tactra_TactraApp.bundle/Contents/Resources/managed_categories.json")
+        try FileManager.default.createDirectory(at: categories.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(DownloadsCategory.managed.map(\.name)).write(to: categories)
+        let config = try TactraLaunchConfiguration.resolve(
+            arguments: ["Tactra", "--downloads-test-mode", TactraLaunchConfiguration.syntheticAppsReviewArgument],
+            bundleURL: bundleURL,
+            info: [TactraLaunchConfiguration.reviewKey: true, "SiloWellAppsSyntheticReview": true]
+        )
+        let data = try TactraLaunchDiagnostics.report(configuration: config, bundle: Bundle(url: bundleURL)!)
+        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(report["mode"] as? String, "appsSyntheticReview")
+        XCTAssertEqual(report["appsSyntheticReview"] as? Bool, true)
+        XCTAssertEqual(report["appsSyntheticItemCount"] as? Int, 59)
+        XCTAssertEqual(report["appsScanned"] as? Bool, false)
+        XCTAssertEqual(report["watcherStarted"] as? Bool, false)
+        XCTAssertTrue((report["downloads"] as? String)?.hasSuffix("Tests/DownloadsSandbox/Downloads") == true)
+        XCTAssertEqual(report["appsRoots"] as? [String], [
+            project.appendingPathComponent("Tests/DownloadsSandbox/AppsInventoryReview/Fixtures").path
+        ])
+    }
+
     func testRealAppsHeadlessDiagnosticsDescribeSourcesWithoutScanningThem() throws {
         let project = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-real-apps-diagnostics")
         let bundleURL = project.appendingPathComponent("Tests/DownloadsSandbox/Review/SiloWell.app")

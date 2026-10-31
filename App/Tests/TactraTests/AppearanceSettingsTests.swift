@@ -202,6 +202,8 @@ final class AppearanceSettingsTests: XCTestCase {
         TactraMainWindowPolicy.configure(window)
         XCTAssertFalse(window.isOpaque)
         XCTAssertEqual(window.backgroundColor, .clear)
+        XCTAssertTrue(window.styleMask.contains(.fullSizeContentView))
+        XCTAssertTrue(window.titlebarAppearsTransparent)
     }
 }
 

@@ -260,7 +260,8 @@ struct TactraApp: App {
         }
         let state = DownloadsApplicationState(
             context: context,
-            appsRealInventoryReview: configuration?.isAppsRealInventoryReview ?? false
+            appsRealInventoryReview: configuration?.isAppsRealInventoryReview ?? false,
+            appsSyntheticReview: configuration?.isAppsSyntheticReview ?? false
         )
         let settings = AppearanceSettings(isIsolatedTest: mode == .isolatedTest || !admission.permitsLaunch)
         let language = LanguageSettings(isIsolatedTest: mode == .isolatedTest || !admission.permitsLaunch)
@@ -719,6 +720,9 @@ private struct MainWindowTransparencyConfigurator: NSViewRepresentable {
 
 enum TactraMainWindowPolicy {
     static func configure(_ window: NSWindow) {
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.toolbarStyle = .unified
         window.isOpaque = false
         window.backgroundColor = .clear
         window.contentView?.wantsLayer = true

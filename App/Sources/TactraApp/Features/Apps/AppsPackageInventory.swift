@@ -100,7 +100,10 @@ struct AppsPackageManagerReader: Sendable {
 
     func scan(applicationItems: [AppsInventoryItem] = [], includeHomebrew: Bool = true) -> AppsInventoryResult {
         if isTestMode {
-            return Self.syntheticResult()
+            // Test mode receives the Apps fixtures from the filesystem scanner.
+            // Do not replace them with demo package rows: synthetic package
+            // presentation has its own explicit review mode.
+            return AppsInventoryResult(items: applicationItems, issues: [])
         }
 
         var packages: [AppsInventoryItem] = []
@@ -289,13 +292,6 @@ struct AppsPackageManagerReader: Sendable {
             linkedCasks.insert(managerIdentifier)
         }
         return mergedApps + packageItems.filter { $0.kind != .homebrewCask || !linkedCasks.contains($0.managerIdentifier ?? "") }
-    }
-
-    static func syntheticResult() -> AppsInventoryResult {
-        AppsInventoryResult(items: [
-            package(kind: .homebrewFormula, identifier: "synthetic-formula", name: "Synthetic Formula", version: "1.0"),
-            package(kind: .homebrewCask, identifier: "synthetic-cask", name: "Synthetic Cask", version: "2.0")
-        ], issues: [])
     }
 
     static func findExecutable(_ name: String, home: URL = FileManager.default.homeDirectoryForCurrentUser,
