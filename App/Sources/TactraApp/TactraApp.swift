@@ -233,7 +233,7 @@ enum TactraPopoverEventPolicy {
     }
 }
 
-struct TactraApp: App {
+struct SiloWellApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: TactraAppDelegate
     @StateObject private var appState: DownloadsApplicationState
     @StateObject private var appearanceSettings: AppearanceSettings

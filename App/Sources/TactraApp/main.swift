@@ -7,7 +7,7 @@ do {
         let report = try TactraLaunchDiagnostics.report(configuration: configuration, bundle: .main)
         FileHandle.standardOutput.write(report + Data([10]))
     } else {
-        TactraApp.main()
+        SiloWellApp.main()
     }
 } catch {
     FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
