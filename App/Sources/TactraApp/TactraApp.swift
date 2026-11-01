@@ -242,7 +242,7 @@ struct SiloWellApp: App {
     private let launchAdmission: TactraInstanceAcquisition
 
     init() {
-        let configuration = try? TactraLaunchConfiguration.current.get()
+        let configuration = try? SiloWellLaunchConfiguration.current.get()
         let isTestMode = configuration?.isIsolatedTest ?? true
         let mode: TactraInstanceMode = isTestMode
             ? .isolatedTest

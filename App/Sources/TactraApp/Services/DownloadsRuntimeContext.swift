@@ -25,10 +25,10 @@ struct DownloadsRuntimeContext {
 
     static func launch(
         arguments: [String] = CommandLine.arguments,
-        configuration: TactraLaunchConfiguration? = nil,
+        configuration: SiloWellLaunchConfiguration? = nil,
         resourcesDirectory: URL? = Bundle.main.resourceURL
     ) throws -> DownloadsRuntimeContext {
-        let configuration = try configuration ?? TactraLaunchConfiguration.resolve(
+        let configuration = try configuration ?? SiloWellLaunchConfiguration.resolve(
             arguments: arguments, bundleURL: Bundle.main.bundleURL, info: Bundle.main.infoDictionary ?? [:])
         guard let resources = resourcesDirectory,
               let script = bundledSorter(in: resources) else {

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Resolves the mode before SwiftUI/AppKit, preferences or watchers are initialized.
-struct TactraLaunchConfiguration {
+struct SiloWellLaunchConfiguration {
     static let reviewKey = "SiloWellReviewBuild"
     static let diagnosticsArgument = "--diagnose-launch"
     static let realAppsInventoryReviewArgument = "--apps-real-inventory-review"
@@ -88,7 +88,7 @@ struct TactraLaunchConfiguration {
 
 enum TactraLaunchDiagnostics {
     /// Reads bundle metadata only; never creates NSApplication, a lock, a watcher or preferences.
-    static func report(configuration: TactraLaunchConfiguration, bundle: Bundle) throws -> Data {
+    static func report(configuration: SiloWellLaunchConfiguration, bundle: Bundle) throws -> Data {
         guard let resources = bundle.resourceURL,
               let engine = DownloadsRuntimeContext.bundledSorter(in: resources) else {
             throw DownloadsRuntimeContext.ContextError.engineUnavailable
