@@ -1,13 +1,13 @@
 import Combine
 import Foundation
 
-enum TactraMainSection: Hashable {
+enum SiloWellMainSection: Hashable {
     case downloads
     case apps
     case appearance
 }
 
-enum TactraMenuScreen: Equatable {
+enum SiloWellMenuScreen: Equatable {
     case home
     case settings
     case appearance
@@ -49,8 +49,8 @@ enum DownloadsMenuStatus: Equatable {
 @MainActor
 final class DownloadsApplicationState: ObservableObject {
     let context: DownloadsRuntimeContext?
-    @Published var selectedMainSection: TactraMainSection? = .downloads
-    @Published private(set) var menuScreen: TactraMenuScreen = .home
+    @Published var selectedMainSection: SiloWellMainSection? = .downloads
+    @Published private(set) var menuScreen: SiloWellMenuScreen = .home
     let sandboxWatcher: SandboxWatcher?
     let liveDownloadsWatcher: SandboxWatcher?
     let appsInventory: AppsInventoryModel?

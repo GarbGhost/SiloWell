@@ -2,12 +2,12 @@ import CryptoKit
 import Darwin
 import Foundation
 
-enum TactraInstanceMode {
+enum SiloWellInstanceMode {
     case regular
     case isolatedTest
 }
 
-enum TactraInstanceAcquisition {
+enum SiloWellInstanceAcquisition {
     case acquired(SiloWellInstanceLease)
     case alreadyRunning(processIdentifier: pid_t?)
     case failed(String)
@@ -38,10 +38,10 @@ final class SiloWellInstanceLease {
     }
 
     static func acquire(
-        mode: TactraInstanceMode,
+        mode: SiloWellInstanceMode,
         projectRoot: URL,
         regularLockDirectory: URL = URL(fileURLWithPath: "/tmp", isDirectory: true)
-    ) -> TactraInstanceAcquisition {
+    ) -> SiloWellInstanceAcquisition {
         do {
             let target = try lockURL(
                 mode: mode,
@@ -54,7 +54,7 @@ final class SiloWellInstanceLease {
         }
     }
 
-    static func acquire(lockFileURL: URL) -> TactraInstanceAcquisition {
+    static func acquire(lockFileURL: URL) -> SiloWellInstanceAcquisition {
         do {
             let lockURL = lockFileURL.standardizedFileURL
             let descriptor = open(
@@ -104,7 +104,7 @@ final class SiloWellInstanceLease {
     }
 
     static func lockURL(
-        mode: TactraInstanceMode,
+        mode: SiloWellInstanceMode,
         projectRoot: URL,
         regularLockDirectory: URL = URL(fileURLWithPath: "/tmp", isDirectory: true)
     ) throws -> URL {

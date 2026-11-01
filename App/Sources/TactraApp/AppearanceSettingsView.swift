@@ -18,7 +18,7 @@ struct AppearanceSettingsView: View {
 
                 settingsSection(SiloWellLocalization.text("appearance.palette", locale: locale)) {
                     Picker(SiloWellLocalization.text("appearance.palette", locale: locale), selection: $settings.palette) {
-                        ForEach(TactraPalette.allCases) { palette in
+                        ForEach(SiloWellPalette.allCases) { palette in
                             HStack(spacing: 8) {
                                 Circle().fill(palette.primary).frame(width: 11, height: 11)
                                 Circle().fill(palette.secondary).frame(width: 11, height: 11)
@@ -32,17 +32,17 @@ struct AppearanceSettingsView: View {
 
                 settingsSection(SiloWellLocalization.text("appearance.title", locale: locale)) {
                     labeledPicker(SiloWellLocalization.text("appearance.mode", locale: locale), selection: $settings.appearanceMode) {
-                        ForEach(TactraAppearanceMode.allCases) { mode in
+                        ForEach(SiloWellAppearanceMode.allCases) { mode in
                             Text(mode.name(locale: locale)).tag(mode)
                         }
                     }
                     labeledPicker(SiloWellLocalization.text("appearance.background", locale: locale), selection: $settings.menuBackground) {
-                        ForEach(TactraMenuBackground.allCases) { background in
+                        ForEach(SiloWellMenuBackground.allCases) { background in
                             Text(background.name(locale: locale)).tag(background)
                         }
                     }
                     labeledPicker(SiloWellLocalization.text("appearance.material", locale: locale), selection: $settings.menuMaterial) {
-                        ForEach(TactraMenuMaterial.allCases) { material in
+                        ForEach(SiloWellMenuMaterial.allCases) { material in
                             Text(material.name(locale: locale)).tag(material)
                         }
                     }

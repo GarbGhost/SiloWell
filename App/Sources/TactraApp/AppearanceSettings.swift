@@ -20,7 +20,7 @@ struct IsolatedAppearancePreferenceStore: AppearancePreferenceStore {
     func set(_ value: Any?, forKey defaultName: String) {}
 }
 
-enum TactraPalette: String, CaseIterable, Identifiable {
+enum SiloWellPalette: String, CaseIterable, Identifiable {
     case teal
     case iris
     case ember
@@ -53,7 +53,7 @@ enum TactraPalette: String, CaseIterable, Identifiable {
     }
 }
 
-enum TactraAppearanceMode: String, CaseIterable, Identifiable {
+enum SiloWellAppearanceMode: String, CaseIterable, Identifiable {
     case system
     case light
     case dark
@@ -81,11 +81,11 @@ enum TactraAppearanceMode: String, CaseIterable, Identifiable {
 /// Resolves the app's selected mode against an injected system appearance.
 /// A nil AppKit appearance deliberately inherits from the containing window, so
 /// System mode keeps following macOS appearance changes in both SwiftUI and AppKit.
-struct TactraAppearanceStyle: Equatable {
+struct SiloWellAppearanceStyle: Equatable {
     let colorScheme: ColorScheme
     let nativeAppearanceName: NSAppearance.Name?
 
-    static func resolve(mode: TactraAppearanceMode, systemColorScheme: ColorScheme) -> Self {
+    static func resolve(mode: SiloWellAppearanceMode, systemColorScheme: ColorScheme) -> Self {
         switch mode {
         case .system:
             Self(colorScheme: systemColorScheme, nativeAppearanceName: nil)
@@ -97,7 +97,7 @@ struct TactraAppearanceStyle: Equatable {
     }
 }
 
-enum TactraMenuBackground: String, CaseIterable, Identifiable {
+enum SiloWellMenuBackground: String, CaseIterable, Identifiable {
     case graphite
     case deepColor
     case nativeContrast
@@ -115,11 +115,11 @@ enum TactraMenuBackground: String, CaseIterable, Identifiable {
     }
     var name: String { name(locale: Locale(identifier: "en")) }
 
-    func colorScheme(matching appearance: ColorScheme, mode: TactraAppearanceMode = .system) -> ColorScheme {
+    func colorScheme(matching appearance: ColorScheme, mode: SiloWellAppearanceMode = .system) -> ColorScheme {
         mode.colorScheme ?? appearance
     }
 
-    func background(for scheme: ColorScheme, palette: TactraPalette) -> Color {
+    func background(for scheme: ColorScheme, palette: SiloWellPalette) -> Color {
         switch self {
         case .graphite:
             Color(hex: scheme == .dark ? 0x22282C : 0xE5E8EA)
@@ -132,7 +132,7 @@ enum TactraMenuBackground: String, CaseIterable, Identifiable {
         }
     }
 
-    func surface(for scheme: ColorScheme, palette: TactraPalette) -> Color {
+    func surface(for scheme: ColorScheme, palette: SiloWellPalette) -> Color {
         switch self {
         case .graphite:
             Color(hex: scheme == .dark ? 0x30383D : 0xF8F9FA)
@@ -145,7 +145,7 @@ enum TactraMenuBackground: String, CaseIterable, Identifiable {
         }
     }
 
-    func border(for scheme: ColorScheme, palette: TactraPalette) -> Color {
+    func border(for scheme: ColorScheme, palette: SiloWellPalette) -> Color {
         switch self {
         case .graphite:
             Color(hex: scheme == .dark ? 0x4D585E : 0xB7C0C5)
@@ -158,11 +158,11 @@ enum TactraMenuBackground: String, CaseIterable, Identifiable {
         }
     }
 
-    func accent(for scheme: ColorScheme, palette: TactraPalette) -> Color {
+    func accent(for scheme: ColorScheme, palette: SiloWellPalette) -> Color {
         scheme == .dark ? palette.primary : palette.secondary
     }
 
-    private func deepColor(for palette: TactraPalette, scheme: ColorScheme, surface: Bool) -> Color {
+    private func deepColor(for palette: SiloWellPalette, scheme: ColorScheme, surface: Bool) -> Color {
         let hex: UInt32
         switch (palette, scheme, surface) {
         case (.teal, .dark, false): hex = 0x07383D
@@ -183,7 +183,7 @@ enum TactraMenuBackground: String, CaseIterable, Identifiable {
     }
 }
 
-enum TactraMenuMaterial: String, CaseIterable, Identifiable {
+enum SiloWellMenuMaterial: String, CaseIterable, Identifiable {
     case frostedGraphite
     case crystalGlass
     case smokedGlass
@@ -207,7 +207,7 @@ enum TactraMenuMaterial: String, CaseIterable, Identifiable {
         }
     }
 
-    func tint(for scheme: ColorScheme, palette: TactraPalette) -> Color {
+    func tint(for scheme: ColorScheme, palette: SiloWellPalette) -> Color {
         switch self {
         case .frostedGraphite:
             Color(hex: scheme == .dark ? 0x252B2F : 0xE2E7E9)
@@ -236,19 +236,19 @@ final class AppearanceSettings: ObservableObject {
     static let menuMaterialKey = "tactra.appearance.menuMaterial"
     static let menuTransparencyKey = "tactra.appearance.menuTransparency"
 
-    @Published var palette: TactraPalette {
+    @Published var palette: SiloWellPalette {
         didSet { preferences.set(palette.rawValue, forKey: Self.paletteKey) }
     }
 
-    @Published var appearanceMode: TactraAppearanceMode {
+    @Published var appearanceMode: SiloWellAppearanceMode {
         didSet { preferences.set(appearanceMode.rawValue, forKey: Self.modeKey) }
     }
 
-    @Published var menuBackground: TactraMenuBackground {
+    @Published var menuBackground: SiloWellMenuBackground {
         didSet { preferences.set(menuBackground.rawValue, forKey: Self.menuBackgroundKey) }
     }
 
-    @Published var menuMaterial: TactraMenuMaterial {
+    @Published var menuMaterial: SiloWellMenuMaterial {
         didSet { preferences.set(menuMaterial.rawValue, forKey: Self.menuMaterialKey) }
     }
 
@@ -281,10 +281,10 @@ final class AppearanceSettings: ObservableObject {
             ? IsolatedAppearancePreferenceStore()
             : (preferences ?? UserDefaults.standard)
         self.preferences = store
-        palette = TactraPalette(rawValue: store.string(forKey: Self.paletteKey) ?? "") ?? .teal
-        appearanceMode = TactraAppearanceMode(rawValue: store.string(forKey: Self.modeKey) ?? "") ?? .system
-        menuBackground = TactraMenuBackground(rawValue: store.string(forKey: Self.menuBackgroundKey) ?? "") ?? .graphite
-        menuMaterial = TactraMenuMaterial(rawValue: store.string(forKey: Self.menuMaterialKey) ?? "") ?? .frostedGraphite
+        palette = SiloWellPalette(rawValue: store.string(forKey: Self.paletteKey) ?? "") ?? .teal
+        appearanceMode = SiloWellAppearanceMode(rawValue: store.string(forKey: Self.modeKey) ?? "") ?? .system
+        menuBackground = SiloWellMenuBackground(rawValue: store.string(forKey: Self.menuBackgroundKey) ?? "") ?? .graphite
+        menuMaterial = SiloWellMenuMaterial(rawValue: store.string(forKey: Self.menuMaterialKey) ?? "") ?? .frostedGraphite
         let savedTransparency = store.double(forKey: Self.menuTransparencyKey) ?? 42
         menuTransparency = min(max(savedTransparency, 0), Self.maximumMenuTransparency)
     }

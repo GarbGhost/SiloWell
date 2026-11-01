@@ -75,7 +75,7 @@ struct ContentView: View {
         .toolbarBackground(.hidden, for: .windowToolbar)
         .frame(minWidth: 660, minHeight: 500)
         .background {
-            TactraMainWindowBackdrop(
+            SiloWellMainWindowBackdrop(
                 material: appearanceSettings.menuMaterial,
                 background: appearanceSettings.menuBackground.background(for: appearanceSettings.menuBackground.colorScheme(matching: colorScheme, mode: appearanceSettings.appearanceMode), palette: appearanceSettings.palette),
                 tint: appearanceSettings.menuMaterial.tint(for: appearanceSettings.menuBackground.colorScheme(matching: colorScheme, mode: appearanceSettings.appearanceMode), palette: appearanceSettings.palette),
@@ -92,7 +92,7 @@ struct ContentView: View {
     }
 
     private func sidebarButton(
-        _ section: TactraMainSection,
+        _ section: SiloWellMainSection,
         title: LocalizedStringKey,
         symbol: String,
         id: String

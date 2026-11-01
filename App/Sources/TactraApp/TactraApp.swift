@@ -3,12 +3,12 @@ import AppKit
 import Combine
 
 @MainActor
-final class TactraAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class SiloWellAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private weak var appState: DownloadsApplicationState?
     private var appearanceSettings: AppearanceSettings?
     private var languageSettings: LanguageSettings?
     private var loginItemSettings: LoginItemSettingsModel?
-    private var launchAdmission: TactraInstanceAcquisition?
+    private var launchAdmission: SiloWellInstanceAcquisition?
     private var instanceLease: SiloWellInstanceLease?
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
@@ -23,7 +23,7 @@ final class TactraAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
         appearanceSettings: AppearanceSettings,
         languageSettings: LanguageSettings,
         loginItemSettings: LoginItemSettingsModel,
-        launchAdmission: TactraInstanceAcquisition
+        launchAdmission: SiloWellInstanceAcquisition
     ) {
         self.appState = appState
         self.appearanceSettings = appearanceSettings
@@ -45,7 +45,7 @@ final class TactraAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
         appState: DownloadsApplicationState,
         appearanceSettings: AppearanceSettings,
         loginItemSettings: LoginItemSettingsModel,
-        launchAdmission: TactraInstanceAcquisition
+        launchAdmission: SiloWellInstanceAcquisition
     ) {
         configure(appState: appState, appearanceSettings: appearanceSettings,
                   languageSettings: LanguageSettings(isIsolatedTest: true),
@@ -90,7 +90,7 @@ final class TactraAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
         menuPopover.animates = true
         menuPopover.delegate = self
         let hostingController = NSHostingController(
-            rootView: TactraMenuContent(appState: appState)
+            rootView: SiloWellMenuContent(appState: appState)
                 .environmentObject(appearanceSettings)
                 .environmentObject(languageSettings)
                 .environmentObject(loginItemSettings)
@@ -111,14 +111,14 @@ final class TactraAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             if let window = popover.contentViewController?.view.window {
-                TactraCompactPopoverWindowPolicy.configure(window)
+                SiloWellCompactPopoverWindowPolicy.configure(window)
             }
         }
     }
 
     func popoverWillShow(_ notification: Notification) {
         guard let window = popover?.contentViewController?.view.window else { return }
-        TactraCompactPopoverWindowPolicy.configure(window)
+        SiloWellCompactPopoverWindowPolicy.configure(window)
         installPopoverEventMonitors()
     }
 
@@ -143,7 +143,7 @@ final class TactraAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
             guard event.keyCode == 53,
                   let self,
                   let popoverWindow = self.popover?.contentViewController?.view.window,
-                  TactraPopoverEventPolicy.shouldCloseForEscape(
+                  SiloWellPopoverEventPolicy.shouldCloseForEscape(
                     keyCode: event.keyCode,
                     eventWindow: event.window,
                     popoverWindow: popoverWindow
@@ -156,7 +156,7 @@ final class TactraAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
     private func shouldClosePopover(for eventWindow: NSWindow?) -> Bool {
         guard let popover, popover.isShown,
               let popoverWindow = popover.contentViewController?.view.window else { return false }
-        return TactraPopoverEventPolicy.shouldClose(
+        return SiloWellPopoverEventPolicy.shouldClose(
             for: eventWindow,
             popoverWindow: popoverWindow,
             statusItemWindow: statusItem?.button?.window
@@ -202,7 +202,7 @@ final class TactraAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
     }
 }
 
-enum TactraCompactPopoverWindowPolicy {
+enum SiloWellCompactPopoverWindowPolicy {
     static let collectionBehavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     static let cornerRadius: CGFloat = 14
 
@@ -218,7 +218,7 @@ enum TactraCompactPopoverWindowPolicy {
     }
 }
 
-enum TactraPopoverEventPolicy {
+enum SiloWellPopoverEventPolicy {
     static let escapeKeyCode: UInt16 = 53
 
     static func shouldClose(for eventWindow: NSWindow?, popoverWindow: NSWindow, statusItemWindow: NSWindow?) -> Bool {
@@ -234,20 +234,20 @@ enum TactraPopoverEventPolicy {
 }
 
 struct SiloWellApp: App {
-    @NSApplicationDelegateAdaptor private var appDelegate: TactraAppDelegate
+    @NSApplicationDelegateAdaptor private var appDelegate: SiloWellAppDelegate
     @StateObject private var appState: DownloadsApplicationState
     @StateObject private var appearanceSettings: AppearanceSettings
     @StateObject private var languageSettings: LanguageSettings
     @StateObject private var loginItemSettings: LoginItemSettingsModel
-    private let launchAdmission: TactraInstanceAcquisition
+    private let launchAdmission: SiloWellInstanceAcquisition
 
     init() {
         let configuration = try? SiloWellLaunchConfiguration.current.get()
         let isTestMode = configuration?.isIsolatedTest ?? true
-        let mode: TactraInstanceMode = isTestMode
+        let mode: SiloWellInstanceMode = isTestMode
             ? .isolatedTest
             : .regular
-        let admission: TactraInstanceAcquisition
+        let admission: SiloWellInstanceAcquisition
         if let configuration {
             admission = SiloWellInstanceLease.acquire(mode: mode, projectRoot: configuration.projectRoot)
         } else {
@@ -290,7 +290,7 @@ struct SiloWellApp: App {
     }
 }
 
-struct TactraMenuContent: View {
+struct SiloWellMenuContent: View {
     @ObservedObject var appState: DownloadsApplicationState
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
     @EnvironmentObject private var languageSettings: LanguageSettings
@@ -301,7 +301,7 @@ struct TactraMenuContent: View {
 
     private var watcher: SandboxWatcher? { appState.activeWatcher }
     private var status: DownloadsMenuStatus { appState.menuStatus }
-    private var menuBackground: TactraMenuBackground { appearanceSettings.menuBackground }
+    private var menuBackground: SiloWellMenuBackground { appearanceSettings.menuBackground }
     private var menuColorScheme: ColorScheme {
         menuBackground.colorScheme(matching: colorScheme, mode: appearanceSettings.appearanceMode)
     }
@@ -333,7 +333,7 @@ struct TactraMenuContent: View {
         .environment(\.locale, languageSettings.locale)
         .tint(menuAccent)
         .background {
-            TactraMenuMaterialSurface(
+            SiloWellMenuMaterialSurface(
                 material: appearanceSettings.menuMaterial,
                 backgroundColor: menuBackground.background(for: menuColorScheme, palette: appearanceSettings.palette),
                 styleTint: appearanceSettings.menuMaterial.tint(for: menuColorScheme, palette: appearanceSettings.palette),
@@ -342,7 +342,7 @@ struct TactraMenuContent: View {
                 transparency: appearanceSettings.menuTransparency,
                 reduceTransparency: reduceTransparency
             )
-            .clipShape(RoundedRectangle(cornerRadius: TactraCompactPopoverWindowPolicy.cornerRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous))
         }
     }
 
@@ -371,7 +371,7 @@ struct TactraMenuContent: View {
                     VStack(spacing: 2) {
                         appearancePickerRow("appearance.palette") {
                             Picker(SiloWellLocalization.text("appearance.palette", locale: languageSettings.locale), selection: $appearanceSettings.palette) {
-                                ForEach(TactraPalette.allCases) { palette in
+                                ForEach(SiloWellPalette.allCases) { palette in
                                     Text(palette.name(locale: languageSettings.locale)).tag(palette)
                                 }
                             }
@@ -379,7 +379,7 @@ struct TactraMenuContent: View {
                         }
                         appearancePickerRow("appearance.background") {
                             Picker(SiloWellLocalization.text("appearance.background", locale: languageSettings.locale), selection: $appearanceSettings.menuBackground) {
-                                ForEach(TactraMenuBackground.allCases) { background in
+                                ForEach(SiloWellMenuBackground.allCases) { background in
                                     Text(background.name(locale: languageSettings.locale)).tag(background)
                                 }
                             }
@@ -387,7 +387,7 @@ struct TactraMenuContent: View {
                         }
                         appearancePickerRow("appearance.material") {
                             Picker(SiloWellLocalization.text("appearance.material", locale: languageSettings.locale), selection: $appearanceSettings.menuMaterial) {
-                                ForEach(TactraMenuMaterial.allCases) { material in
+                                ForEach(SiloWellMenuMaterial.allCases) { material in
                                     Text(material.name(locale: languageSettings.locale)).tag(material)
                                 }
                             }
@@ -398,7 +398,7 @@ struct TactraMenuContent: View {
                                 .font(.system(.subheadline, design: .rounded))
                                 .foregroundStyle(.primary)
                             Picker(SiloWellLocalization.text("appearance.mode", locale: languageSettings.locale), selection: $appearanceSettings.appearanceMode) {
-                                ForEach(TactraAppearanceMode.allCases) { mode in
+                                ForEach(SiloWellAppearanceMode.allCases) { mode in
                                     Text(mode.name(locale: languageSettings.locale)).tag(mode)
                                 }
                             }
@@ -437,10 +437,10 @@ struct TactraMenuContent: View {
                     .padding(8)
                     .background(
                         menuBackground.surface(for: menuColorScheme, palette: appearanceSettings.palette).opacity(0.42),
-                        in: RoundedRectangle(cornerRadius: TactraCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
                     )
                     .overlay {
-                        RoundedRectangle(cornerRadius: TactraCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
+                        RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
                             .strokeBorder(panelBorder, lineWidth: 1)
                     }
 
@@ -485,10 +485,10 @@ struct TactraMenuContent: View {
         .padding(8)
         .background(
             menuBackground.surface(for: menuColorScheme, palette: appearanceSettings.palette).opacity(0.42),
-            in: RoundedRectangle(cornerRadius: TactraCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
+            in: RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: TactraCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
                 .strokeBorder(panelBorder, lineWidth: 1)
         }
     }
@@ -634,9 +634,9 @@ struct TactraMenuContent: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(menuBackground.surface(for: menuColorScheme, palette: appearanceSettings.palette).opacity(0.42), in: RoundedRectangle(cornerRadius: TactraCompactPopoverWindowPolicy.cornerRadius, style: .continuous))
+        .background(menuBackground.surface(for: menuColorScheme, palette: appearanceSettings.palette).opacity(0.42), in: RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: TactraCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
                 .strokeBorder(panelBorder, lineWidth: 1)
         }
         .accessibilityElement(children: .contain)
@@ -645,14 +645,14 @@ struct TactraMenuContent: View {
     private var actions: some View {
         VStack(spacing: 2) {
             MenuActionButton(title: SiloWellLocalization.text("compact.openApp", locale: languageSettings.locale), systemImage: "macwindow", accent: menuAccent) {
-                TactraMainWindowOpening.openAndFocus(
+                SiloWellMainWindowOpening.openAndFocus(
                     openWindow: { openWindow(id: "main") },
                     scheduleFocus: { focus in
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: focus)
                     },
                     focusWindow: {
                         NSApplication.shared.activate(ignoringOtherApps: true)
-                        TactraMainWindowOpening.mainWindow(in: NSApplication.shared.windows)?.makeKeyAndOrderFront(nil)
+                        SiloWellMainWindowOpening.mainWindow(in: NSApplication.shared.windows)?.makeKeyAndOrderFront(nil)
                     }
                 )
             }
@@ -670,7 +670,7 @@ struct TactraMenuContent: View {
     }
 }
 
-enum TactraMainWindowOpening {
+enum SiloWellMainWindowOpening {
     static func openAndFocus(
         openWindow: () -> Void,
         scheduleFocus: (@escaping () -> Void) -> Void,
@@ -686,18 +686,18 @@ enum TactraMainWindowOpening {
 }
 
 
-struct TactraMainWindowBackdrop: View {
-    let material: TactraMenuMaterial
+struct SiloWellMainWindowBackdrop: View {
+    let material: SiloWellMenuMaterial
     let background: Color
     let tint: Color
     let transparency: Double
     let colorScheme: ColorScheme
-    let appearanceMode: TactraAppearanceMode
+    let appearanceMode: SiloWellAppearanceMode
     let reduceTransparency: Bool
 
     var body: some View {
         ZStack {
-            TactraMenuMaterialSurface(
+            SiloWellMenuMaterialSurface(
                 material: material,
                 backgroundColor: background,
                 styleTint: tint,
@@ -718,7 +718,7 @@ private struct MainWindowTransparencyConfigurator: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
-enum TactraMainWindowPolicy {
+enum SiloWellMainWindowPolicy {
     static func configure(_ window: NSWindow) {
         window.styleMask.insert(.fullSizeContentView)
         window.titlebarAppearsTransparent = true
@@ -734,16 +734,16 @@ private final class MainWindowConfigurationView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard let window, window.styleMask.contains(.titled) else { return }
-        TactraMainWindowPolicy.configure(window)
+        SiloWellMainWindowPolicy.configure(window)
     }
 }
 
-private struct TactraMenuMaterialSurface: View {
-    let material: TactraMenuMaterial
+private struct SiloWellMenuMaterialSurface: View {
+    let material: SiloWellMenuMaterial
     let backgroundColor: Color
     let styleTint: Color
     let colorScheme: ColorScheme
-    let appearanceMode: TactraAppearanceMode
+    let appearanceMode: SiloWellAppearanceMode
     let transparency: Double
     let reduceTransparency: Bool
 
@@ -759,7 +759,7 @@ private struct TactraMenuMaterialSurface: View {
             } else {
                 AppKitVisualEffectBackground(
                     material: visualEffectMaterial,
-                    appearanceName: TactraAppearanceStyle.resolve(mode: appearanceMode, systemColorScheme: colorScheme).nativeAppearanceName
+                    appearanceName: SiloWellAppearanceStyle.resolve(mode: appearanceMode, systemColorScheme: colorScheme).nativeAppearanceName
                 )
                 backgroundColor.opacity(backgroundTintOpacity)
                 styleTint.opacity((material == .smokedGlass ? 0.32 : 0.13) * backgroundTintOpacity)

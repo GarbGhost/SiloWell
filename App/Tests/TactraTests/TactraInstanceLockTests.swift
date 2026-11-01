@@ -124,7 +124,7 @@ final class TactraInstanceLockTests: XCTestCase {
 
     @MainActor
     func testRejectedInstanceCannotCreateRuntimeContextOrWatcher() {
-        let acquisition = TactraInstanceAcquisition.alreadyRunning(processIdentifier: getpid())
+        let acquisition = SiloWellInstanceAcquisition.alreadyRunning(processIdentifier: getpid())
         var contextLaunchCalled = false
 
         let context = acquisition.runtimeContext {
@@ -139,7 +139,7 @@ final class TactraInstanceLockTests: XCTestCase {
         XCTAssertNil(state.activeWatcher)
     }
 
-    private func acquired(_ acquisition: TactraInstanceAcquisition) -> SiloWellInstanceLease? {
+    private func acquired(_ acquisition: SiloWellInstanceAcquisition) -> SiloWellInstanceLease? {
         guard case .acquired(let lease) = acquisition else { return nil }
         return lease
     }
@@ -162,7 +162,7 @@ final class TactraCompactPopoverWindowPolicyTests: XCTestCase {
         )
         let mainWindowBehavior = mainWindow.collectionBehavior
 
-        TactraCompactPopoverWindowPolicy.configure(popoverWindow)
+        SiloWellCompactPopoverWindowPolicy.configure(popoverWindow)
 
         XCTAssertTrue(popoverWindow.collectionBehavior.contains(.canJoinAllSpaces))
         XCTAssertTrue(popoverWindow.collectionBehavior.contains(.fullScreenAuxiliary))

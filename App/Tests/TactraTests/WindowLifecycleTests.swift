@@ -26,7 +26,7 @@ final class WindowLifecycleTests: XCTestCase {
         state.setAutomaticSorting(true)
         XCTAssertTrue(watcher.isMonitoring)
 
-        var delegate: TactraAppDelegate? = TactraAppDelegate()
+        var delegate: SiloWellAppDelegate? = SiloWellAppDelegate()
         let settings = AppearanceSettings(isIsolatedTest: true)
         let loginSettings = LoginItemSettingsModel(
             isTestMode: true,
@@ -58,7 +58,7 @@ final class WindowLifecycleTests: XCTestCase {
         try FileManager.default.removeItem(at: lockURL)
     }
 
-    private func acquired(_ acquisition: TactraInstanceAcquisition) -> SiloWellInstanceLease? {
+    private func acquired(_ acquisition: SiloWellInstanceAcquisition) -> SiloWellInstanceLease? {
         guard case .acquired(let lease) = acquisition else { return nil }
         return lease
     }

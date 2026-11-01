@@ -7,7 +7,7 @@ final class TactraWindowInteractionTests: XCTestCase {
         var calls: [String] = []
         var scheduledFocus: (() -> Void)?
 
-        TactraMainWindowOpening.openAndFocus(
+        SiloWellMainWindowOpening.openAndFocus(
             openWindow: { calls.append("open") },
             scheduleFocus: { focus in
                 calls.append("schedule")
@@ -26,8 +26,8 @@ final class TactraWindowInteractionTests: XCTestCase {
         let unrelatedWindow = makeWindow(title: "Настройки")
         let mainWindow = makeWindow(title: "SiloWell")
 
-        XCTAssertTrue(TactraMainWindowOpening.mainWindow(in: [unrelatedWindow, mainWindow]) === mainWindow)
-        XCTAssertNil(TactraMainWindowOpening.mainWindow(in: [unrelatedWindow]))
+        XCTAssertTrue(SiloWellMainWindowOpening.mainWindow(in: [unrelatedWindow, mainWindow]) === mainWindow)
+        XCTAssertNil(SiloWellMainWindowOpening.mainWindow(in: [unrelatedWindow]))
     }
 
     @MainActor
@@ -36,12 +36,12 @@ final class TactraWindowInteractionTests: XCTestCase {
         let childWindow = makeWindow(title: "Popover menu")
         popoverWindow.addChildWindow(childWindow, ordered: .above)
 
-        XCTAssertFalse(TactraPopoverEventPolicy.shouldClose(
+        XCTAssertFalse(SiloWellPopoverEventPolicy.shouldClose(
             for: popoverWindow,
             popoverWindow: popoverWindow,
             statusItemWindow: nil
         ))
-        XCTAssertFalse(TactraPopoverEventPolicy.shouldClose(
+        XCTAssertFalse(SiloWellPopoverEventPolicy.shouldClose(
             for: childWindow,
             popoverWindow: popoverWindow,
             statusItemWindow: nil
@@ -54,17 +54,17 @@ final class TactraWindowInteractionTests: XCTestCase {
         let statusItemWindow = makeWindow(title: "Status item")
         let otherWindow = makeWindow(title: "Other app")
 
-        XCTAssertFalse(TactraPopoverEventPolicy.shouldClose(
+        XCTAssertFalse(SiloWellPopoverEventPolicy.shouldClose(
             for: statusItemWindow,
             popoverWindow: popoverWindow,
             statusItemWindow: statusItemWindow
         ))
-        XCTAssertTrue(TactraPopoverEventPolicy.shouldClose(
+        XCTAssertTrue(SiloWellPopoverEventPolicy.shouldClose(
             for: otherWindow,
             popoverWindow: popoverWindow,
             statusItemWindow: statusItemWindow
         ))
-        XCTAssertTrue(TactraPopoverEventPolicy.shouldClose(
+        XCTAssertTrue(SiloWellPopoverEventPolicy.shouldClose(
             for: nil,
             popoverWindow: popoverWindow,
             statusItemWindow: statusItemWindow
@@ -76,17 +76,17 @@ final class TactraWindowInteractionTests: XCTestCase {
         let popoverWindow = makeWindow(title: "Popover")
         let otherWindow = makeWindow(title: "Other")
 
-        XCTAssertTrue(TactraPopoverEventPolicy.shouldCloseForEscape(
-            keyCode: TactraPopoverEventPolicy.escapeKeyCode,
+        XCTAssertTrue(SiloWellPopoverEventPolicy.shouldCloseForEscape(
+            keyCode: SiloWellPopoverEventPolicy.escapeKeyCode,
             eventWindow: popoverWindow,
             popoverWindow: popoverWindow
         ))
-        XCTAssertFalse(TactraPopoverEventPolicy.shouldCloseForEscape(
-            keyCode: TactraPopoverEventPolicy.escapeKeyCode,
+        XCTAssertFalse(SiloWellPopoverEventPolicy.shouldCloseForEscape(
+            keyCode: SiloWellPopoverEventPolicy.escapeKeyCode,
             eventWindow: otherWindow,
             popoverWindow: popoverWindow
         ))
-        XCTAssertFalse(TactraPopoverEventPolicy.shouldCloseForEscape(
+        XCTAssertFalse(SiloWellPopoverEventPolicy.shouldCloseForEscape(
             keyCode: 0,
             eventWindow: popoverWindow,
             popoverWindow: popoverWindow

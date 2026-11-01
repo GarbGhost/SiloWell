@@ -15,9 +15,9 @@ final class AppearanceSettingsTests: XCTestCase {
         XCTAssertEqual(settings.menuMaterial, .frostedGraphite)
         XCTAssertEqual(settings.menuTransparency, 42)
         XCTAssertNil(settings.appearanceMode.colorScheme)
-        XCTAssertEqual(TactraPalette.allCases.map(\.name), ["Teal", "Iris", "Ember"])
-        XCTAssertEqual(TactraMenuBackground.allCases.map(\.name), ["Graphite", "Deep Color", "Native Contrast", "Midnight"])
-        XCTAssertEqual(TactraMenuMaterial.allCases.map(\.name), ["Frosted Graphite", "Crystal Glass", "Smoked Glass"])
+        XCTAssertEqual(SiloWellPalette.allCases.map(\.name), ["Teal", "Iris", "Ember"])
+        XCTAssertEqual(SiloWellMenuBackground.allCases.map(\.name), ["Graphite", "Deep Color", "Native Contrast", "Midnight"])
+        XCTAssertEqual(SiloWellMenuMaterial.allCases.map(\.name), ["Frosted Graphite", "Crystal Glass", "Smoked Glass"])
     }
 
     func testPaletteAndAppearanceChangesArePersistedAndRestored() {
@@ -40,10 +40,10 @@ final class AppearanceSettingsTests: XCTestCase {
 
     func testIsolatedModeDoesNotReadOrWritePreferenceStore() {
         let store = MemoryAppearancePreferenceStore(values: [
-            AppearanceSettings.paletteKey: TactraPalette.ember.rawValue,
-            AppearanceSettings.modeKey: TactraAppearanceMode.light.rawValue,
-            AppearanceSettings.menuBackgroundKey: TactraMenuBackground.midnight.rawValue,
-            AppearanceSettings.menuMaterialKey: TactraMenuMaterial.smokedGlass.rawValue,
+            AppearanceSettings.paletteKey: SiloWellPalette.ember.rawValue,
+            AppearanceSettings.modeKey: SiloWellAppearanceMode.light.rawValue,
+            AppearanceSettings.menuBackgroundKey: SiloWellMenuBackground.midnight.rawValue,
+            AppearanceSettings.menuMaterialKey: SiloWellMenuMaterial.smokedGlass.rawValue,
             AppearanceSettings.menuTransparencyKey: 52.0
         ])
         let settings = AppearanceSettings(isIsolatedTest: true, preferences: store)
@@ -70,20 +70,20 @@ final class AppearanceSettingsTests: XCTestCase {
     func testThreeMenuMaterialsUseDistinctNativeEffectsAndRespondImmediately() {
         let store = MemoryAppearancePreferenceStore()
         let settings = AppearanceSettings(isIsolatedTest: false, preferences: store)
-        let expectedEffects: [TactraMenuMaterial: NSVisualEffectView.Material] = [
+        let expectedEffects: [SiloWellMenuMaterial: NSVisualEffectView.Material] = [
             .frostedGraphite: .popover,
             .crystalGlass: .underWindowBackground,
             .smokedGlass: .hudWindow
         ]
 
-        for material in TactraMenuMaterial.allCases {
+        for material in SiloWellMenuMaterial.allCases {
             settings.menuMaterial = material
             XCTAssertEqual(settings.menuMaterial, material)
             XCTAssertEqual(settings.menuMaterial.visualEffectMaterial, expectedEffects[material])
             XCTAssertNotEqual(material.tint(for: .dark, palette: .teal).rgbHex, 0)
         }
 
-        XCTAssertEqual(Set(TactraMenuMaterial.allCases.map(\.visualEffectMaterial)).count, 3)
+        XCTAssertEqual(Set(SiloWellMenuMaterial.allCases.map(\.visualEffectMaterial)).count, 3)
 
         settings.menuTransparency = 65
         XCTAssertEqual(settings.menuTransparency, 65)
@@ -100,31 +100,31 @@ final class AppearanceSettingsTests: XCTestCase {
     }
 
     func testMenuBackgroundsStayDistinctAndFollowAppearance() {
-        let palette = TactraPalette.teal
-        let lightBackgrounds = TactraMenuBackground.allCases.map { $0.background(for: .light, palette: palette) }
-        let darkBackgrounds = TactraMenuBackground.allCases.map { $0.background(for: .dark, palette: palette) }
-        XCTAssertEqual(Set(lightBackgrounds.map(\.rgbHex)).count, TactraMenuBackground.allCases.count)
-        XCTAssertEqual(Set(darkBackgrounds.map(\.rgbHex)).count, TactraMenuBackground.allCases.count)
+        let palette = SiloWellPalette.teal
+        let lightBackgrounds = SiloWellMenuBackground.allCases.map { $0.background(for: .light, palette: palette) }
+        let darkBackgrounds = SiloWellMenuBackground.allCases.map { $0.background(for: .dark, palette: palette) }
+        XCTAssertEqual(Set(lightBackgrounds.map(\.rgbHex)).count, SiloWellMenuBackground.allCases.count)
+        XCTAssertEqual(Set(darkBackgrounds.map(\.rgbHex)).count, SiloWellMenuBackground.allCases.count)
 
-        XCTAssertEqual(TactraMenuBackground.midnight.colorScheme(matching: .light), .light)
-        XCTAssertEqual(TactraMenuBackground.graphite.colorScheme(matching: .light), .light)
-        XCTAssertEqual(TactraMenuBackground.graphite.colorScheme(matching: .dark), .dark)
-        XCTAssertEqual(TactraMenuBackground.midnight.background(for: .light, palette: palette).rgbHex, 0xC7CDD1)
+        XCTAssertEqual(SiloWellMenuBackground.midnight.colorScheme(matching: .light), .light)
+        XCTAssertEqual(SiloWellMenuBackground.graphite.colorScheme(matching: .light), .light)
+        XCTAssertEqual(SiloWellMenuBackground.graphite.colorScheme(matching: .dark), .dark)
+        XCTAssertEqual(SiloWellMenuBackground.midnight.background(for: .light, palette: palette).rgbHex, 0xC7CDD1)
     }
 
     func testCompactMenuAppearanceModeOverridesInheritedSystemScheme() {
-        XCTAssertEqual(TactraMenuBackground.graphite.colorScheme(matching: .dark, mode: .light), .light)
-        XCTAssertEqual(TactraMenuBackground.deepColor.colorScheme(matching: .light, mode: .dark), .dark)
-        XCTAssertEqual(TactraMenuBackground.graphite.colorScheme(matching: .light, mode: .system), .light)
-        XCTAssertEqual(TactraMenuBackground.midnight.colorScheme(matching: .light, mode: .light), .light)
+        XCTAssertEqual(SiloWellMenuBackground.graphite.colorScheme(matching: .dark, mode: .light), .light)
+        XCTAssertEqual(SiloWellMenuBackground.deepColor.colorScheme(matching: .light, mode: .dark), .dark)
+        XCTAssertEqual(SiloWellMenuBackground.graphite.colorScheme(matching: .light, mode: .system), .light)
+        XCTAssertEqual(SiloWellMenuBackground.midnight.colorScheme(matching: .light, mode: .light), .light)
     }
 
     func testDeepColorBackgroundTracksEveryPaletteWithDistinctSurfaces() {
-        for palette in TactraPalette.allCases {
-            let light = TactraMenuBackground.deepColor.background(for: .light, palette: palette)
-            let lightSurface = TactraMenuBackground.deepColor.surface(for: .light, palette: palette)
-            let dark = TactraMenuBackground.deepColor.background(for: .dark, palette: palette)
-            let darkSurface = TactraMenuBackground.deepColor.surface(for: .dark, palette: palette)
+        for palette in SiloWellPalette.allCases {
+            let light = SiloWellMenuBackground.deepColor.background(for: .light, palette: palette)
+            let lightSurface = SiloWellMenuBackground.deepColor.surface(for: .light, palette: palette)
+            let dark = SiloWellMenuBackground.deepColor.background(for: .dark, palette: palette)
+            let darkSurface = SiloWellMenuBackground.deepColor.surface(for: .dark, palette: palette)
 
             XCTAssertNotEqual(light.rgbHex, dark.rgbHex)
             XCTAssertNotEqual(lightSurface.rgbHex, darkSurface.rgbHex)
@@ -134,12 +134,12 @@ final class AppearanceSettingsTests: XCTestCase {
     }
 
     func testPalettesExposeRequestedPrimaryAndSecondaryColors() {
-        XCTAssertEqual(TactraPalette.teal.primary.rgbHex, 0x0AB5BE)
-        XCTAssertEqual(TactraPalette.teal.secondary.rgbHex, 0x087F8C)
-        XCTAssertEqual(TactraPalette.iris.primary.rgbHex, 0x8065E9)
-        XCTAssertEqual(TactraPalette.iris.secondary.rgbHex, 0x5A48BB)
-        XCTAssertEqual(TactraPalette.ember.primary.rgbHex, 0xDC7629)
-        XCTAssertEqual(TactraPalette.ember.secondary.rgbHex, 0xA94E1C)
+        XCTAssertEqual(SiloWellPalette.teal.primary.rgbHex, 0x0AB5BE)
+        XCTAssertEqual(SiloWellPalette.teal.secondary.rgbHex, 0x087F8C)
+        XCTAssertEqual(SiloWellPalette.iris.primary.rgbHex, 0x8065E9)
+        XCTAssertEqual(SiloWellPalette.iris.secondary.rgbHex, 0x5A48BB)
+        XCTAssertEqual(SiloWellPalette.ember.primary.rgbHex, 0xDC7629)
+        XCTAssertEqual(SiloWellPalette.ember.secondary.rgbHex, 0xA94E1C)
     }
 
     func testTransparencySliderHasMonotonicVisibleEffectAndAccessibilityFallback() {
@@ -159,37 +159,37 @@ final class AppearanceSettingsTests: XCTestCase {
 
     func testSystemAppearanceFollowsInjectedLightDarkChangesForBothSurfaces() {
         // The same resolved style is passed into the main window and popover.
-        let initial = TactraAppearanceStyle.resolve(mode: .system, systemColorScheme: .dark)
+        let initial = SiloWellAppearanceStyle.resolve(mode: .system, systemColorScheme: .dark)
         XCTAssertEqual(initial.colorScheme, .dark)
         XCTAssertNil(initial.nativeAppearanceName)
 
-        let changed = TactraAppearanceStyle.resolve(mode: .system, systemColorScheme: .light)
+        let changed = SiloWellAppearanceStyle.resolve(mode: .system, systemColorScheme: .light)
         XCTAssertEqual(changed.colorScheme, .light)
         XCTAssertNil(changed.nativeAppearanceName)
         XCTAssertNotEqual(initial.colorScheme, changed.colorScheme)
     }
 
     func testExplicitAppearanceOverridesSystemAndMapsToNativeAppearance() {
-        let systemLight = TactraAppearanceStyle.resolve(mode: .light, systemColorScheme: .dark)
+        let systemLight = SiloWellAppearanceStyle.resolve(mode: .light, systemColorScheme: .dark)
         XCTAssertEqual(systemLight.colorScheme, .light)
         XCTAssertEqual(systemLight.nativeAppearanceName, .aqua)
 
-        let systemDark = TactraAppearanceStyle.resolve(mode: .dark, systemColorScheme: .light)
+        let systemDark = SiloWellAppearanceStyle.resolve(mode: .dark, systemColorScheme: .light)
         XCTAssertEqual(systemDark.colorScheme, .dark)
         XCTAssertEqual(systemDark.nativeAppearanceName, .darkAqua)
     }
 
     func testExplicitLightModeTakesPrecedenceOverMidnightBackgroundScheme() {
-        XCTAssertEqual(TactraMenuBackground.midnight.colorScheme(matching: .dark, mode: .light), .light)
-        XCTAssertEqual(TactraMenuBackground.midnight.background(for: .light, palette: .teal).rgbHex, 0xC7CDD1)
-        XCTAssertEqual(TactraMenuBackground.midnight.surface(for: .light, palette: .teal).rgbHex, 0xE2E6E8)
+        XCTAssertEqual(SiloWellMenuBackground.midnight.colorScheme(matching: .dark, mode: .light), .light)
+        XCTAssertEqual(SiloWellMenuBackground.midnight.background(for: .light, palette: .teal).rgbHex, 0xC7CDD1)
+        XCTAssertEqual(SiloWellMenuBackground.midnight.surface(for: .light, palette: .teal).rgbHex, 0xE2E6E8)
         XCTAssertNotEqual(
-            TactraMenuBackground.midnight.background(for: .light, palette: .teal).rgbHex,
-            TactraMenuBackground.midnight.background(for: .dark, palette: .teal).rgbHex
+            SiloWellMenuBackground.midnight.background(for: .light, palette: .teal).rgbHex,
+            SiloWellMenuBackground.midnight.background(for: .dark, palette: .teal).rgbHex
         )
-        XCTAssertEqual(TactraMenuBackground.midnight.colorScheme(matching: .light, mode: .system), .light)
-        XCTAssertEqual(TactraMenuBackground.midnight.colorScheme(matching: .dark, mode: .system), .dark)
-        XCTAssertEqual(TactraMenuBackground.graphite.colorScheme(matching: .dark, mode: .system), .dark)
+        XCTAssertEqual(SiloWellMenuBackground.midnight.colorScheme(matching: .light, mode: .system), .light)
+        XCTAssertEqual(SiloWellMenuBackground.midnight.colorScheme(matching: .dark, mode: .system), .dark)
+        XCTAssertEqual(SiloWellMenuBackground.graphite.colorScheme(matching: .dark, mode: .system), .dark)
     }
 
     func testHistoryFilenameLayoutUsesThreeLinesBeforeEllipsis() {
@@ -199,7 +199,7 @@ final class AppearanceSettingsTests: XCTestCase {
     func testMainWindowBackdropPolicyKeepsWindowClearAndNonOpaque() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
                               styleMask: [.titled, .closable], backing: .buffered, defer: true)
-        TactraMainWindowPolicy.configure(window)
+        SiloWellMainWindowPolicy.configure(window)
         XCTAssertFalse(window.isOpaque)
         XCTAssertEqual(window.backgroundColor, .clear)
         XCTAssertTrue(window.styleMask.contains(.fullSizeContentView))
