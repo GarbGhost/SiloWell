@@ -16,7 +16,7 @@ final class WindowLifecycleTests: XCTestCase {
         let context = try DownloadsRuntimeContext.isolatedTest(projectRoot: projectRoot)
         let lockURL = context.temporaryDirectory
             .appendingPathComponent("window-lifecycle-\(UUID().uuidString).lock")
-        var admission = TactraInstanceLease.acquire(lockFileURL: lockURL)
+        var admission = SiloWellInstanceLease.acquire(lockFileURL: lockURL)
         guard case .acquired = admission else {
             return XCTFail("The first isolated Tactra instance should acquire its lock.")
         }
@@ -42,7 +42,7 @@ final class WindowLifecycleTests: XCTestCase {
         XCTAssertTrue(watcher.automaticSortingEnabled)
         XCTAssertTrue(watcher.isMonitoring)
         XCTAssertTrue(state.activeWatcher === watcher, "Reopening the scene must reuse the same state and watcher.")
-        guard case .alreadyRunning = TactraInstanceLease.acquire(lockFileURL: lockURL) else {
+        guard case .alreadyRunning = SiloWellInstanceLease.acquire(lockFileURL: lockURL) else {
             return XCTFail("Closing the last window must leave the single-instance lease held.")
         }
 
@@ -51,14 +51,14 @@ final class WindowLifecycleTests: XCTestCase {
         XCTAssertFalse(watcher.isMonitoring)
 
         delegate = nil
-        var reacquiredLease = acquired(TactraInstanceLease.acquire(lockFileURL: lockURL))
+        var reacquiredLease = acquired(SiloWellInstanceLease.acquire(lockFileURL: lockURL))
         XCTAssertNotNil(reacquiredLease,
                         "The process lease must become available after orderly termination releases its owner.")
         reacquiredLease = nil
         try FileManager.default.removeItem(at: lockURL)
     }
 
-    private func acquired(_ acquisition: TactraInstanceAcquisition) -> TactraInstanceLease? {
+    private func acquired(_ acquisition: TactraInstanceAcquisition) -> SiloWellInstanceLease? {
         guard case .acquired(let lease) = acquisition else { return nil }
         return lease
     }

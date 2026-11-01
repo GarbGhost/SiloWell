@@ -9,8 +9,8 @@ final class TactraInstanceLockTests: XCTestCase {
         let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "instance-lock-second")
         let lockURL = fixture.appendingPathComponent("shared-instance.lock")
 
-        let first = try XCTUnwrap(acquired(TactraInstanceLease.acquire(lockFileURL: lockURL)))
-        let second = TactraInstanceLease.acquire(lockFileURL: lockURL)
+        let first = try XCTUnwrap(acquired(SiloWellInstanceLease.acquire(lockFileURL: lockURL)))
+        let second = SiloWellInstanceLease.acquire(lockFileURL: lockURL)
 
         guard case .alreadyRunning(let processIdentifier) = second else {
             return XCTFail("A second open of the same OS lock must be rejected regardless of bundle identifier.")
@@ -23,12 +23,12 @@ final class TactraInstanceLockTests: XCTestCase {
         let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "instance-lock-race")
         let lockURL = fixture.appendingPathComponent("shared-instance.lock")
         let resultLock = NSLock()
-        var leases: [TactraInstanceLease] = []
+        var leases: [SiloWellInstanceLease] = []
         var acquiredCount = 0
         let attempts = 24
 
         DispatchQueue.concurrentPerform(iterations: attempts) { _ in
-            let result = TactraInstanceLease.acquire(lockFileURL: lockURL)
+            let result = SiloWellInstanceLease.acquire(lockFileURL: lockURL)
             if case .acquired(let lease) = result {
                 resultLock.lock()
                 acquiredCount += 1
@@ -45,7 +45,7 @@ final class TactraInstanceLockTests: XCTestCase {
     func testSecondProcessCannotAcquireWhileFirstProcessHoldsLock() throws {
         let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "instance-lock-process")
         let lockURL = fixture.appendingPathComponent("shared-instance.lock")
-        let lease = try XCTUnwrap(acquired(TactraInstanceLease.acquire(lockFileURL: lockURL)))
+        let lease = try XCTUnwrap(acquired(SiloWellInstanceLease.acquire(lockFileURL: lockURL)))
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = [
@@ -76,7 +76,7 @@ final class TactraInstanceLockTests: XCTestCase {
         process.waitUntilExit()
 
         XCTAssertEqual(process.terminationStatus, 23)
-        XCTAssertNotNil(acquired(TactraInstanceLease.acquire(lockFileURL: lockURL)),
+        XCTAssertNotNil(acquired(SiloWellInstanceLease.acquire(lockFileURL: lockURL)),
                         "The kernel must release flock when its owner exits without cleanup.")
     }
 
@@ -84,29 +84,29 @@ final class TactraInstanceLockTests: XCTestCase {
         let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "instance-lock-modes")
         let tempDirectory = fixture.appendingPathComponent("Temp", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
-        let regularURL = try TactraInstanceLease.lockURL(
+        let regularURL = try SiloWellInstanceLease.lockURL(
             mode: .regular,
             projectRoot: fixture,
             regularLockDirectory: tempDirectory
         )
-        let testURL = try TactraInstanceLease.lockURL(mode: .isolatedTest, projectRoot: fixture)
+        let testURL = try SiloWellInstanceLease.lockURL(mode: .isolatedTest, projectRoot: fixture)
 
         XCTAssertNotEqual(regularURL, testURL)
         XCTAssertTrue(testURL.path.hasPrefix(fixture.path + "/Tests/DownloadsSandbox/Temp/"))
-        XCTAssertNotNil(acquired(TactraInstanceLease.acquire(lockFileURL: regularURL)))
-        XCTAssertNotNil(acquired(TactraInstanceLease.acquire(lockFileURL: testURL)))
+        XCTAssertNotNil(acquired(SiloWellInstanceLease.acquire(lockFileURL: regularURL)))
+        XCTAssertNotNil(acquired(SiloWellInstanceLease.acquire(lockFileURL: testURL)))
     }
 
     func testRegularLockIdentityDoesNotDependOnProjectOrBundleLocation() throws {
         let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "instance-lock-identity")
         let lockDirectory = fixture.appendingPathComponent("LockDirectory", isDirectory: true)
         try FileManager.default.createDirectory(at: lockDirectory, withIntermediateDirectories: true)
-        let firstAppURL = try TactraInstanceLease.lockURL(
+        let firstAppURL = try SiloWellInstanceLease.lockURL(
             mode: .regular,
             projectRoot: fixture.appendingPathComponent("AppCopyOne"),
             regularLockDirectory: lockDirectory
         )
-        let secondAppURL = try TactraInstanceLease.lockURL(
+        let secondAppURL = try SiloWellInstanceLease.lockURL(
             mode: .regular,
             projectRoot: fixture.appendingPathComponent("AppCopyTwo"),
             regularLockDirectory: lockDirectory
@@ -118,7 +118,7 @@ final class TactraInstanceLockTests: XCTestCase {
 
     func testRegularLockFilenameRemainsStableAcrossBrandRename() throws {
         let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "instance-lock-brand")
-        let url = try TactraInstanceLease.lockURL(mode: .regular, projectRoot: fixture)
+        let url = try SiloWellInstanceLease.lockURL(mode: .regular, projectRoot: fixture)
         XCTAssertEqual(url.path, "/tmp/tactra-instance-\(getuid()).lock")
     }
 
@@ -139,7 +139,7 @@ final class TactraInstanceLockTests: XCTestCase {
         XCTAssertNil(state.activeWatcher)
     }
 
-    private func acquired(_ acquisition: TactraInstanceAcquisition) -> TactraInstanceLease? {
+    private func acquired(_ acquisition: TactraInstanceAcquisition) -> SiloWellInstanceLease? {
         guard case .acquired(let lease) = acquisition else { return nil }
         return lease
     }

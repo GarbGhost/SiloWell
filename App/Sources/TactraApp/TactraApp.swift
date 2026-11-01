@@ -9,7 +9,7 @@ final class TactraAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
     private var languageSettings: LanguageSettings?
     private var loginItemSettings: LoginItemSettingsModel?
     private var launchAdmission: TactraInstanceAcquisition?
-    private var instanceLease: TactraInstanceLease?
+    private var instanceLease: SiloWellInstanceLease?
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var appStateSubscription: AnyCancellable?
@@ -249,7 +249,7 @@ struct SiloWellApp: App {
             : .regular
         let admission: TactraInstanceAcquisition
         if let configuration {
-            admission = TactraInstanceLease.acquire(mode: mode, projectRoot: configuration.projectRoot)
+            admission = SiloWellInstanceLease.acquire(mode: mode, projectRoot: configuration.projectRoot)
         } else {
             admission = .failed("Безопасная конфигурация запуска недоступна.")
         }

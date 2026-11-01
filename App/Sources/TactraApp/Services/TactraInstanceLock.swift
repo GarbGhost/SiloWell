@@ -8,7 +8,7 @@ enum TactraInstanceMode {
 }
 
 enum TactraInstanceAcquisition {
-    case acquired(TactraInstanceLease)
+    case acquired(SiloWellInstanceLease)
     case alreadyRunning(processIdentifier: pid_t?)
     case failed(String)
 
@@ -25,7 +25,7 @@ enum TactraInstanceAcquisition {
 
 /// Holds an advisory lock for the lifetime of one Tactra process.
 /// The regular-mode lock is shared across app copies and bundle identifiers.
-final class TactraInstanceLease {
+final class SiloWellInstanceLease {
     private let descriptor: Int32
 
     private init(descriptor: Int32) {
@@ -97,7 +97,7 @@ final class TactraInstanceLease {
             }
 
             writeOwnerProcessIdentifier(getpid(), to: descriptor)
-            return .acquired(TactraInstanceLease(descriptor: descriptor))
+            return .acquired(SiloWellInstanceLease(descriptor: descriptor))
         } catch {
             return .failed(error.localizedDescription)
         }
