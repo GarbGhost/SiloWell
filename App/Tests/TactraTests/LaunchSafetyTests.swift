@@ -165,7 +165,7 @@ final class LaunchSafetyTests: XCTestCase {
             bundleURL: bundleURL,
             info: [SiloWellLaunchConfiguration.reviewKey: true, "SiloWellAppsSyntheticReview": true]
         )
-        let data = try TactraLaunchDiagnostics.report(configuration: config, bundle: Bundle(url: bundleURL)!)
+        let data = try SiloWellLaunchDiagnostics.report(configuration: config, bundle: Bundle(url: bundleURL)!)
         let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(report["mode"] as? String, "appsSyntheticReview")
         XCTAssertEqual(report["appsSyntheticReview"] as? Bool, true)
@@ -198,7 +198,7 @@ final class LaunchSafetyTests: XCTestCase {
             arguments: ["Tactra", SiloWellLaunchConfiguration.realAppsInventoryReviewArgument],
             bundleURL: bundleURL, info: [:]
         )
-        let data = try TactraLaunchDiagnostics.report(configuration: config, bundle: Bundle(url: bundleURL)!)
+        let data = try SiloWellLaunchDiagnostics.report(configuration: config, bundle: Bundle(url: bundleURL)!)
         let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(report["mode"] as? String, "appsRealInventoryReview")
         XCTAssertEqual(report["appsScanned"] as? Bool, false)

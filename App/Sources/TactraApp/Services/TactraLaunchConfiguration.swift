@@ -86,7 +86,7 @@ struct SiloWellLaunchConfiguration {
     }
 }
 
-enum TactraLaunchDiagnostics {
+enum SiloWellLaunchDiagnostics {
     /// Reads bundle metadata only; never creates NSApplication, a lock, a watcher or preferences.
     static func report(configuration: SiloWellLaunchConfiguration, bundle: Bundle) throws -> Data {
         guard let resources = bundle.resourceURL,

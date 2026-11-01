@@ -4,7 +4,7 @@ import Foundation
 do {
     let configuration = try SiloWellLaunchConfiguration.current.get()
     if CommandLine.arguments.contains(SiloWellLaunchConfiguration.diagnosticsArgument) {
-        let report = try TactraLaunchDiagnostics.report(configuration: configuration, bundle: .main)
+        let report = try SiloWellLaunchDiagnostics.report(configuration: configuration, bundle: .main)
         FileHandle.standardOutput.write(report + Data([10]))
     } else {
         SiloWellApp.main()
