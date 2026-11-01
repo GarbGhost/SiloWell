@@ -21,7 +21,7 @@ enum TestFixtureSupport {
 
         guard sandboxRoot.path.hasPrefix(projectRoot.path + "/") else {
             throw NSError(
-                domain: "TactraTests.Fixture",
+                domain: "SiloWellTests.Fixture",
                 code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "Fixture sandbox escaped the project root: \(sandboxRoot.path)"]
             )
@@ -30,7 +30,7 @@ enum TestFixtureSupport {
         let parentBeforeCreation = fixtureParent.resolvingSymlinksInPath().standardizedFileURL
         guard parentBeforeCreation.path.hasPrefix(sandboxRoot.path + "/") else {
             throw NSError(
-                domain: "TactraTests.Fixture",
+                domain: "SiloWellTests.Fixture",
                 code: 2,
                 userInfo: [NSLocalizedDescriptionKey: "Fixture parent escaped DownloadsSandbox: \(parentBeforeCreation.path)"]
             )
@@ -40,7 +40,7 @@ enum TestFixtureSupport {
         let resolvedParent = fixtureParent.resolvingSymlinksInPath().standardizedFileURL
         guard resolvedParent.path.hasPrefix(sandboxRoot.path + "/") else {
             throw NSError(
-                domain: "TactraTests.Fixture",
+                domain: "SiloWellTests.Fixture",
                 code: 2,
                 userInfo: [NSLocalizedDescriptionKey: "Fixture parent escaped DownloadsSandbox: \(resolvedParent.path)"]
             )
@@ -52,7 +52,7 @@ enum TestFixtureSupport {
         guard resolvedDirectory.path.hasPrefix(sandboxRoot.path + "/") else {
             try? fileManager.removeItem(at: directory)
             throw NSError(
-                domain: "TactraTests.Fixture",
+                domain: "SiloWellTests.Fixture",
                 code: 3,
                 userInfo: [NSLocalizedDescriptionKey: "Fixture escaped DownloadsSandbox: \(resolvedDirectory.path)"]
             )
@@ -82,7 +82,7 @@ enum TestFixtureSupport {
             .standardizedFileURL
         guard sandboxRoot.path.hasPrefix(projectRoot.path + "/") else {
             throw NSError(
-                domain: "TactraTests.Fixture",
+                domain: "SiloWellTests.Fixture",
                 code: 4,
                 userInfo: [NSLocalizedDescriptionKey: "Downloads sandbox escaped the project root: \(sandboxRoot.path)"]
             )
@@ -95,7 +95,7 @@ enum TestFixtureSupport {
             let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             guard values.isDirectory == true, values.isSymbolicLink != true else {
                 throw NSError(
-                    domain: "TactraTests.Fixture",
+                    domain: "SiloWellTests.Fixture",
                     code: 5,
                     userInfo: [NSLocalizedDescriptionKey: "Refusing unsafe Downloads sandbox: \(directory.path)"]
                 )
@@ -107,7 +107,7 @@ enum TestFixtureSupport {
         let resolved = directory.resolvingSymlinksInPath().standardizedFileURL
         guard resolved.path.hasPrefix(sandboxRoot.path + "/") else {
             throw NSError(
-                domain: "TactraTests.Fixture",
+                domain: "SiloWellTests.Fixture",
                 code: 6,
                 userInfo: [NSLocalizedDescriptionKey: "Downloads directory escaped sandbox: \(resolved.path)"]
             )

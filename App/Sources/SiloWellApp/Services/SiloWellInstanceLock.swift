@@ -23,7 +23,7 @@ enum SiloWellInstanceAcquisition {
     }
 }
 
-/// Holds an advisory lock for the lifetime of one Tactra process.
+/// Holds an advisory lock for the lifetime of one SiloWell process.
 /// The regular-mode lock is shared across app copies and bundle identifiers.
 final class SiloWellInstanceLease {
     private let descriptor: Int32

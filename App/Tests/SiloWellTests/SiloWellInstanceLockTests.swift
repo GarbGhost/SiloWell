@@ -4,7 +4,7 @@ import Foundation
 import XCTest
 @testable import SiloWellApp
 
-final class TactraInstanceLockTests: XCTestCase {
+final class SiloWellInstanceLockTests: XCTestCase {
     func testSecondIndependentOpenIsRejectedAcrossBundleIndependentLockPath() throws {
         let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "instance-lock-second")
         let lockURL = fixture.appendingPathComponent("shared-instance.lock")
@@ -129,7 +129,7 @@ final class TactraInstanceLockTests: XCTestCase {
 
         let context = acquisition.runtimeContext {
             contextLaunchCalled = true
-            throw NSError(domain: "TactraInstanceLockTests", code: 1)
+            throw NSError(domain: "SiloWellInstanceLockTests", code: 1)
         }
         let state = DownloadsApplicationState(context: context)
 
@@ -146,7 +146,7 @@ final class TactraInstanceLockTests: XCTestCase {
 }
 
 @MainActor
-final class TactraCompactPopoverWindowPolicyTests: XCTestCase {
+final class SiloWellCompactPopoverWindowPolicyTests: XCTestCase {
     func testCompactPopoverCanJoinActiveAndFullscreenSpacesWithoutMovingMainWindow() {
         let popoverWindow = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),

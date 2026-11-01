@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import SiloWellApp
 
-final class TactraWindowInteractionTests: XCTestCase {
+final class SiloWellWindowInteractionTests: XCTestCase {
     func testExplicitMainWindowActionOpensThenSchedulesFocus() {
         var calls: [String] = []
         var scheduledFocus: (() -> Void)?

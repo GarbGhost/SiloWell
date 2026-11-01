@@ -15,9 +15,9 @@ let package = Package(
             resources: [.process("Resources")]
         ),
         .testTarget(
-            name: "TactraTests",
+            name: "SiloWellTests",
             dependencies: ["SiloWellApp"],
-            path: "Tests/TactraTests"
+            path: "Tests/SiloWellTests"
         )
     ]
 )

@@ -50,7 +50,7 @@ final class NavigationLayoutRegressionTests: XCTestCase {
         XCTAssertFalse(content.contains(".toolbarBackground(.ultraThinMaterial, for: .windowToolbar)"))
         XCTAssertTrue(downloads.contains(".navigationTitle(\"Downloads\")"))
         XCTAssertTrue(downloads.contains("ScrollView {\n            LazyVStack"))
-        let appDelegate = try String(contentsOf: sourceRoot.appendingPathComponent("TactraApp.swift"), encoding: .utf8)
+        let appDelegate = try String(contentsOf: sourceRoot.appendingPathComponent("SiloWellApp.swift"), encoding: .utf8)
         XCTAssertTrue(appDelegate.contains("window.styleMask.insert(.fullSizeContentView)"))
         XCTAssertTrue(appDelegate.contains("window.titlebarAppearsTransparent = true"))
         XCTAssertTrue(appDelegate.contains("window.toolbarStyle = .unified"))

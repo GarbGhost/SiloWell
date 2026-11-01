@@ -2,9 +2,9 @@ import XCTest
 import Foundation
 @testable import SiloWellApp
 
-final class TactraTests: XCTestCase {
+final class SiloWellTests: XCTestCase {
     func testEnvironmentIsReady() {
-        XCTAssertTrue(true, "Тестовая среда Tactra работает")
+        XCTAssertTrue(true, "Тестовая среда SiloWell работает")
     }
 
     @MainActor
@@ -28,7 +28,7 @@ final class TactraTests: XCTestCase {
         let fixtureFiles = [existing, existingPartial, completedExistingPartial, incoming]
         guard fixtureFiles.allSatisfy({ !FileManager.default.fileExists(atPath: $0.path) }) else {
             throw NSError(
-                domain: "TactraTests.Fixture",
+                domain: "SiloWellTests.Fixture",
                 code: 7,
                 userInfo: [NSLocalizedDescriptionKey: "Refusing to overwrite an existing Downloads sandbox fixture"]
             )
@@ -235,7 +235,7 @@ final class TactraTests: XCTestCase {
         let text = String(decoding: result, as: UTF8.self)
         guard process.terminationStatus == 0 else {
             throw NSError(
-                domain: "TactraTests.Sorter",
+                domain: "SiloWellTests.Sorter",
                 code: Int(process.terminationStatus),
                 userInfo: [NSLocalizedDescriptionKey: text]
             )

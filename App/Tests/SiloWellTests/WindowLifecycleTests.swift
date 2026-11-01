@@ -18,7 +18,7 @@ final class WindowLifecycleTests: XCTestCase {
             .appendingPathComponent("window-lifecycle-\(UUID().uuidString).lock")
         var admission = SiloWellInstanceLease.acquire(lockFileURL: lockURL)
         guard case .acquired = admission else {
-            return XCTFail("The first isolated Tactra instance should acquire its lock.")
+            return XCTFail("The first isolated SiloWell instance should acquire its lock.")
         }
 
         let state = DownloadsApplicationState(context: context)
