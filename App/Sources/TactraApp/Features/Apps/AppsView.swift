@@ -23,10 +23,12 @@ struct AppsView: View {
     @State private var backupError: String?
     @State private var backupResultKey: String?
     @State private var issuesPresented = false
-    @State private var homebrewSyntheticScenario: HomebrewSyntheticScenario = .installed
-    @State private var homebrewSyntheticInstallScenario: SyntheticHomebrewInstallScenario = .success
     @State private var homebrewInstallConfirmationPresented = false
-    @State private var homebrewNotice: String?
+    @State private var homebrewInstallUnavailable = false
+    @State private var homebrewInstallWasCancelled = false
+    @State private var homebrewCopied = false
+    @State private var homebrewCopyFeedbackTask: Task<Void, Never>?
+    @FocusState private var focusedHomebrewAction: HomebrewAction?
     @StateObject private var homebrewCoordinator: HomebrewInstallationCoordinator
     private let syntheticHomebrewBackend: SyntheticHomebrewInstallationBackend
     private let backupStore: AppsBackupFileStore
@@ -37,6 +39,7 @@ struct AppsView: View {
         backupStore = AppsBackupFileStore(isTestMode: isTestMode, sandboxRoot: sandboxRoot)
         self.isAppsSyntheticReview = isAppsSyntheticReview
         let syntheticBackend = SyntheticHomebrewInstallationBackend()
+        syntheticBackend.setCheckResult(.missing)
         syntheticHomebrewBackend = syntheticBackend
         _homebrewCoordinator = StateObject(wrappedValue: HomebrewInstallationCoordinator(
             backend: isAppsSyntheticReview ? syntheticBackend : UnavailableHomebrewInstallationBackend(),
@@ -142,35 +145,9 @@ struct AppsView: View {
         )) {
             Button(SiloWellLocalization.text("apps.backup.ok", locale: locale)) { backupError = nil }
         } message: { Text(SiloWellLocalization.text(backupError ?? "apps.backup.error.io", locale: locale)) }
-        .confirmationDialog(SiloWellLocalization.text("apps.homebrew.install.confirmTitle", locale: locale),
-                           isPresented: $homebrewInstallConfirmationPresented,
-                           titleVisibility: .visible) {
-            Button(SiloWellLocalization.text("apps.homebrew.install.confirm", locale: locale)) {
-                homebrewCoordinator.installConfirmed(true)
-            }
-            Button(SiloWellLocalization.text("apps.homebrew.cancel", locale: locale), role: .cancel) {}
-        } message: {
-            Text(SiloWellLocalization.text("apps.homebrew.install.confirmMessage", locale: locale))
-        }
-        .alert(SiloWellLocalization.text("apps.homebrew.alert.title", locale: locale), isPresented: Binding(
-            get: { homebrewNotice != nil }, set: { if !$0 { homebrewNotice = nil } }
-        )) {
-            Button(SiloWellLocalization.text("apps.backup.ok", locale: locale)) { homebrewNotice = nil }
-        } message: { Text(SiloWellLocalization.text(homebrewNotice ?? "apps.homebrew.install.unavailable", locale: locale)) }
         .onAppear { inventory.refresh(locale: locale); refreshSortMetadata(for: inventory.items); refreshHomebrew() }
         .onChange(of: inventory.items) { items in refreshSortMetadata(for: items) }
         .onChange(of: locale.identifier) { _ in inventory.refresh(locale: locale) }
-        .onReceive(homebrewCoordinator.$state) { state in
-            guard isAppsSyntheticReview else { return }
-            switch state {
-            case .checking:
-                if homebrewCoordinator.isBusy { homebrewSyntheticScenario = .checking }
-            case .installing: homebrewSyntheticScenario = .checking
-            case .missing: homebrewSyntheticScenario = .missing
-            case .installed: homebrewSyntheticScenario = .installed
-            case .broken: homebrewSyntheticScenario = .broken
-            }
-        }
         .onDisappear { sortMetadataTask?.cancel(); homebrewCoordinator.cancelPendingWork(); inventory.cancelRefresh() }
     }
 
@@ -439,14 +416,7 @@ struct AppsView: View {
                     Text(SiloWellLocalization.text("apps.homebrew.description", locale: locale))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Spacer(minLength: 8)
-                Button(action: refreshHomebrew) {
-                    Label(SiloWellLocalization.text("apps.homebrew.refresh", locale: locale), systemImage: "arrow.clockwise")
-                        .font(.caption.weight(.medium))
-                }
-                .buttonStyle(AppsInteractiveButtonStyle())
-                .accessibilityIdentifier("apps.homebrew.refresh")
-                .disabled(homebrewCoordinator.isBusy)
+                Spacer(minLength: 0)
             }
 
             HStack(spacing: 7) {
@@ -467,29 +437,75 @@ struct AppsView: View {
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
 
-            if case .missing = homebrewCoordinator.state {
-                HStack(spacing: 8) {
-                    Button(action: beginHomebrewInstall) {
-                        Label(SiloWellLocalization.text("apps.homebrew.install", locale: locale), systemImage: "arrow.down.circle")
-                            .font(.caption.weight(.medium))
+            if homebrewCoordinator.state.checkResult == .missing {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        homebrewInstallButton
+                        homebrewCopyButton
                     }
-                    .buttonStyle(AppsInteractiveButtonStyle())
-                    .accessibilityIdentifier("apps.homebrew.install")
-                    .disabled(!isAppsSyntheticReview || homebrewCoordinator.isBusy)
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(HomebrewInstallationChecker.installCommand, forType: .string)
-                        homebrewNotice = "apps.homebrew.copy.done"
-                    } label: {
-                        Label(SiloWellLocalization.text("apps.homebrew.copy", locale: locale), systemImage: "doc.on.doc")
-                            .font(.caption.weight(.medium))
+                    VStack(alignment: .leading, spacing: 8) {
+                        homebrewInstallButton
+                        homebrewCopyButton
                     }
-                    .buttonStyle(AppsInteractiveButtonStyle())
-                    .accessibilityIdentifier("apps.homebrew.copy")
                 }
-                if !isAppsSyntheticReview {
-                    Text(SiloWellLocalization.text("apps.homebrew.install.unavailable", locale: locale))
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if homebrewInstallConfirmationPresented {
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(SiloWellLocalization.text("apps.homebrew.install.confirmTitle", locale: locale))
+                            .font(.subheadline.weight(.semibold))
+                        Text(SiloWellLocalization.text(isAppsSyntheticReview ? "apps.homebrew.install.confirmMessage.test" : "apps.homebrew.install.confirmMessage.production", locale: locale))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 8) {
+                            Button {
+                                homebrewInstallConfirmationPresented = false
+                            } label: {
+                                Text(SiloWellLocalization.text("apps.homebrew.install.confirm.cancel", locale: locale))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .padding(.horizontal, 13)
+                                    .frame(minHeight: AppsLibraryDesignTokens.controlHeight)
+                                    .frame(maxWidth: .infinity)
+                                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous))
+                                    .overlay { RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous).strokeBorder(Color.primary.opacity(focusedHomebrewAction == .confirmCancel ? 0.35 : 0.12), lineWidth: focusedHomebrewAction == .confirmCancel ? 2 : 1) }
+                            }
+                            .buttonStyle(AppsInteractiveButtonStyle())
+                            .focused($focusedHomebrewAction, equals: .confirmCancel)
+                            .accessibilityIdentifier("apps.homebrew.install.confirm.cancel")
+                            Button {
+                                homebrewInstallConfirmationPresented = false
+                                homebrewInstallWasCancelled = false
+                                if isAppsSyntheticReview {
+                                    homebrewCoordinator.installConfirmed(true)
+                                } else {
+                                    homebrewInstallUnavailable = true
+                                }
+                            } label: {
+                                Text(SiloWellLocalization.text("apps.homebrew.install.confirm", locale: locale))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 13)
+                                    .frame(minHeight: AppsLibraryDesignTokens.controlHeight)
+                                    .frame(maxWidth: .infinity)
+                                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous))
+                                    .overlay { RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous).strokeBorder(Color.accentColor.opacity(focusedHomebrewAction == .confirmContinue ? 0.75 : 0), lineWidth: focusedHomebrewAction == .confirmContinue ? 2 : 0) }
+                            }
+                            .buttonStyle(AppsInteractiveButtonStyle())
+                            .focused($focusedHomebrewAction, equals: .confirmContinue)
+                            .accessibilityIdentifier("apps.homebrew.install.confirm.continue")
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1) }
+                    .accessibilityIdentifier("apps.homebrew.install.confirmation")
+                }
+
+                if homebrewInstallUnavailable {
+                    Label(SiloWellLocalization.text("apps.homebrew.install.unavailable", locale: locale), systemImage: "info.circle")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("apps.homebrew.install.unavailable.inline")
                 }
             }
 
@@ -499,54 +515,27 @@ struct AppsView: View {
                     Text(SiloWellLocalization.text("apps.homebrew.installing", locale: locale)).font(.caption)
                     Button(SiloWellLocalization.text("apps.homebrew.cancel", locale: locale)) {
                         homebrewCoordinator.cancelInstallation()
+                        homebrewInstallWasCancelled = true
                     }
                     .buttonStyle(AppsInteractiveButtonStyle())
                     .accessibilityIdentifier("apps.homebrew.install.cancel")
                 }
             }
 
-            if case let .broken(reason) = homebrewCoordinator.state {
-                Label(SiloWellLocalization.text(homebrewFailureKey(reason), locale: locale), systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                if isAppsSyntheticReview, reason != nil, reason != .unavailable {
-                    Button {
-                        homebrewCoordinator.prepareRetryAfterInstallFailure()
-                        homebrewInstallConfirmationPresented = true
-                    } label: {
-                        Label(SiloWellLocalization.text("apps.homebrew.retry", locale: locale), systemImage: "arrow.clockwise")
-                            .font(.caption.weight(.medium))
-                    }
-                    .buttonStyle(AppsInteractiveButtonStyle())
-                    .accessibilityIdentifier("apps.homebrew.retry")
-                }
-                Button(action: refreshHomebrew) {
-                    Label(SiloWellLocalization.text("apps.homebrew.diagnose", locale: locale), systemImage: "stethoscope")
-                        .font(.caption.weight(.medium))
-                }
-                .buttonStyle(AppsInteractiveButtonStyle())
-                .accessibilityIdentifier("apps.homebrew.diagnose")
+            if homebrewInstallWasCancelled {
+                Label(SiloWellLocalization.text("apps.homebrew.install.error.cancelled", locale: locale), systemImage: "xmark.circle")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
 
-            if isAppsSyntheticReview {
-                Picker(SiloWellLocalization.text("apps.homebrew.syntheticScenario", locale: locale), selection: $homebrewSyntheticScenario) {
-                    ForEach(HomebrewSyntheticScenario.allCases) { scenario in
-                        Text(SiloWellLocalization.text(scenario.titleKey, locale: locale)).tag(scenario)
-                    }
-                }
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("apps.homebrew.syntheticScenario")
-                .onChange(of: homebrewSyntheticScenario) { _ in
-                    if homebrewCoordinator.state.checkResult != homebrewSyntheticScenario.result { refreshHomebrew() }
-                }
-                Picker(SiloWellLocalization.text("apps.homebrew.syntheticInstallScenario", locale: locale), selection: $homebrewSyntheticInstallScenario) {
-                    ForEach(SyntheticHomebrewInstallScenario.allCases) { scenario in
-                        Text(SiloWellLocalization.text("apps.homebrew.syntheticInstall.\(scenario.rawValue)", locale: locale)).tag(scenario)
-                    }
-                }
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("apps.homebrew.syntheticInstallScenario")
-                .onChange(of: homebrewSyntheticInstallScenario) { scenario in syntheticHomebrewBackend.scenario = scenario }
+            if case let .broken(reason) = homebrewCoordinator.state {
+                Text(SiloWellLocalization.text(homebrewFailureKey(reason), locale: locale))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            if case let .installFailed(reason) = homebrewCoordinator.state {
+                Text(SiloWellLocalization.text(homebrewFailureKey(reason), locale: locale))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -555,21 +544,66 @@ struct AppsView: View {
         .accessibilityIdentifier("apps.homebrew.statusCard")
     }
 
+    private var homebrewInstallButton: some View {
+        Button(action: beginHomebrewInstall) {
+            Label(SiloWellLocalization.text("apps.homebrew.install.automatic", locale: locale), systemImage: "arrow.down.circle")
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+                .padding(.horizontal, 11)
+                .frame(minHeight: AppsLibraryDesignTokens.controlHeight)
+                .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous).strokeBorder(Color.primary.opacity(focusedHomebrewAction == .install ? 0.3 : 0.1), lineWidth: focusedHomebrewAction == .install ? 2 : 1) }
+        }
+        .buttonStyle(AppsInteractiveButtonStyle())
+        .focused($focusedHomebrewAction, equals: .install)
+        .accessibilityIdentifier("apps.homebrew.install")
+        .disabled(homebrewCoordinator.isBusy)
+    }
+
+    private var homebrewCopyButton: some View {
+        Button(action: copyHomebrewCommand) {
+            Label(SiloWellLocalization.text(homebrewCopied ? "apps.homebrew.copy.done" : "apps.homebrew.copy", locale: locale),
+                  systemImage: homebrewCopied ? "checkmark.circle.fill" : "doc.on.doc")
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+                .padding(.horizontal, 11)
+                .frame(minHeight: AppsLibraryDesignTokens.controlHeight)
+                .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous).strokeBorder(Color.primary.opacity(focusedHomebrewAction == .copy ? 0.3 : 0.1), lineWidth: focusedHomebrewAction == .copy ? 2 : 1) }
+        }
+        .buttonStyle(AppsInteractiveButtonStyle())
+        .focused($focusedHomebrewAction, equals: .copy)
+        .accessibilityIdentifier("apps.homebrew.copy")
+    }
+
+    private func copyHomebrewCommand() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(HomebrewInstallationChecker.installCommand, forType: .string)
+        homebrewCopied = true
+        homebrewCopyFeedbackTask?.cancel()
+        homebrewCopyFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            guard !Task.isCancelled else { return }
+            homebrewCopied = false
+            homebrewCopyFeedbackTask = nil
+        }
+    }
+
     private var homebrewStatusKey: String {
         switch homebrewCoordinator.state {
         case .checking: "apps.homebrew.status.checking"
         case .installing: "apps.homebrew.status.installing"
-        case .missing: "apps.homebrew.status.missing"
+        case .missing, .installFailed: "apps.homebrew.status.missing"
         case .installed: "apps.homebrew.status.ready"
-        case .broken: "apps.homebrew.status.broken"
+        case .broken: "apps.homebrew.status.attention"
         }
     }
 
     private var homebrewStatusColor: Color {
         switch homebrewCoordinator.state {
         case .installed: .green
-        case .missing: .orange
-        case .broken: .red
+        case .missing, .installFailed: .orange
+        case .broken: .orange
         case .checking, .installing: .secondary
         }
     }
@@ -587,34 +621,13 @@ struct AppsView: View {
     }
 
     private func beginHomebrewInstall() {
-        guard isAppsSyntheticReview else {
-            homebrewNotice = "apps.homebrew.install.unavailable"
-            return
-        }
+        homebrewInstallUnavailable = false
+        homebrewInstallWasCancelled = false
         homebrewInstallConfirmationPresented = true
     }
 
     private func refreshHomebrew() {
-        if isAppsSyntheticReview {
-            syntheticHomebrewBackend.setCheckResult(homebrewSyntheticScenario.result)
-            homebrewCoordinator.setSyntheticState(homebrewSyntheticScenario.result)
-            return
-        }
         homebrewCoordinator.refresh()
-    }
-
-    private enum HomebrewSyntheticScenario: String, CaseIterable, Identifiable {
-        case installed, missing, broken, checking
-        var id: String { rawValue }
-        var titleKey: String { "apps.homebrew.scenario.\(rawValue)" }
-        var result: HomebrewCheckResult {
-            switch self {
-            case .installed: .installed(version: "4.5.0", path: "/synthetic/homebrew/bin/brew")
-            case .missing: .missing
-            case .broken: .broken
-            case .checking: .checking
-            }
-        }
     }
 
     private func sectionHeader(symbol: String, titleKey: String, count: Int, total: Int, tint: Color,
@@ -1087,6 +1100,13 @@ struct AppsView: View {
 
 enum AppsLibraryScope: String {
     case overview, applications, formulae, casks
+}
+
+private enum HomebrewAction: Hashable {
+    case install
+    case copy
+    case confirmCancel
+    case confirmContinue
 }
 
 enum AppsLibraryPreviewPolicy {

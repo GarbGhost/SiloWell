@@ -58,9 +58,17 @@ struct ContentView: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().scaledToFit().frame(width: 24, height: 24)
                         .accessibilityHidden(true)
                     Text("SiloWell").font(.headline)
+                    if let version = AppVersionMetadata.displayText(from: Bundle.main.infoDictionary ?? [:]) {
+                        Text(version)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .accessibilityIdentifier("main.toolbar.version")
+                    }
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("SiloWell")
+                .accessibilityIdentifier("main.toolbar.brand")
             }
         }
         .background(Color.clear)

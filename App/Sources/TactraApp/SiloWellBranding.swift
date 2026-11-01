@@ -1,6 +1,6 @@
 import AppKit
 
-enum TactraBranding {
+enum SiloWellBranding {
     static let menuBarIconSize = NSSize(width: 18, height: 18)
 
     static func iconURL() -> URL? {

@@ -185,7 +185,7 @@ final class TactraAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
 
     private func updateStatusItem() {
         guard let button = statusItem?.button, let appState else { return }
-        button.image = TactraBranding.statusItemImage()
+        button.image = SiloWellBranding.statusItemImage()
             ?? NSImage(systemSymbolName: appState.menuSymbol, accessibilityDescription: "SiloWell")
         button.contentTintColor = nil
         button.image?.isTemplate = false
@@ -570,7 +570,7 @@ struct TactraMenuContent: View {
     private var header: some View {
         HStack(spacing: 12) {
             Group {
-                if let image = TactraBranding.image(size: NSSize(width: 42, height: 42)) {
+                if let image = SiloWellBranding.image(size: NSSize(width: 42, height: 42)) {
                     Image(nsImage: image)
                         .resizable()
                         .aspectRatio(contentMode: .fit)

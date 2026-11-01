@@ -20,12 +20,13 @@ enum HomebrewWorkflowState: Equatable {
     case missing
     case installed(version: String, path: String)
     case broken(HomebrewInstallFailure?)
+    case installFailed(HomebrewInstallFailure)
     case installing(progress: Double)
 
     var checkResult: HomebrewCheckResult {
         switch self {
         case .checking, .installing: .checking
-        case .missing: .missing
+        case .missing, .installFailed: .missing
         case let .installed(version, path): .installed(version: version, path: path)
         case .broken: .broken
         }
@@ -131,7 +132,7 @@ final class HomebrewInstallationCoordinator: ObservableObject {
     }
 
     func installConfirmed(_ confirmed: Bool) {
-        guard confirmed, !isBusy, state == .missing else { return }
+        guard confirmed, !isBusy, state.checkResult == .missing else { return }
         generation += 1
         let token = generation
         isBusy = true
@@ -151,7 +152,7 @@ final class HomebrewInstallationCoordinator: ObservableObject {
                 guard generation == token, !Task.isCancelled else { return }
                 state = Self.workflowState(for: checked)
             case let .failed(reason):
-                state = reason == .cancelled ? .missing : .broken(reason)
+                state = reason == .cancelled ? .missing : .installFailed(reason)
             }
             isBusy = false
             task = nil
@@ -165,11 +166,6 @@ final class HomebrewInstallationCoordinator: ObservableObject {
         task = nil
         backend.cancel()
         isBusy = false
-        state = .missing
-    }
-
-    func prepareRetryAfterInstallFailure() {
-        guard case let .broken(reason) = state, let reason, reason != .unavailable else { return }
         state = .missing
     }
 

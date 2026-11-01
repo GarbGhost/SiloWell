@@ -2,17 +2,17 @@ import AppKit
 import XCTest
 @testable import TactraApp
 
-final class TactraBrandingTests: XCTestCase {
+final class SiloWellBrandingTests: XCTestCase {
     func testApprovedAppIconIsAvailableToCompactMenuAndStatusItem() throws {
-        let bundledIcon = try XCTUnwrap(TactraBranding.iconURL())
+        let bundledIcon = try XCTUnwrap(SiloWellBranding.iconURL())
         XCTAssertTrue(FileManager.default.fileExists(atPath: bundledIcon.path))
 
-        let menuImage = try XCTUnwrap(TactraBranding.image(size: NSSize(width: 42, height: 42)))
+        let menuImage = try XCTUnwrap(SiloWellBranding.image(size: NSSize(width: 42, height: 42)))
         XCTAssertEqual(menuImage.size, NSSize(width: 42, height: 42))
         XCTAssertFalse(menuImage.isTemplate)
 
-        let statusImage = try XCTUnwrap(TactraBranding.statusItemImage())
-        XCTAssertEqual(statusImage.size, TactraBranding.menuBarIconSize)
+        let statusImage = try XCTUnwrap(SiloWellBranding.statusItemImage())
+        XCTAssertEqual(statusImage.size, SiloWellBranding.menuBarIconSize)
         XCTAssertFalse(statusImage.isTemplate)
     }
 }

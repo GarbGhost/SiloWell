@@ -74,14 +74,15 @@ final class HomebrewInstallationFlowTests: XCTestCase {
         XCTAssertEqual(model.state, .missing)
     }
 
-    func testInstallErrorsBecomeRedWithTheirReasonsAndCanRetry() async {
+    func testInstallErrorsRemainDiagnosableInTheModelAndCanRetry() async {
         for reason in [HomebrewInstallFailure.network, .permissions, .exitCode(17), .timedOut] {
             let backend = ScriptedBackend(.failed(reason))
             let model = HomebrewInstallationCoordinator(backend: backend) { .missing }
             model.setSyntheticState(.missing)
             model.installConfirmed(true)
             await settle(model)
-            XCTAssertEqual(model.state, .broken(reason))
+            XCTAssertEqual(model.state, .installFailed(reason))
+            XCTAssertEqual(model.state.checkResult, .missing)
             backend.outcome = .failed(.network)
             // A fresh missing check lets the user retry; requests never overlap.
             model.refresh()
@@ -114,7 +115,7 @@ final class HomebrewInstallationFlowTests: XCTestCase {
         model.refresh()
         await settle(model)
         XCTAssertEqual(backend.installCount, 1)
-        XCTAssertEqual(model.state, .broken(.network))
+        XCTAssertEqual(model.state, .installFailed(.network))
     }
 
     func testSyntheticBackendUsesOnlyInMemorySimulationAndRechecksFixtureState() async {
@@ -138,7 +139,7 @@ final class HomebrewInstallationFlowTests: XCTestCase {
         model.setSyntheticState(.missing)
         model.installConfirmed(true)
         await settle(model)
-        XCTAssertEqual(model.state, .broken(.timedOut))
+        XCTAssertEqual(model.state, .installFailed(.timedOut))
         XCTAssertFalse(model.isBusy)
         backend.setCheckResult(.missing)
         model.refresh()
@@ -165,7 +166,7 @@ final class HomebrewInstallationFlowTests: XCTestCase {
         model.setSyntheticState(.missing)
         model.installConfirmed(true)
         await settle(model)
-        XCTAssertEqual(model.state, .broken(.unavailable))
+        XCTAssertEqual(model.state, .installFailed(.unavailable))
     }
 
     func testPlatformCompatibilityShowsWarningForUnsupportedOrLimitedConfigurations() {
