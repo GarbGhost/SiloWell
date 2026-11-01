@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 final class SandboxIndependentHistoryPresentationTests: XCTestCase {
     func testProductionSortHistoryDecodesIndependentActionsAndLegacyRowsStayLegacy() throws {

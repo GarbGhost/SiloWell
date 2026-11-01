@@ -2,7 +2,7 @@ import AppKit
 import Darwin
 import Foundation
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 final class TactraInstanceLockTests: XCTestCase {
     func testSecondIndependentOpenIsRejectedAcrossBundleIndependentLockPath() throws {

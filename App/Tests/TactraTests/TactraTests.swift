@@ -1,6 +1,6 @@
 import XCTest
 import Foundation
-@testable import TactraApp
+@testable import SiloWellApp
 
 final class TactraTests: XCTestCase {
     func testEnvironmentIsReady() {

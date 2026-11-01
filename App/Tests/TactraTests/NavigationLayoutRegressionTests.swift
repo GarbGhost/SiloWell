@@ -6,7 +6,7 @@ final class NavigationLayoutRegressionTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appendingPathComponent("Sources/TactraApp", isDirectory: true)
+            .appendingPathComponent("Sources/SiloWellApp", isDirectory: true)
     }
 
     func testNavigationSplitViewUsesOnlyItsSystemSidebarToggle() throws {

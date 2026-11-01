@@ -1,7 +1,7 @@
 import Foundation
 import CryptoKit
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 final class DownloadsRuntimeContextTests: XCTestCase {
     @MainActor
@@ -81,8 +81,11 @@ final class DownloadsRuntimeContextTests: XCTestCase {
             DownloadsRuntimeContext.bundledSorter(in: resources)?.path,
             resources.appendingPathComponent("Engine/sort.py").path
         )
+        let categoryBundleName = FileManager.default.fileExists(
+            atPath: resources.appendingPathComponent("Tactra_SiloWellApp.bundle").path
+        ) ? "Tactra_SiloWellApp.bundle" : "Tactra_TactraApp.bundle"
         let categoriesURL = resources.appendingPathComponent(
-            "Tactra_TactraApp.bundle/Contents/Resources/managed_categories.json"
+            "\(categoryBundleName)/Contents/Resources/managed_categories.json"
         )
         let categories = try JSONDecoder().decode([String].self, from: Data(contentsOf: categoriesURL))
         XCTAssertEqual(categories.count, 9)
@@ -370,9 +373,9 @@ final class DownloadsRuntimeContextTests: XCTestCase {
         let categoryResource = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appendingPathComponent("App/Sources/TactraApp/Resources/managed_categories.json")
+            .appendingPathComponent("App/Sources/SiloWellApp/Resources/managed_categories.json")
         let resourceBundle = bundleResources.appendingPathComponent(
-            "Tactra_TactraApp.bundle/Contents/Resources", isDirectory: true
+            "Tactra_SiloWellApp.bundle/Contents/Resources", isDirectory: true
         )
         try FileManager.default.createDirectory(at: resourceBundle, withIntermediateDirectories: true)
         try FileManager.default.copyItem(

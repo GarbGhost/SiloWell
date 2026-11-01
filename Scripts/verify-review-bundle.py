@@ -31,7 +31,7 @@ def verify(app, version, build):
                        'metadata_reader', 'download_origin', 'filename_analyzer', 'name_generator', 'rename_policy')}
     if {p.name for p in (resources / 'Engine').glob('*.py')} != expected_engine:
         raise ValueError('The nine Engine modules must be present')
-    swift_resources = resources / 'Tactra_TactraApp.bundle/Contents/Resources'
+    swift_resources = resources / 'Tactra_SiloWellApp.bundle/Contents/Resources'
     categories = json.loads((swift_resources / 'managed_categories.json').read_text())
     if len(categories) != 9 or len(set(categories)) != 9:
         raise ValueError('Expected nine unique categories')

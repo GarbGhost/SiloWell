@@ -1,6 +1,6 @@
 # Architecture
 
-- `TactraApp` owns one `DownloadsApplicationState` for the process. Its native `MenuBarExtra` and the on-demand `Window` share the same active watcher and status.
+- `SiloWellApp` owns one `DownloadsApplicationState` for the process. Its native `MenuBarExtra` and the on-demand `Window` share the same active watcher and status.
 - Closing the main window leaves the app and watcher running. Application termination stops the watcher.
 - `DownloadsRuntimeContext` selects either the regular Downloads route or, when `--downloads-test-mode` is present, the isolated `Tests/DownloadsSandbox` route before the UI is built.
 - In test mode, file listings, Python data, and `TMPDIR` stay under `Tests/DownloadsSandbox`. Watcher settings are process-local through an isolated preference store; the app does not construct a watcher backed by the user's regular preferences.

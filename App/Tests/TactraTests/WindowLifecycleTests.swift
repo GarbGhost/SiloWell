@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 @MainActor
 final class WindowLifecycleTests: XCTestCase {

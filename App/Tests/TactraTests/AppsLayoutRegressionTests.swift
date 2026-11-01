@@ -3,7 +3,7 @@ import XCTest
 final class AppsLayoutRegressionTests: XCTestCase {
     private var sources: URL {
         let projectRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        return projectRoot.appendingPathComponent("Sources/TactraApp/Features/Apps", isDirectory: true)
+        return projectRoot.appendingPathComponent("Sources/SiloWellApp/Features/Apps", isDirectory: true)
     }
 
     func testAppsLibraryKeepsAllThreeSectionsOnOneSharedOverview() throws {
@@ -367,7 +367,7 @@ final class AppsLayoutRegressionTests: XCTestCase {
 final class AppVersionToolbarRegressionTests: XCTestCase {
     func testCommonToolbarReadsVersionFromBundleMetadataAndHidesMissingValues() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let content = try String(contentsOf: root.appendingPathComponent("Sources/TactraApp/ContentView.swift"), encoding: .utf8)
+        let content = try String(contentsOf: root.appendingPathComponent("Sources/SiloWellApp/ContentView.swift"), encoding: .utf8)
         XCTAssertTrue(content.contains("AppVersionMetadata.displayText(from: Bundle.main.infoDictionary ?? [:])"))
         XCTAssertTrue(content.contains("main.toolbar.version"))
         XCTAssertTrue(content.contains("main.toolbar.brand"))

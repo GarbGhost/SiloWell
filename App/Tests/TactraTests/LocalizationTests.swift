@@ -1,5 +1,5 @@
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 @MainActor
 final class LocalizationTests: XCTestCase {

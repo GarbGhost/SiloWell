@@ -69,14 +69,26 @@ struct SandboxIndependentHistoryClient {
     let context: DownloadsRuntimeContext
     let pythonCommand: String
     let runtimeDirectory: URL
+    let bridgeScriptURL: URL
+    private let bridgeSourceDirectory: URL
 
     var isEnabled: Bool { context.isIsolatedTest }
 
-    init(context: DownloadsRuntimeContext, pythonCommand: String = PythonRuntimeResolver.command, runtimeDirectory: URL? = nil) {
+    init(
+        context: DownloadsRuntimeContext,
+        pythonCommand: String = PythonRuntimeResolver.command,
+        runtimeDirectory: URL? = nil
+    ) {
         self.context = context
         self.pythonCommand = pythonCommand
         self.runtimeDirectory = runtimeDirectory ?? context.sandboxRoot
-            .appendingPathComponent("IndependentUndoRedoPrototype/SwiftUIIntegration/Runtime", isDirectory: true)
+            .appendingPathComponent("IndependentUndoRedoRuntime/Runtime", isDirectory: true)
+        let fixture = context.sandboxRoot
+            .appendingPathComponent("TestRuns/IndependentUndoRedoBridge-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("IndependentUndoRedoPrototype", isDirectory: true)
+        self.bridgeScriptURL = fixture.appendingPathComponent("SwiftUIIntegration/bridge.py")
+        self.bridgeSourceDirectory = context.projectRoot
+            .appendingPathComponent("App/Tests/Fixtures/IndependentUndoRedoPrototype", isDirectory: true)
     }
 
     func history() throws -> [SandboxIndependentHistoryItem] {
@@ -99,12 +111,13 @@ struct SandboxIndependentHistoryClient {
               runtime.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(base.path + "/") else {
             throw ClientError.unsafePath
         }
-        let bridge = context.projectRoot.appendingPathComponent(
-            "Tests/DownloadsSandbox/IndependentUndoRedoPrototype/SwiftUIIntegration/bridge.py"
-        )
-        guard bridge.standardizedFileURL.path.hasPrefix(base.path + "/") else {
+        let bridge = bridgeScriptURL.standardizedFileURL
+        let resolvedBridge = bridge.resolvingSymlinksInPath().standardizedFileURL
+        guard bridge.path.hasPrefix(base.path + "/"),
+              resolvedBridge.path.hasPrefix(base.path + "/") else {
             throw ClientError.unsafePath
         }
+        try prepareBridgeIfNeeded()
         try FileManager.default.createDirectory(at: runtime, withIntermediateDirectories: true)
 
         let process = Process()
@@ -132,6 +145,29 @@ struct SandboxIndependentHistoryClient {
             throw ClientError.operation(message)
         }
         return data
+    }
+
+    private func prepareBridgeIfNeeded() throws {
+        let projectRoot = context.projectRoot.standardizedFileURL
+        let source = bridgeSourceDirectory.standardizedFileURL
+        guard source.path.hasPrefix(projectRoot.path + "/"),
+              source.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(projectRoot.path + "/") else {
+            throw ClientError.unsafePath
+        }
+
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(
+            at: bridgeScriptURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        for relativePath in ["prototype.py", "integration_adapter.py", "SwiftUIIntegration/bridge.py"] {
+            let sourceFile = source.appendingPathComponent(relativePath)
+            let destinationFile = bridgeScriptURL.deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent(relativePath)
+            if !fileManager.fileExists(atPath: destinationFile.path) {
+                try fileManager.copyItem(at: sourceFile, to: destinationFile)
+            }
+        }
     }
 
     enum ClientError: LocalizedError {

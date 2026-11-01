@@ -6,17 +6,17 @@ let package = Package(
     defaultLocalization: "ru",
     platforms: [.macOS(.v13)],
     products: [
-        .executable(name: "Tactra", targets: ["TactraApp"])
+        .executable(name: "Tactra", targets: ["SiloWellApp"])
     ],
     targets: [
         .executableTarget(
-            name: "TactraApp",
-            path: "Sources/TactraApp",
+            name: "SiloWellApp",
+            path: "Sources/SiloWellApp",
             resources: [.process("Resources")]
         ),
         .testTarget(
             name: "TactraTests",
-            dependencies: ["TactraApp"],
+            dependencies: ["SiloWellApp"],
             path: "Tests/TactraTests"
         )
     ]

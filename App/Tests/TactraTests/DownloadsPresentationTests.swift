@@ -1,5 +1,5 @@
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 final class DownloadsPresentationTests: XCTestCase {
     func testFileSystemEventCounterDoesNotPublishToEntireDownloadsScreen() throws {
@@ -7,7 +7,7 @@ final class DownloadsPresentationTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appendingPathComponent("Sources/TactraApp/Features/Downloads/DownloadsView.swift")
+            .appendingPathComponent("Sources/SiloWellApp/Features/Downloads/DownloadsView.swift")
         let text = try String(contentsOf: source, encoding: .utf8)
 
         XCTAssertTrue(text.contains("private(set) var events = 0"))
@@ -25,7 +25,7 @@ final class DownloadsPresentationTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appendingPathComponent("Sources/TactraApp/Features/Downloads/DownloadsView.swift")
+            .appendingPathComponent("Sources/SiloWellApp/Features/Downloads/DownloadsView.swift")
         let text = try String(contentsOf: source, encoding: .utf8)
         let screen = try XCTUnwrap(text.range(of: "struct DownloadsView: View"))
         let card = try XCTUnwrap(text.range(of: "private struct DownloadsCategoryCard: View"))

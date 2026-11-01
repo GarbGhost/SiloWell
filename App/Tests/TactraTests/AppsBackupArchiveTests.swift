@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 final class AppsBackupArchiveTests: XCTestCase {
     private let date = Date(timeIntervalSince1970: 1_700_000_000)

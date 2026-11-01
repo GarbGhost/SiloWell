@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 final class LaunchSafetyTests: XCTestCase {
     func testReviewBundleWithoutArgumentsCannotSelectRealMode() throws {
@@ -157,7 +157,7 @@ final class LaunchSafetyTests: XCTestCase {
                      "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
             try Data().write(to: engine.appendingPathComponent(name + ".py"))
         }
-        let categories = resources.appendingPathComponent("Tactra_TactraApp.bundle/Contents/Resources/managed_categories.json")
+        let categories = resources.appendingPathComponent("Tactra_SiloWellApp.bundle/Contents/Resources/managed_categories.json")
         try FileManager.default.createDirectory(at: categories.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(DownloadsCategory.managed.map(\.name)).write(to: categories)
         let config = try SiloWellLaunchConfiguration.resolve(
@@ -191,7 +191,7 @@ final class LaunchSafetyTests: XCTestCase {
                      "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
             try Data().write(to: engine.appendingPathComponent(name + ".py"))
         }
-        let categories = resources.appendingPathComponent("Tactra_TactraApp.bundle/Contents/Resources/managed_categories.json")
+        let categories = resources.appendingPathComponent("Tactra_SiloWellApp.bundle/Contents/Resources/managed_categories.json")
         try FileManager.default.createDirectory(at: categories.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(DownloadsCategory.managed.map(\.name)).write(to: categories)
         let config = try SiloWellLaunchConfiguration.resolve(

@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 final class SortEngineClientTests: XCTestCase {
     func testDownloadsEngineBridgePreviewApplyIndependentLocationAndError() throws {

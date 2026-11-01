@@ -94,7 +94,7 @@ enum SiloWellLaunchDiagnostics {
             throw DownloadsRuntimeContext.ContextError.engineUnavailable
         }
         let categoriesURL = resources.appendingPathComponent(
-            "Tactra_TactraApp.bundle/Contents/Resources/managed_categories.json")
+            "Tactra_SiloWellApp.bundle/Contents/Resources/managed_categories.json")
         let categories = try JSONDecoder().decode([String].self, from: Data(contentsOf: categoriesURL))
         guard categories.count == 9, Set(categories).count == 9 else {
             throw DownloadsRuntimeContext.ContextError.engineUnavailable

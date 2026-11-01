@@ -33,7 +33,7 @@ if [[ ! "$BUILD_NUMBER" =~ '^[1-9][0-9]*$' ]]; then
   print -u2 "Invalid SILOWELL_BUILD_NUMBER '$BUILD_NUMBER'; expected a positive integer"
   exit 2
 fi
-STABLE_ICON_ICNS="$ROOT/App/Sources/TactraApp/Resources/AppIcon.icns"
+STABLE_ICON_ICNS="$ROOT/App/Sources/SiloWellApp/Resources/AppIcon.icns"
 ICON_ICNS="${SILOWELL_ICON_ICNS:-$STABLE_ICON_ICNS}"
 
 if [[ -e "$APP" ]]; then
@@ -59,10 +59,10 @@ swift build \
 BIN_DIR="$(swift build --package-path "$ROOT/App" --scratch-path "$SCRATCH" --cache-path "$CACHE" --config-path "$CONFIG" --security-path "$SECURITY" --triple arm64-apple-macosx13.0 --configuration "$CONFIGURATION" --show-bin-path)"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Engine"
 cp "$BIN_DIR/Tactra" "$APP/Contents/MacOS/Tactra"
-ditto "$BIN_DIR/Tactra_TactraApp.bundle" "$APP/Contents/Resources/Tactra_TactraApp.bundle"
+ditto "$BIN_DIR/Tactra_SiloWellApp.bundle" "$APP/Contents/Resources/Tactra_SiloWellApp.bundle"
 cp "$ROOT"/Engine/*.py "$APP/Contents/Resources/Engine/"
-cp -R "$ROOT/App/Sources/TactraApp/Resources/en.lproj" "$APP/Contents/Resources/en.lproj"
-cp -R "$ROOT/App/Sources/TactraApp/Resources/ru.lproj" "$APP/Contents/Resources/ru.lproj"
+cp -R "$ROOT/App/Sources/SiloWellApp/Resources/en.lproj" "$APP/Contents/Resources/en.lproj"
+cp -R "$ROOT/App/Sources/SiloWellApp/Resources/ru.lproj" "$APP/Contents/Resources/ru.lproj"
 if [[ "$ICON_ICNS" == "$STABLE_ICON_ICNS" ]]; then
   if [[ ! -f "$STABLE_ICON_ICNS" ]]; then
     print -u2 "Missing approved stable app icon: $STABLE_ICON_ICNS"

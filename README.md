@@ -5,9 +5,9 @@ SiloWell is a macOS menu bar app with an on-demand main window for organizing fi
 ## Project layout
 
 - `App/` — SwiftUI app and app resources
-- `App/Sources/TactraApp/Features/Downloads/` — Downloads screen
-- `App/Sources/TactraApp/Features/Apps/` — read-only installed app inventory
-- `App/Sources/TactraApp/Services/` — app services
+- `App/Sources/SiloWellApp/Features/Downloads/` — Downloads screen
+- `App/Sources/SiloWellApp/Features/Apps/` — read-only installed app inventory
+- `App/Sources/SiloWellApp/Services/` — app services
 - `Engine/` — Python sorter invoked only with explicit sandbox paths from the app
 - `Tests/` — isolated Downloads sandbox and Python integration tests
 - `docs/` — project notes

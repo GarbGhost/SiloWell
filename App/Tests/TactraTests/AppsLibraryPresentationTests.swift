@@ -1,5 +1,5 @@
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 final class AppsLibraryPresentationTests: XCTestCase {
     private func app(_ name: String, bundleID: String, version: String = "1.0",

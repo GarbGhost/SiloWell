@@ -83,9 +83,9 @@ def managed_category_resource_path(script_path=__file__):
     resources_root = script.parents[1]
     candidates = (
         resources_root
-        / "Tactra_TactraApp.bundle/Contents/Resources/managed_categories.json",
+        / "Tactra_SiloWellApp.bundle/Contents/Resources/managed_categories.json",
         resources_root
-        / "App/Sources/TactraApp/Resources/managed_categories.json",
+        / "App/Sources/SiloWellApp/Resources/managed_categories.json",
     )
     for candidate in candidates:
         if candidate.is_file():

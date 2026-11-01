@@ -1,7 +1,7 @@
 import XCTest
 import SwiftUI
 import AppKit
-@testable import TactraApp
+@testable import SiloWellApp
 
 @MainActor
 final class AppearanceSettingsTests: XCTestCase {

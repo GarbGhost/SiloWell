@@ -48,4 +48,4 @@
 *.pkg
 *.xcarchive/
 *.zip
-/App/Sources/TactraApp/Resources/AppIcon.iconset/
+/App/Sources/SiloWellApp/Resources/AppIcon.iconset/

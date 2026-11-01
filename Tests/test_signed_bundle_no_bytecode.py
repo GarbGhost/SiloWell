@@ -29,7 +29,11 @@ class SignedBundleBytecodeRegressionTests(unittest.TestCase):
         sort_script = ENGINE / "sort.py"
         safe_rename_script = ENGINE / "safe_rename.py"
         self.assertEqual(len(list(ENGINE.glob("*.py"))), 9)
-        categories = APP / "Contents/Resources/Tactra_TactraApp.bundle/Contents/Resources/managed_categories.json"
+        categories = next((candidate for candidate in (
+            APP / "Contents/Resources/Tactra_SiloWellApp.bundle/Contents/Resources/managed_categories.json",
+            APP / "Contents/Resources/Tactra_TactraApp.bundle/Contents/Resources/managed_categories.json",
+        ) if candidate.is_file()), None)
+        self.assertIsNotNone(categories)
         self.assertTrue(categories.is_file())
         with (APP / "Contents/Info.plist").open("rb") as stream:
             info = plistlib.load(stream)

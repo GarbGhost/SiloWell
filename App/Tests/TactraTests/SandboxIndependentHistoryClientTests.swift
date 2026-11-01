@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 final class SandboxIndependentHistoryClientTests: XCTestCase {
     private let project = URL(fileURLWithPath: #filePath)
@@ -58,6 +58,15 @@ final class SandboxIndependentHistoryClientTests: XCTestCase {
         XCTAssertTrue(state.watcherSuppressed)
     }
 
+    func testDefaultClientStagesTrackedBridgeAndUsesSandboxRuntime() throws {
+        let context = try DownloadsRuntimeContext.isolatedTest(projectRoot: project)
+        let client = SandboxIndependentHistoryClient(context: context)
+
+        XCTAssertEqual(try client.history().count, 5)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: client.runtimeDirectory.path))
+        XCTAssertTrue(client.runtimeDirectory.path.hasPrefix(context.sandboxRoot.path + "/"))
+    }
+
     func testRegularModeCannotInvokeExperimentalService() throws {
         let context = DownloadsRuntimeContext.regular(projectRoot: project)
         let client = SandboxIndependentHistoryClient(context: context)
@@ -73,4 +82,5 @@ final class SandboxIndependentHistoryClientTests: XCTestCase {
         let runtime = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
         return runtime
     }
+
 }

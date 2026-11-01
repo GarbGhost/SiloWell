@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 enum TestFixtureSupport {
     static func makeDirectory(for testCase: XCTestCase, prefix: String) throws -> URL {

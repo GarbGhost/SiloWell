@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 final class AppsPackageInventoryTests: XCTestCase {
     private static let brewJSON = #"""

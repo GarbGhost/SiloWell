@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import TactraApp
+@testable import SiloWellApp
 
 final class AppsSectionSortingTests: XCTestCase {
     private func item(_ name: String, path: String? = nil, kind: AppsInventoryKind = .macOSApplication,

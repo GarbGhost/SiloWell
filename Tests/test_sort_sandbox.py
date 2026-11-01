@@ -478,7 +478,7 @@ class SortSandboxIntegrationTests(unittest.TestCase):
         self.assertEqual({path: path.read_bytes() for path in before}, before)
 
     def test_shared_category_source_matches_sorter_and_preserves_classification(self):
-        resource = PROJECT / "App/Sources/TactraApp/Resources/managed_categories.json"
+        resource = PROJECT / "App/Sources/SiloWellApp/Resources/managed_categories.json"
         names = json.loads(resource.read_text(encoding="utf-8"))
         expected = [
             "Документы", "Изображения", "Видео", "Аудио", "Архивы",
@@ -504,7 +504,7 @@ class SortSandboxIntegrationTests(unittest.TestCase):
 
         packaged_resources = (
             Path(self.temp.name)
-            / "Contents/Resources/Tactra_TactraApp.bundle/Contents/Resources"
+            / "Contents/Resources/Tactra_SiloWellApp.bundle/Contents/Resources"
         )
         packaged_resources.mkdir(parents=True)
         packaged_resource = packaged_resources / "managed_categories.json"
