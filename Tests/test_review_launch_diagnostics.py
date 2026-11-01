@@ -27,7 +27,7 @@ class ReviewLaunchDiagnosticsTests(unittest.TestCase):
     def invoke(self, *arguments):
         before = self.snapshot()
         result = subprocess.run(
-            [str(self.app / 'Contents/MacOS/Tactra'), '--diagnose-launch', *arguments],
+            [str(self.app / 'Contents/MacOS/SiloWell'), '--diagnose-launch', *arguments],
             capture_output=True, text=True, timeout=15,
             env=os.environ | {'PYTHONDONTWRITEBYTECODE': '1'})
         self.assertEqual(self.snapshot(), before)

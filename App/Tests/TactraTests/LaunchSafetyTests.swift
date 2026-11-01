@@ -8,7 +8,7 @@ final class LaunchSafetyTests: XCTestCase {
         let bundle = project.appendingPathComponent("Tests/DownloadsSandbox/Review/SiloWell.app")
         let metadata: [[String: Any]] = [[:], [SiloWellLaunchConfiguration.reviewKey: true]]
         for info in metadata {
-            let config = try SiloWellLaunchConfiguration.resolve(arguments: ["Tactra"], bundleURL: bundle, info: info)
+            let config = try SiloWellLaunchConfiguration.resolve(arguments: ["SiloWell"], bundleURL: bundle, info: info)
             XCTAssertTrue(config.isIsolatedTest)
             XCTAssertTrue(config.isReviewBuild)
             XCTAssertEqual(config.projectRoot.path, project.path)
@@ -19,11 +19,11 @@ final class LaunchSafetyTests: XCTestCase {
         let home = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-home")
         let bundle = URL(fileURLWithPath: "/SyntheticLaunchHome/Applications/SiloWell.app")
         let test = try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra", "--downloads-test-mode"], bundleURL: bundle, info: [:], homeDirectory: home)
+            arguments: ["SiloWell", "--downloads-test-mode"], bundleURL: bundle, info: [:], homeDirectory: home)
         XCTAssertTrue(test.isIsolatedTest)
         XCTAssertEqual(test.projectRoot.path, home.appendingPathComponent("Developer/Tactra").path)
         let regular = try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra"], bundleURL: bundle, info: [:], homeDirectory: home)
+            arguments: ["SiloWell"], bundleURL: bundle, info: [:], homeDirectory: home)
         XCTAssertFalse(regular.isIsolatedTest)
         XCTAssertFalse(regular.isReviewBuild)
     }
@@ -31,9 +31,9 @@ final class LaunchSafetyTests: XCTestCase {
     func testMarkedReviewOutsideSandboxAndMalformedFlagFailClosed() throws {
         let bundle = URL(fileURLWithPath: "/SyntheticLaunchHome/Applications/SiloWell.app")
         XCTAssertThrowsError(try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra"], bundleURL: bundle, info: [SiloWellLaunchConfiguration.reviewKey: true]))
+            arguments: ["SiloWell"], bundleURL: bundle, info: [SiloWellLaunchConfiguration.reviewKey: true]))
         XCTAssertThrowsError(try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra", "--downloads-test-mode=false"], bundleURL: bundle, info: [:]))
+            arguments: ["SiloWell", "--downloads-test-mode=false"], bundleURL: bundle, info: [:]))
     }
 
     func testReviewRuntimeUsesSameSandboxForDownloadsAppsAndEngineProcess() throws {
@@ -46,7 +46,7 @@ final class LaunchSafetyTests: XCTestCase {
                      "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
             try Data().write(to: engine.appendingPathComponent(name + ".py"))
         }
-        let config = try SiloWellLaunchConfiguration.resolve(arguments: ["Tactra"], bundleURL: bundle,
+        let config = try SiloWellLaunchConfiguration.resolve(arguments: ["SiloWell"], bundleURL: bundle,
                                                           info: [SiloWellLaunchConfiguration.reviewKey: true])
         let context = try DownloadsRuntimeContext.launch(configuration: config, resourcesDirectory: resources)
         XCTAssertTrue(context.isIsolatedTest)
@@ -64,7 +64,7 @@ final class LaunchSafetyTests: XCTestCase {
     func testMissingEngineCannotFallBackToRegularRuntime() throws {
         let project = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-no-engine")
         let config = try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra"], bundleURL: project.appendingPathComponent("Tests/DownloadsSandbox/Review/SiloWell.app"), info: [:])
+            arguments: ["SiloWell"], bundleURL: project.appendingPathComponent("Tests/DownloadsSandbox/Review/SiloWell.app"), info: [:])
         XCTAssertThrowsError(try DownloadsRuntimeContext.launch(configuration: config, resourcesDirectory: project))
         XCTAssertFalse(FileManager.default.fileExists(atPath: project.appendingPathComponent("Tests/DownloadsSandbox/Downloads").path))
     }
@@ -83,7 +83,7 @@ final class LaunchSafetyTests: XCTestCase {
         let project = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-real-apps-review")
         let bundle = project.appendingPathComponent("Tests/DownloadsSandbox/AppsRealReview/SiloWell.app")
         let config = try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra", SiloWellLaunchConfiguration.realAppsInventoryReviewArgument],
+            arguments: ["SiloWell", SiloWellLaunchConfiguration.realAppsInventoryReviewArgument],
             bundleURL: bundle, info: [:]
         )
         XCTAssertTrue(config.isAppsRealInventoryReview)
@@ -101,11 +101,11 @@ final class LaunchSafetyTests: XCTestCase {
         ])
         XCTAssertFalse(roots.contains { $0.path.contains("DownloadsSandbox") })
         XCTAssertThrowsError(try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra", SiloWellLaunchConfiguration.realAppsInventoryReviewArgument],
+            arguments: ["SiloWell", SiloWellLaunchConfiguration.realAppsInventoryReviewArgument],
             bundleURL: URL(fileURLWithPath: "/Applications/SiloWell.app"), info: [:]
         ))
         XCTAssertThrowsError(try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra", "--downloads-test-mode", SiloWellLaunchConfiguration.realAppsInventoryReviewArgument],
+            arguments: ["SiloWell", "--downloads-test-mode", SiloWellLaunchConfiguration.realAppsInventoryReviewArgument],
             bundleURL: bundle, info: [:]
         ))
     }
@@ -114,7 +114,7 @@ final class LaunchSafetyTests: XCTestCase {
         let project = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-synthetic-apps")
         let bundle = project.appendingPathComponent("Tests/DownloadsSandbox/SyntheticReview/SiloWell.app")
         let config = try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra", "--downloads-test-mode", SiloWellLaunchConfiguration.syntheticAppsReviewArgument],
+            arguments: ["SiloWell", "--downloads-test-mode", SiloWellLaunchConfiguration.syntheticAppsReviewArgument],
             bundleURL: bundle,
             info: [SiloWellLaunchConfiguration.reviewKey: true,
                    "SiloWellAppsSyntheticReview": true]
@@ -126,17 +126,17 @@ final class LaunchSafetyTests: XCTestCase {
         XCTAssertEqual(config.projectRoot.path, project.path)
 
         XCTAssertThrowsError(try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra", SiloWellLaunchConfiguration.syntheticAppsReviewArgument],
+            arguments: ["SiloWell", SiloWellLaunchConfiguration.syntheticAppsReviewArgument],
             bundleURL: URL(fileURLWithPath: "/Applications/SiloWell.app"),
             info: [:]
         ))
         XCTAssertThrowsError(try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra", SiloWellLaunchConfiguration.syntheticAppsReviewArgument],
+            arguments: ["SiloWell", SiloWellLaunchConfiguration.syntheticAppsReviewArgument],
             bundleURL: bundle,
             info: [:]
         ))
         XCTAssertThrowsError(try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra", SiloWellLaunchConfiguration.syntheticAppsReviewArgument,
+            arguments: ["SiloWell", SiloWellLaunchConfiguration.syntheticAppsReviewArgument,
                         SiloWellLaunchConfiguration.realAppsInventoryReviewArgument],
             bundleURL: bundle,
             info: [SiloWellLaunchConfiguration.reviewKey: true]
@@ -151,17 +151,17 @@ final class LaunchSafetyTests: XCTestCase {
         try FileManager.default.createDirectory(at: engine, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: bundleURL.appendingPathComponent("Contents", isDirectory: true),
                                                 withIntermediateDirectories: true)
-        try (["CFBundleIdentifier": "com.tactra.app", "CFBundleExecutable": "Tactra"] as NSDictionary)
+        try (["CFBundleIdentifier": "com.tactra.app", "CFBundleExecutable": "SiloWell"] as NSDictionary)
             .write(to: bundleURL.appendingPathComponent("Contents/Info.plist"))
         for name in ["sort", "rename_journal", "safe_rename", "independent_history", "metadata_reader",
                      "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
             try Data().write(to: engine.appendingPathComponent(name + ".py"))
         }
-        let categories = resources.appendingPathComponent("Tactra_SiloWellApp.bundle/Contents/Resources/managed_categories.json")
+        let categories = resources.appendingPathComponent("SiloWell_SiloWellApp.bundle/Contents/Resources/managed_categories.json")
         try FileManager.default.createDirectory(at: categories.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(DownloadsCategory.managed.map(\.name)).write(to: categories)
         let config = try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra", "--downloads-test-mode", SiloWellLaunchConfiguration.syntheticAppsReviewArgument],
+            arguments: ["SiloWell", "--downloads-test-mode", SiloWellLaunchConfiguration.syntheticAppsReviewArgument],
             bundleURL: bundleURL,
             info: [SiloWellLaunchConfiguration.reviewKey: true, "SiloWellAppsSyntheticReview": true]
         )
@@ -185,17 +185,17 @@ final class LaunchSafetyTests: XCTestCase {
         let engine = resources.appendingPathComponent("Engine", isDirectory: true)
         try FileManager.default.createDirectory(at: engine, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: bundleURL.appendingPathComponent("Contents", isDirectory: true), withIntermediateDirectories: true)
-        try ( ["CFBundleIdentifier": "com.tactra.app", "CFBundleExecutable": "Tactra"] as NSDictionary)
+        try ( ["CFBundleIdentifier": "com.tactra.app", "CFBundleExecutable": "SiloWell"] as NSDictionary)
             .write(to: bundleURL.appendingPathComponent("Contents/Info.plist"))
         for name in ["sort", "rename_journal", "safe_rename", "independent_history", "metadata_reader",
                      "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
             try Data().write(to: engine.appendingPathComponent(name + ".py"))
         }
-        let categories = resources.appendingPathComponent("Tactra_SiloWellApp.bundle/Contents/Resources/managed_categories.json")
+        let categories = resources.appendingPathComponent("SiloWell_SiloWellApp.bundle/Contents/Resources/managed_categories.json")
         try FileManager.default.createDirectory(at: categories.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(DownloadsCategory.managed.map(\.name)).write(to: categories)
         let config = try SiloWellLaunchConfiguration.resolve(
-            arguments: ["Tactra", SiloWellLaunchConfiguration.realAppsInventoryReviewArgument],
+            arguments: ["SiloWell", SiloWellLaunchConfiguration.realAppsInventoryReviewArgument],
             bundleURL: bundleURL, info: [:]
         )
         let data = try SiloWellLaunchDiagnostics.report(configuration: config, bundle: Bundle(url: bundleURL)!)

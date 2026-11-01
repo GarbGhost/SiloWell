@@ -11,14 +11,14 @@ import subprocess
 def verify(app, version, build):
     app = Path(app)
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-    expected = {'CFBundleIdentifier': 'com.tactra.app', 'CFBundleExecutable': 'Tactra',
+    expected = {'CFBundleIdentifier': 'com.tactra.app', 'CFBundleExecutable': 'SiloWell',
                 'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'AppIcon',
                 'CFBundleShortVersionString': version, 'CFBundleVersion': build,
                 'SiloWellReviewBuild': True}
     for key, value in expected.items():
         if info.get(key) != value:
             raise ValueError(f'{key}: expected {value!r}, got {info.get(key)!r}')
-    executable = app / 'Contents/MacOS/Tactra'
+    executable = app / 'Contents/MacOS/SiloWell'
     metadata = executable.lstat()
     if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) != 0o755:
         raise ValueError('Executable must be a regular file with mode 755')
@@ -31,7 +31,7 @@ def verify(app, version, build):
                        'metadata_reader', 'download_origin', 'filename_analyzer', 'name_generator', 'rename_policy')}
     if {p.name for p in (resources / 'Engine').glob('*.py')} != expected_engine:
         raise ValueError('The nine Engine modules must be present')
-    swift_resources = resources / 'Tactra_SiloWellApp.bundle/Contents/Resources'
+    swift_resources = resources / 'SiloWell_SiloWellApp.bundle/Contents/Resources'
     categories = json.loads((swift_resources / 'managed_categories.json').read_text())
     if len(categories) != 9 or len(set(categories)) != 9:
         raise ValueError('Expected nine unique categories')

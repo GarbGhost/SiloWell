@@ -83,7 +83,7 @@ def managed_category_resource_path(script_path=__file__):
     resources_root = script.parents[1]
     candidates = (
         resources_root
-        / "Tactra_SiloWellApp.bundle/Contents/Resources/managed_categories.json",
+        / "SiloWell_SiloWellApp.bundle/Contents/Resources/managed_categories.json",
         resources_root
         / "App/Sources/SiloWellApp/Resources/managed_categories.json",
     )

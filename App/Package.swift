@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "Tactra",
+    name: "SiloWell",
     defaultLocalization: "ru",
     platforms: [.macOS(.v13)],
     products: [
-        .executable(name: "Tactra", targets: ["SiloWellApp"])
+        .executable(name: "SiloWell", targets: ["SiloWellApp"])
     ],
     targets: [
         .executableTarget(

@@ -81,11 +81,12 @@ final class DownloadsRuntimeContextTests: XCTestCase {
             DownloadsRuntimeContext.bundledSorter(in: resources)?.path,
             resources.appendingPathComponent("Engine/sort.py").path
         )
-        let categoryBundleName = FileManager.default.fileExists(
-            atPath: resources.appendingPathComponent("Tactra_SiloWellApp.bundle").path
-        ) ? "Tactra_SiloWellApp.bundle" : "Tactra_TactraApp.bundle"
+        let categoryBundleName = [
+            "SiloWell_SiloWellApp.bundle", "Tactra_SiloWellApp.bundle", "Tactra_TactraApp.bundle"
+        ].first { FileManager.default.fileExists(atPath: resources.appendingPathComponent($0).path) }
+        XCTAssertNotNil(categoryBundleName)
         let categoriesURL = resources.appendingPathComponent(
-            "\(categoryBundleName)/Contents/Resources/managed_categories.json"
+            "\(try XCTUnwrap(categoryBundleName))/Contents/Resources/managed_categories.json"
         )
         let categories = try JSONDecoder().decode([String].self, from: Data(contentsOf: categoriesURL))
         XCTAssertEqual(categories.count, 9)
@@ -375,7 +376,7 @@ final class DownloadsRuntimeContextTests: XCTestCase {
             .deletingLastPathComponent()
             .appendingPathComponent("App/Sources/SiloWellApp/Resources/managed_categories.json")
         let resourceBundle = bundleResources.appendingPathComponent(
-            "Tactra_SiloWellApp.bundle/Contents/Resources", isDirectory: true
+            "SiloWell_SiloWellApp.bundle/Contents/Resources", isDirectory: true
         )
         try FileManager.default.createDirectory(at: resourceBundle, withIntermediateDirectories: true)
         try FileManager.default.copyItem(

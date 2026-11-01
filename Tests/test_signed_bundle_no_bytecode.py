@@ -30,6 +30,7 @@ class SignedBundleBytecodeRegressionTests(unittest.TestCase):
         safe_rename_script = ENGINE / "safe_rename.py"
         self.assertEqual(len(list(ENGINE.glob("*.py"))), 9)
         categories = next((candidate for candidate in (
+            APP / "Contents/Resources/SiloWell_SiloWellApp.bundle/Contents/Resources/managed_categories.json",
             APP / "Contents/Resources/Tactra_SiloWellApp.bundle/Contents/Resources/managed_categories.json",
             APP / "Contents/Resources/Tactra_TactraApp.bundle/Contents/Resources/managed_categories.json",
         ) if candidate.is_file()), None)

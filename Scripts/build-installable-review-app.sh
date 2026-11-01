@@ -54,12 +54,12 @@ swift build \
   --security-path "$SECURITY" \
   --triple arm64-apple-macosx13.0 \
   --configuration "$CONFIGURATION" \
-  --product Tactra
+  --product SiloWell
 
 BIN_DIR="$(swift build --package-path "$ROOT/App" --scratch-path "$SCRATCH" --cache-path "$CACHE" --config-path "$CONFIG" --security-path "$SECURITY" --triple arm64-apple-macosx13.0 --configuration "$CONFIGURATION" --show-bin-path)"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Engine"
-cp "$BIN_DIR/Tactra" "$APP/Contents/MacOS/Tactra"
-ditto "$BIN_DIR/Tactra_SiloWellApp.bundle" "$APP/Contents/Resources/Tactra_SiloWellApp.bundle"
+cp "$BIN_DIR/SiloWell" "$APP/Contents/MacOS/SiloWell"
+ditto "$BIN_DIR/SiloWell_SiloWellApp.bundle" "$APP/Contents/Resources/SiloWell_SiloWellApp.bundle"
 cp "$ROOT"/Engine/*.py "$APP/Contents/Resources/Engine/"
 cp -R "$ROOT/App/Sources/SiloWellApp/Resources/en.lproj" "$APP/Contents/Resources/en.lproj"
 cp -R "$ROOT/App/Sources/SiloWellApp/Resources/ru.lproj" "$APP/Contents/Resources/ru.lproj"
@@ -81,7 +81,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>ru</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
-  <key>CFBundleExecutable</key><string>Tactra</string>
+  <key>CFBundleExecutable</key><string>SiloWell</string>
   <key>CFBundleIdentifier</key><string>com.tactra.app</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>$DISPLAY_NAME</string>
@@ -98,7 +98,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-chmod 755 "$APP/Contents/MacOS/Tactra"
+chmod 755 "$APP/Contents/MacOS/SiloWell"
 if [[ "$SYNTHETIC_APPS_REVIEW" == "1" ]]; then
   /usr/libexec/PlistBuddy -c 'Add :SiloWellAppsSyntheticReview bool true' "$APP/Contents/Info.plist"
 fi
@@ -110,5 +110,5 @@ DIAGNOSTIC_ARGS=(--diagnose-launch --downloads-test-mode)
 if [[ "$SYNTHETIC_APPS_REVIEW" == "1" ]]; then
   DIAGNOSTIC_ARGS+=(--apps-synthetic-review)
 fi
-"$APP/Contents/MacOS/Tactra" "${DIAGNOSTIC_ARGS[@]}" > "$BUILD/launch-diagnostics.json"
+"$APP/Contents/MacOS/SiloWell" "${DIAGNOSTIC_ARGS[@]}" > "$BUILD/launch-diagnostics.json"
 print "Built and verified: $APP"

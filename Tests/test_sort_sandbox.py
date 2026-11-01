@@ -504,7 +504,7 @@ class SortSandboxIntegrationTests(unittest.TestCase):
 
         packaged_resources = (
             Path(self.temp.name)
-            / "Contents/Resources/Tactra_SiloWellApp.bundle/Contents/Resources"
+            / "Contents/Resources/SiloWell_SiloWellApp.bundle/Contents/Resources"
         )
         packaged_resources.mkdir(parents=True)
         packaged_resource = packaged_resources / "managed_categories.json"
