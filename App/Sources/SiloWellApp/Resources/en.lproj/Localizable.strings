@@ -580,3 +580,4 @@
 "apps.package.none" = "No packages found";
 "apps.backup.installedGroup" = "Installed (%d)";
 "apps.backup.groupCount" = "%@ (%d)";
+"downloads.automation.undoStateUnavailable" = "Automatic sorting is unavailable because SiloWell could not confirm the files restored by Undo. Your Downloads remain available.";

@@ -55,9 +55,11 @@ final class SandboxWatcher: ObservableObject {
     private let dataDirectory: URL
     private let projectRoot: URL
     private let preferences: DownloadsPreferenceStore
-    private let realDownloadsMode: Bool
+    let realDownloadsMode: Bool
+    let allowsAutomaticSorting: Bool
     private let allowsIsolatedTestPaths: Bool
-    private let restoredFileIdentifiersKey = "tactra.sandbox.restoredFileIdentifiers"
+    private static let restoredFileIdentifiersLegacyKey = "tactra.sandbox.restoredFileIdentifiers"
+    private let restoredFileIdentifiersKey: String
     private var restoredFileIdentifiers: Set<String>
     private var undoBaselineIdentifiers: Set<String> = []
     private var isUndoing = false
@@ -68,6 +70,10 @@ final class SandboxWatcher: ObservableObject {
 
     @Published var automaticSortingEnabled = false {
         didSet {
+            if realDownloadsMode && !allowsAutomaticSorting && automaticSortingEnabled {
+                automaticSortingEnabled = false
+                return
+            }
             if !realDownloadsMode {
                 preferences.set(
                     automaticSortingEnabled,
@@ -85,6 +91,12 @@ final class SandboxWatcher: ObservableObject {
     private var previous: [String: (name: String, temporary: Bool)] = [:]
     private var enabledBaselineIdentifiers: Set<String> = []
 
+    var automaticSortingSafetyIssueKey: String? {
+        realDownloadsMode && !allowsAutomaticSorting
+            ? "downloads.automation.undoStateUnavailable"
+            : nil
+    }
+
     init(
         downloadsDirectory: URL? = nil,
         sorterScript: URL? = nil,
@@ -92,7 +104,9 @@ final class SandboxWatcher: ObservableObject {
         projectRoot: URL? = nil,
         realDownloadsMode: Bool = false,
         allowsIsolatedTestPaths: Bool = false,
-        preferences: DownloadsPreferenceStore = UserDefaults.standard
+        preferences: DownloadsPreferenceStore = UserDefaults.standard,
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+        allowsAutomaticSorting: Bool? = nil
     ) {
         let project = projectRoot ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Developer/Tactra")
@@ -105,8 +119,13 @@ final class SandboxWatcher: ObservableObject {
         self.dataDirectory = dataDirectory ?? sandbox.appendingPathComponent("Data")
         self.projectRoot = project
         self.realDownloadsMode = realDownloadsMode
+        self.allowsAutomaticSorting = allowsAutomaticSorting ?? !realDownloadsMode
         self.allowsIsolatedTestPaths = allowsIsolatedTestPaths
         self.preferences = preferences
+        self.restoredFileIdentifiersKey = UserDefaultsMigration.activeKey(
+            forLegacyKey: Self.restoredFileIdentifiersLegacyKey,
+            bundleIdentifier: bundleIdentifier
+        )
         self.restoredFileIdentifiers = Set(
             preferences.stringArray(forKey: restoredFileIdentifiersKey) ?? []
         )
@@ -160,6 +179,7 @@ final class SandboxWatcher: ObservableObject {
     }
 
     func start() {
+        guard !realDownloadsMode || allowsAutomaticSorting else { return }
         guard source == nil else { return }
 
         let directory = downloadsDirectory
@@ -334,6 +354,7 @@ final class SandboxWatcher: ObservableObject {
         // Сортировка разрешена только в проектной песочнице или после ручного включения реального режима.
         guard url.deletingLastPathComponent().standardizedFileURL
                 == downloads.standardizedFileURL,
+              (!realDownloadsMode || allowsAutomaticSorting),
               (configuredDownloads == expectedDirectory.standardizedFileURL || allowedIsolatedFixture),
               (!realDownloadsMode || isExplicitlyEnabledRealMode),
               !url.lastPathComponent.hasPrefix("."),
@@ -1108,6 +1129,8 @@ struct DownloadsView: View {
                 ))
                 .labelsHidden()
                 .toggleStyle(.switch)
+                .disabled(activeWatcher.automaticSortingSafetyIssueKey != nil)
+                .help(activeWatcher.automaticSortingSafetyIssueKey.map { SiloWellLocalization.text($0, locale: locale) } ?? "")
                 .accessibilityLabel("Автоматически сортировать новые завершённые загрузки")
             }
             HStack(spacing: 7) {
@@ -1126,6 +1149,9 @@ struct DownloadsView: View {
     }
 
     private var automationStatus: String {
+        if let issue = activeWatcher.automaticSortingSafetyIssueKey {
+            return SiloWellLocalization.text(issue, locale: locale)
+        }
         if activeWatcher.sortingInProgress {
             return String(format: SiloWellLocalization.text("downloads.automation.sorting", locale: locale), locale: locale, activeWatcher.lastCompletedDownload)
         }
@@ -1135,6 +1161,7 @@ struct DownloadsView: View {
     }
 
     private var statusColor: Color {
+        if activeWatcher.automaticSortingSafetyIssueKey != nil { return .orange }
         if activeWatcher.sortingInProgress { return .blue }
         if activeWatcher.isMonitoring { return .green }
         if activeWatcher.automaticSortingEnabled { return .orange }

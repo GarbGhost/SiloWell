@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreFoundation
 
 protocol AppearancePreferenceStore {
     func string(forKey defaultName: String) -> String?
@@ -10,7 +11,9 @@ protocol AppearancePreferenceStore {
 extension UserDefaults: AppearancePreferenceStore {}
 extension UserDefaults {
     func double(forKey defaultName: String) -> Double? {
-        object(forKey: defaultName) as? Double
+        guard let number = object(forKey: defaultName) as? NSNumber,
+              CFGetTypeID(number) == CFNumberGetTypeID() else { return nil }
+        return number.doubleValue
     }
 }
 
@@ -237,19 +240,39 @@ final class AppearanceSettings: ObservableObject {
     static let menuTransparencyKey = "tactra.appearance.menuTransparency"
 
     @Published var palette: SiloWellPalette {
-        didSet { preferences.set(palette.rawValue, forKey: Self.paletteKey) }
+        didSet {
+            preferences.set(
+                palette.rawValue,
+                forKey: UserDefaultsMigration.activeKey(forLegacyKey: Self.paletteKey, bundleIdentifier: bundleIdentifier)
+            )
+        }
     }
 
     @Published var appearanceMode: SiloWellAppearanceMode {
-        didSet { preferences.set(appearanceMode.rawValue, forKey: Self.modeKey) }
+        didSet {
+            preferences.set(
+                appearanceMode.rawValue,
+                forKey: UserDefaultsMigration.activeKey(forLegacyKey: Self.modeKey, bundleIdentifier: bundleIdentifier)
+            )
+        }
     }
 
     @Published var menuBackground: SiloWellMenuBackground {
-        didSet { preferences.set(menuBackground.rawValue, forKey: Self.menuBackgroundKey) }
+        didSet {
+            preferences.set(
+                menuBackground.rawValue,
+                forKey: UserDefaultsMigration.activeKey(forLegacyKey: Self.menuBackgroundKey, bundleIdentifier: bundleIdentifier)
+            )
+        }
     }
 
     @Published var menuMaterial: SiloWellMenuMaterial {
-        didSet { preferences.set(menuMaterial.rawValue, forKey: Self.menuMaterialKey) }
+        didSet {
+            preferences.set(
+                menuMaterial.rawValue,
+                forKey: UserDefaultsMigration.activeKey(forLegacyKey: Self.menuMaterialKey, bundleIdentifier: bundleIdentifier)
+            )
+        }
     }
 
     /// Adjustable tint-layer transparency over the native AppKit visual effect.
@@ -257,11 +280,14 @@ final class AppearanceSettings: ObservableObject {
         didSet {
             let boundedValue = min(max(menuTransparency, 0), Self.maximumMenuTransparency)
             if menuTransparency != boundedValue { menuTransparency = boundedValue }
-            preferences.set(boundedValue, forKey: Self.menuTransparencyKey)
+            preferences.set(
+                boundedValue,
+                forKey: UserDefaultsMigration.activeKey(forLegacyKey: Self.menuTransparencyKey, bundleIdentifier: bundleIdentifier)
+            )
         }
     }
 
-    static let maximumMenuTransparency = 100.0
+    nonisolated static let maximumMenuTransparency = 100.0
 
     /// Tint opacity applied over the native blur. 0% is opaque; 100% leaves only a light tint.
     static func glassTintOpacity(for transparency: Double) -> Double {
@@ -272,21 +298,29 @@ final class AppearanceSettings: ObservableObject {
     static func nativeGlassAllowed(reduceTransparency: Bool) -> Bool { !reduceTransparency }
 
     private let preferences: AppearancePreferenceStore
+    private let bundleIdentifier: String?
 
     init(
         isIsolatedTest: Bool = CommandLine.arguments.contains(DownloadsRuntimeContext.testModeArgument),
-        preferences: AppearancePreferenceStore? = nil
+        preferences: AppearancePreferenceStore? = nil,
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier
     ) {
         let store: AppearancePreferenceStore = isIsolatedTest
             ? IsolatedAppearancePreferenceStore()
             : (preferences ?? UserDefaults.standard)
         self.preferences = store
-        palette = SiloWellPalette(rawValue: store.string(forKey: Self.paletteKey) ?? "") ?? .teal
-        appearanceMode = SiloWellAppearanceMode(rawValue: store.string(forKey: Self.modeKey) ?? "") ?? .system
-        menuBackground = SiloWellMenuBackground(rawValue: store.string(forKey: Self.menuBackgroundKey) ?? "") ?? .graphite
-        menuMaterial = SiloWellMenuMaterial(rawValue: store.string(forKey: Self.menuMaterialKey) ?? "") ?? .frostedGraphite
-        let savedTransparency = store.double(forKey: Self.menuTransparencyKey) ?? 42
-        menuTransparency = min(max(savedTransparency, 0), Self.maximumMenuTransparency)
+        self.bundleIdentifier = bundleIdentifier
+        palette = SiloWellPalette(rawValue: store.string(forKey: Self.preferenceKey(Self.paletteKey, bundleIdentifier: bundleIdentifier)) ?? "") ?? .teal
+        appearanceMode = SiloWellAppearanceMode(rawValue: store.string(forKey: Self.preferenceKey(Self.modeKey, bundleIdentifier: bundleIdentifier)) ?? "") ?? .system
+        menuBackground = SiloWellMenuBackground(rawValue: store.string(forKey: Self.preferenceKey(Self.menuBackgroundKey, bundleIdentifier: bundleIdentifier)) ?? "") ?? .graphite
+        menuMaterial = SiloWellMenuMaterial(rawValue: store.string(forKey: Self.preferenceKey(Self.menuMaterialKey, bundleIdentifier: bundleIdentifier)) ?? "") ?? .frostedGraphite
+        let savedTransparency = store.double(forKey: Self.preferenceKey(Self.menuTransparencyKey, bundleIdentifier: bundleIdentifier))
+        let usableTransparency = savedTransparency.flatMap { $0.isFinite ? $0 : nil } ?? 42
+        menuTransparency = min(max(usableTransparency, 0), Self.maximumMenuTransparency)
+    }
+
+    private static func preferenceKey(_ key: String, bundleIdentifier: String?) -> String {
+        UserDefaultsMigration.activeKey(forLegacyKey: key, bundleIdentifier: bundleIdentifier)
     }
 }
 

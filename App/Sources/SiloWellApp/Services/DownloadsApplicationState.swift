@@ -54,6 +54,7 @@ final class DownloadsApplicationState: ObservableObject {
     let sandboxWatcher: SandboxWatcher?
     let liveDownloadsWatcher: SandboxWatcher?
     let appsInventory: AppsInventoryModel?
+    private let allowsLiveAutomaticSorting: Bool
 
     private var watcherSubscription: AnyCancellable?
 
@@ -89,8 +90,10 @@ final class DownloadsApplicationState: ObservableObject {
     }
 
     init(context: DownloadsRuntimeContext?, appsRealInventoryReview: Bool = false,
-         appsSyntheticReview: Bool = false) {
+         appsSyntheticReview: Bool = false,
+         allowsLiveAutomaticSorting: Bool? = nil) {
         self.context = context
+        self.allowsLiveAutomaticSorting = allowsLiveAutomaticSorting ?? (context?.isIsolatedTest == true)
         guard let context else {
             sandboxWatcher = nil
             liveDownloadsWatcher = nil
@@ -134,7 +137,8 @@ final class DownloadsApplicationState: ObservableObject {
                 dataDirectory: context.dataDirectory,
                 projectRoot: context.projectRoot,
                 realDownloadsMode: true,
-                preferences: UserDefaults.standard
+                preferences: UserDefaults.standard,
+                allowsAutomaticSorting: self.allowsLiveAutomaticSorting
             )
         }
 
@@ -148,6 +152,7 @@ final class DownloadsApplicationState: ObservableObject {
 
     func setAutomaticSorting(_ enabled: Bool) {
         guard let watcher = activeWatcher else { return }
+        guard !enabled || !watcher.realDownloadsMode || allowsLiveAutomaticSorting else { return }
         watcher.automaticSortingEnabled = enabled
         if enabled { watcher.start() } else { watcher.stop() }
     }

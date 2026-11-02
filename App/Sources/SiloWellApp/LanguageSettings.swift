@@ -49,17 +49,22 @@ final class LanguageSettings: ObservableObject {
 
     @Published var language: InterfaceLanguage {
         didSet {
-            if language == .system { preferences.set(nil, forKey: Self.defaultsKey) }
-            else { preferences.set(language.rawValue, forKey: Self.defaultsKey) }
+            let key = UserDefaultsMigration.activeKey(forLegacyKey: Self.defaultsKey, bundleIdentifier: bundleIdentifier)
+            if language == .system { preferences.set(nil, forKey: key) }
+            else { preferences.set(language.rawValue, forKey: key) }
         }
     }
 
     private let preferences: LanguagePreferenceStore
+    private let bundleIdentifier: String?
 
     init(isIsolatedTest: Bool = CommandLine.arguments.contains(DownloadsRuntimeContext.testModeArgument),
-         preferences: LanguagePreferenceStore? = nil) {
+         preferences: LanguagePreferenceStore? = nil,
+         bundleIdentifier: String? = Bundle.main.bundleIdentifier) {
         self.preferences = preferences ?? (isIsolatedTest ? IsolatedLanguagePreferenceStore() : UserDefaults.standard)
-        language = InterfaceLanguage(rawValue: self.preferences.string(forKey: Self.defaultsKey) ?? "") ?? .system
+        self.bundleIdentifier = bundleIdentifier
+        let key = UserDefaultsMigration.activeKey(forLegacyKey: Self.defaultsKey, bundleIdentifier: bundleIdentifier)
+        language = InterfaceLanguage(rawValue: self.preferences.string(forKey: key) ?? "") ?? .system
     }
 
     var locale: Locale { language.resolvedLocale }

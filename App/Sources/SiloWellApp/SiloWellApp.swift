@@ -1,6 +1,11 @@
 import SwiftUI
 import AppKit
 import Combine
+import os
+
+private enum UserDefaultsMigrationDiagnostics {
+    static let logger = Logger(subsystem: "com.tactra.app", category: "UserDefaultsMigration")
+}
 
 @MainActor
 final class SiloWellAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
@@ -253,6 +258,38 @@ struct SiloWellApp: App {
         } else {
             admission = .failed("Безопасная конфигурация запуска недоступна.")
         }
+        // This gate is inert while the app still has com.tactra.app or runs in
+        // test mode. After a deliberate bundle-identity switch, migrate before
+        // DownloadsApplicationState or any settings object reads preferences.
+        let migrationOutcome = UserDefaultsMigrationBootstrap.prepare(
+            bundleIdentifier: Bundle.main.bundleIdentifier,
+            isIsolatedTest: isTestMode || !admission.permitsLaunch,
+            openLegacyDomain: { try UserDefaultsMigrationBootstrap.openLegacyDefaultsDomain() },
+            openDestination: { UserDefaults.standard }
+        )
+        switch migrationOutcome.status {
+        case .failed:
+            UserDefaultsMigrationDiagnostics.logger.error(
+                "Could not read the legacy preferences domain; live automatic sorting is disabled."
+            )
+        case .legacyDomainAbsent:
+            UserDefaultsMigrationDiagnostics.logger.info(
+                "The legacy preferences domain is absent; no migration was performed."
+            )
+        case .migrated, .unchanged, .inactive:
+            break
+        }
+        if let report = migrationOutcome.report, !report.cosmeticIssues.isEmpty {
+            UserDefaultsMigrationDiagnostics.logger.warning(
+                "Unsupported cosmetic preference values were preserved; safe defaults will be used where needed."
+            )
+        }
+        if !migrationOutcome.allowsLiveAutomaticSorting,
+           migrationOutcome.status != .failed {
+            UserDefaultsMigrationDiagnostics.logger.error(
+                "The Downloads Undo guard could not be confirmed; live automatic sorting is disabled."
+            )
+        }
         launchAdmission = admission
 
         let context = admission.runtimeContext {
@@ -261,7 +298,8 @@ struct SiloWellApp: App {
         let state = DownloadsApplicationState(
             context: context,
             appsRealInventoryReview: configuration?.isAppsRealInventoryReview ?? false,
-            appsSyntheticReview: configuration?.isAppsSyntheticReview ?? false
+            appsSyntheticReview: configuration?.isAppsSyntheticReview ?? false,
+            allowsLiveAutomaticSorting: migrationOutcome.allowsLiveAutomaticSorting
         )
         let settings = AppearanceSettings(isIsolatedTest: mode == .isolatedTest || !admission.permitsLaunch)
         let language = LanguageSettings(isIsolatedTest: mode == .isolatedTest || !admission.permitsLaunch)

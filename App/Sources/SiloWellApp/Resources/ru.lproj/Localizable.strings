@@ -580,3 +580,4 @@
 "apps.package.none" = "Пакеты не найдены";
 "apps.backup.installedGroup" = "Установлено (%d)";
 "apps.backup.groupCount" = "%@ (%d)";
+"downloads.automation.undoStateUnavailable" = "Автосортировка недоступна: SiloWell не удалось подтвердить список файлов, восстановленных через Undo. Раздел Загрузки остаётся доступен.";
