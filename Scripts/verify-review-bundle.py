@@ -11,7 +11,7 @@ import subprocess
 def verify(app, version, build):
     app = Path(app)
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-    expected = {'CFBundleIdentifier': 'com.tactra.app', 'CFBundleExecutable': 'SiloWell',
+    expected = {'CFBundleIdentifier': 'com.silowell.app', 'CFBundleExecutable': 'SiloWell',
                 'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'AppIcon',
                 'CFBundleShortVersionString': version, 'CFBundleVersion': build,
                 'SiloWellReviewBuild': True}

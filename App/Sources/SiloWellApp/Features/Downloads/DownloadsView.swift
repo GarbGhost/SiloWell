@@ -6,7 +6,7 @@ import AppKit
 import os
 
 private enum DownloadsUISignposts {
-    static let log = OSLog(subsystem: "com.tactra.app", category: "DownloadsUI")
+    static let log = OSLog(subsystem: "com.silowell.app", category: "DownloadsUI")
 }
 
 private final class ReadinessWorker: @unchecked Sendable {

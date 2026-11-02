@@ -21,8 +21,13 @@ BUILD_NUMBER="$SILOWELL_BUILD_NUMBER"
 CONFIGURATION="${SILOWELL_CONFIGURATION:-release}"
 DISPLAY_NAME="${SILOWELL_DISPLAY_NAME:-SiloWell}"
 SYNTHETIC_APPS_REVIEW="${SILOWELL_APPS_SYNTHETIC_REVIEW:-0}"
+SKIP_LAUNCH_DIAGNOSTICS="${SILOWELL_SKIP_LAUNCH_DIAGNOSTICS:-0}"
 if [[ "$CONFIGURATION" != "release" && "$CONFIGURATION" != "debug" ]]; then
   print -u2 "Invalid SILOWELL_CONFIGURATION '$CONFIGURATION'; expected debug or release"
+  exit 2
+fi
+if [[ "$SKIP_LAUNCH_DIAGNOSTICS" != "0" && "$SKIP_LAUNCH_DIAGNOSTICS" != "1" ]]; then
+  print -u2 "Invalid SILOWELL_SKIP_LAUNCH_DIAGNOSTICS '$SKIP_LAUNCH_DIAGNOSTICS'; expected 0 or 1"
   exit 2
 fi
 if [[ ! "$VERSION" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]]; then
@@ -82,7 +87,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDevelopmentRegion</key><string>ru</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
   <key>CFBundleExecutable</key><string>SiloWell</string>
-  <key>CFBundleIdentifier</key><string>com.tactra.app</string>
+  <key>CFBundleIdentifier</key><string>com.silowell.app</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>$DISPLAY_NAME</string>
   <key>CFBundleDisplayName</key><string>$DISPLAY_NAME</string>
@@ -110,5 +115,9 @@ DIAGNOSTIC_ARGS=(--diagnose-launch --downloads-test-mode)
 if [[ "$SYNTHETIC_APPS_REVIEW" == "1" ]]; then
   DIAGNOSTIC_ARGS+=(--apps-synthetic-review)
 fi
-"$APP/Contents/MacOS/SiloWell" "${DIAGNOSTIC_ARGS[@]}" > "$BUILD/launch-diagnostics.json"
+if [[ "$SKIP_LAUNCH_DIAGNOSTICS" == "1" ]]; then
+  print "Skipped executable launch diagnostics by request."
+else
+  "$APP/Contents/MacOS/SiloWell" "${DIAGNOSTIC_ARGS[@]}" > "$BUILD/launch-diagnostics.json"
+fi
 print "Built and verified: $APP"

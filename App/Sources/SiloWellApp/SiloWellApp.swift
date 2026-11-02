@@ -4,7 +4,7 @@ import Combine
 import os
 
 private enum UserDefaultsMigrationDiagnostics {
-    static let logger = Logger(subsystem: "com.tactra.app", category: "UserDefaultsMigration")
+    static let logger = Logger(subsystem: "com.silowell.app", category: "UserDefaultsMigration")
 }
 
 @MainActor
@@ -258,9 +258,8 @@ struct SiloWellApp: App {
         } else {
             admission = .failed("Безопасная конфигурация запуска недоступна.")
         }
-        // This gate is inert while the app still has com.tactra.app or runs in
-        // test mode. After a deliberate bundle-identity switch, migrate before
-        // DownloadsApplicationState or any settings object reads preferences.
+        // The migration runs only under com.silowell.app in regular mode and
+        // precedes DownloadsApplicationState and all settings preference reads.
         let migrationOutcome = UserDefaultsMigrationBootstrap.prepare(
             bundleIdentifier: Bundle.main.bundleIdentifier,
             isIsolatedTest: isTestMode || !admission.permitsLaunch,

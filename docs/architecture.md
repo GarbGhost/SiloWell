@@ -11,4 +11,4 @@
 - Sorting operations are journaled and Undo verifies the recorded digest before restoring a file.
 - The menu does not provide an "Open Downloads" action, so test mode cannot accidentally open the real folder.
 
-Login launch uses `SMAppService.mainApp`, reflects the system registration status, and is off until the user explicitly enables it. Registration is available only from the installed `/Applications/SiloWell.app`; `--downloads-test-mode` and staging builds cannot register. The bundle ID remains `com.tactra.app`, and the established Tactra support path and singleton lock stay stable across the display-name change.
+Login launch uses `SMAppService.mainApp`, reflects the system registration status, and is off until the user explicitly enables it. Registration is available only from the installed `/Applications/SiloWell.app`; `--downloads-test-mode` and staging builds cannot register. The bundle ID is `com.silowell.app`; `UserDefaultsMigration` reads the previous `com.tactra.app` defaults domain before settings initialize. The established `Application Support/Tactra` path and singleton lock remain stable.

@@ -13,34 +13,34 @@ import unittest
 import uuid
 
 PROJECT = Path(__file__).resolve().parents[1]
-APP = Path(os.environ.get(
-    "SILOWELL_RELEASE_APP",
-    str(PROJECT / "Tests/DownloadsSandbox/HistoryGlassIconReview/SiloWell.app"),
-)).resolve()
-REVIEW = Path(os.environ.get("SILOWELL_RELEASE_WORKSPACE", str(APP.parent))).resolve()
-ENGINE = APP / "Contents/Resources/Engine"
+SANDBOX = (PROJECT / "Tests/DownloadsSandbox").resolve()
+SELECTED_APP = os.environ.get("SILOWELL_RELEASE_APP")
+APP = Path(SELECTED_APP).resolve() if SELECTED_APP else None
+REVIEW = Path(os.environ["SILOWELL_RELEASE_WORKSPACE"]).resolve() if "SILOWELL_RELEASE_WORKSPACE" in os.environ else (APP.parent if APP else None)
+ENGINE = APP / "Contents/Resources/Engine" if APP else None
 
 
 class SignedBundleBytecodeRegressionTests(unittest.TestCase):
     def test_packaged_engine_history_sort_rename_undo_preserve_bundle_signature(self):
-        if not APP.is_dir():
-            self.skipTest("Release candidate has not been built")
+        if APP is None:
+            self.skipTest("No isolated release candidate was explicitly selected")
+        try:
+            APP.relative_to(SANDBOX)
+            REVIEW.relative_to(SANDBOX)
+        except ValueError:
+            self.fail("Selected release candidate and workspace must be inside Tests/DownloadsSandbox")
+        self.assertTrue(APP.is_dir(), f"Selected release candidate does not exist: {APP}")
 
         sort_script = ENGINE / "sort.py"
         safe_rename_script = ENGINE / "safe_rename.py"
         self.assertEqual(len(list(ENGINE.glob("*.py"))), 9)
-        categories = next((candidate for candidate in (
-            APP / "Contents/Resources/SiloWell_SiloWellApp.bundle/Contents/Resources/managed_categories.json",
-            APP / "Contents/Resources/Tactra_SiloWellApp.bundle/Contents/Resources/managed_categories.json",
-            APP / "Contents/Resources/Tactra_TactraApp.bundle/Contents/Resources/managed_categories.json",
-        ) if candidate.is_file()), None)
-        self.assertIsNotNone(categories)
+        categories = APP / "Contents/Resources/SiloWell_SiloWellApp.bundle/Contents/Resources/managed_categories.json"
         self.assertTrue(categories.is_file())
         with (APP / "Contents/Info.plist").open("rb") as stream:
             info = plistlib.load(stream)
-        self.assertEqual(info["CFBundleIdentifier"], "com.tactra.app")
-        self.assertEqual(info["CFBundleShortVersionString"], os.environ.get("SILOWELL_EXPECTED_VERSION", "1.0.5"))
-        self.assertEqual(info["CFBundleVersion"], os.environ.get("SILOWELL_EXPECTED_BUILD", "6"))
+        self.assertEqual(info["CFBundleIdentifier"], "com.silowell.app")
+        self.assertEqual(info["CFBundleShortVersionString"], os.environ["SILOWELL_EXPECTED_VERSION"])
+        self.assertEqual(info["CFBundleVersion"], os.environ["SILOWELL_EXPECTED_BUILD"])
         self.assertEqual(info["CFBundleIconFile"], "AppIcon")
         icon = APP / "Contents/Resources/AppIcon.icns"
         self.assertTrue(icon.is_file())

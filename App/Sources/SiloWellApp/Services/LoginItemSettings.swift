@@ -43,7 +43,7 @@ final class LoginItemSettingsModel: ObservableObject {
         self.service = service ?? SystemLoginItemService()
         self.isTestMode = isTestMode
         let installedPath = "/Applications/SiloWell.app"
-        let isInstalled = bundleURL.standardizedFileURL.path == installedPath && bundleIdentifier == "com.tactra.app"
+        let isInstalled = bundleURL.standardizedFileURL.path == installedPath && bundleIdentifier == "com.silowell.app"
         isAvailable = !isTestMode && isInstalled
         unavailableMessage = isTestMode ? "Доступно только в установленной версии" : (isInstalled ? nil : "Автозапуск доступен только для приложения в /Applications")
         status = isAvailable ? self.service.status : .notRegistered

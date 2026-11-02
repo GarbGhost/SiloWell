@@ -9,7 +9,7 @@ final class LoginItemSettingsTests: XCTestCase {
         let model = LoginItemSettingsModel(
             isTestMode: false,
             bundleURL: URL(fileURLWithPath: "/Applications/SiloWell.app"),
-            bundleIdentifier: "com.tactra.app",
+            bundleIdentifier: "com.silowell.app",
             service: service
         )
         XCTAssertTrue(model.isAvailable)
@@ -30,7 +30,7 @@ final class LoginItemSettingsTests: XCTestCase {
         let testMode = LoginItemSettingsModel(
             isTestMode: true,
             bundleURL: URL(fileURLWithPath: "/Applications/SiloWell.app"),
-            bundleIdentifier: "com.tactra.app",
+            bundleIdentifier: "com.silowell.app",
             service: service
         )
         XCTAssertFalse(testMode.isAvailable)
@@ -41,12 +41,28 @@ final class LoginItemSettingsTests: XCTestCase {
         let staged = LoginItemSettingsModel(
             isTestMode: false,
             bundleURL: URL(fileURLWithPath: "/tmp/SiloWell.app"),
-            bundleIdentifier: "com.tactra.app",
+            bundleIdentifier: "com.silowell.app",
             service: service
         )
         XCTAssertFalse(staged.isAvailable)
         staged.setEnabled(true)
         XCTAssertEqual(service.registerCount, 0)
+    }
+
+    @MainActor
+    func testLegacyBundleIdentifierCannotExposeLoginItemControls() {
+        let service = MockLoginItemService()
+        let model = LoginItemSettingsModel(
+            isTestMode: false,
+            bundleURL: URL(fileURLWithPath: "/Applications/SiloWell.app"),
+            bundleIdentifier: UserDefaultsMigration.legacyBundleIdentifier,
+            service: service
+        )
+
+        XCTAssertFalse(model.isAvailable)
+        model.setEnabled(true)
+        XCTAssertEqual(service.registerCount, 0)
+        XCTAssertEqual(service.unregisterCount, 0)
     }
 
     @MainActor
@@ -56,7 +72,7 @@ final class LoginItemSettingsTests: XCTestCase {
         let model = LoginItemSettingsModel(
             isTestMode: false,
             bundleURL: URL(fileURLWithPath: "/Applications/SiloWell.app"),
-            bundleIdentifier: "com.tactra.app",
+            bundleIdentifier: "com.silowell.app",
             service: service
         )
         model.setEnabled(true)

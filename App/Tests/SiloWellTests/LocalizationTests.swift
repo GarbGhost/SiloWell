@@ -207,7 +207,7 @@ final class LocalizationTests: XCTestCase {
         let model = LoginItemSettingsModel(
             isTestMode: true,
             bundleURL: URL(fileURLWithPath: "/tmp/SiloWell.app"),
-            bundleIdentifier: "com.tactra.app"
+            bundleIdentifier: "com.silowell.app"
         )
         XCTAssertEqual(model.localizedStatusMessage(locale: Locale(identifier: "en")), "Available only in the installed app")
         XCTAssertEqual(model.localizedStatusMessage(locale: Locale(identifier: "ru")), "Доступно только в установленной версии")

@@ -151,7 +151,7 @@ final class LaunchSafetyTests: XCTestCase {
         try FileManager.default.createDirectory(at: engine, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: bundleURL.appendingPathComponent("Contents", isDirectory: true),
                                                 withIntermediateDirectories: true)
-        try (["CFBundleIdentifier": "com.tactra.app", "CFBundleExecutable": "SiloWell"] as NSDictionary)
+        try (["CFBundleIdentifier": "com.silowell.app", "CFBundleExecutable": "SiloWell"] as NSDictionary)
             .write(to: bundleURL.appendingPathComponent("Contents/Info.plist"))
         for name in ["sort", "rename_journal", "safe_rename", "independent_history", "metadata_reader",
                      "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
@@ -185,7 +185,7 @@ final class LaunchSafetyTests: XCTestCase {
         let engine = resources.appendingPathComponent("Engine", isDirectory: true)
         try FileManager.default.createDirectory(at: engine, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: bundleURL.appendingPathComponent("Contents", isDirectory: true), withIntermediateDirectories: true)
-        try ( ["CFBundleIdentifier": "com.tactra.app", "CFBundleExecutable": "SiloWell"] as NSDictionary)
+        try ( ["CFBundleIdentifier": "com.silowell.app", "CFBundleExecutable": "SiloWell"] as NSDictionary)
             .write(to: bundleURL.appendingPathComponent("Contents/Info.plist"))
         for name in ["sort", "rename_journal", "safe_rename", "independent_history", "metadata_reader",
                      "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {

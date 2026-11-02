@@ -62,31 +62,41 @@ final class DownloadsRuntimeContextTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-        let appURL = project.appendingPathComponent(
-            "Tests/DownloadsSandbox/SiloWellFinalReview/SiloWell.app", isDirectory: true
-        )
+        guard let selectedApp = ProcessInfo.processInfo.environment["SILOWELL_RELEASE_APP"] else {
+            throw XCTSkip("No isolated SiloWell review candidate was selected.")
+        }
+        let appURL = URL(fileURLWithPath: selectedApp).standardizedFileURL
+        let sandbox = project.appendingPathComponent("Tests/DownloadsSandbox", isDirectory: true).standardizedFileURL
+        guard appURL.path.hasPrefix(sandbox.path + "/") else {
+            throw XCTSkip("The selected review candidate is outside Tests/DownloadsSandbox.")
+        }
         guard FileManager.default.fileExists(atPath: appURL.path) else {
-            throw XCTSkip("The installable review app has not been packaged in this workspace.")
+            XCTFail("The selected SiloWell review candidate does not exist: \(appURL.path)")
+            return
         }
         let bundle = try XCTUnwrap(Bundle(url: appURL))
 
-        XCTAssertEqual(bundle.bundleIdentifier, "com.tactra.app")
+        XCTAssertEqual(bundle.bundleIdentifier, "com.silowell.app")
         XCTAssertEqual(bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "SiloWell")
-        XCTAssertEqual(bundle.object(forInfoDictionaryKey: "CFBundleIdentifier") as? String, "com.tactra.app")
-        XCTAssertEqual(bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, "1.0.2")
-        XCTAssertEqual(bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String, "3")
+        XCTAssertEqual(bundle.object(forInfoDictionaryKey: "CFBundleIdentifier") as? String, "com.silowell.app")
+        XCTAssertEqual(
+            bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            ProcessInfo.processInfo.environment["SILOWELL_EXPECTED_VERSION"]
+        )
+        XCTAssertEqual(
+            bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+            ProcessInfo.processInfo.environment["SILOWELL_EXPECTED_BUILD"]
+        )
 
         let resources = try XCTUnwrap(bundle.resourceURL)
         XCTAssertEqual(
             DownloadsRuntimeContext.bundledSorter(in: resources)?.path,
             resources.appendingPathComponent("Engine/sort.py").path
         )
-        let categoryBundleName = [
-            "SiloWell_SiloWellApp.bundle", "Tactra_SiloWellApp.bundle", "Tactra_TactraApp.bundle"
-        ].first { FileManager.default.fileExists(atPath: resources.appendingPathComponent($0).path) }
-        XCTAssertNotNil(categoryBundleName)
+        let categoryBundleName = "SiloWell_SiloWellApp.bundle"
+        XCTAssertTrue(FileManager.default.fileExists(atPath: resources.appendingPathComponent(categoryBundleName).path))
         let categoriesURL = resources.appendingPathComponent(
-            "\(try XCTUnwrap(categoryBundleName))/Contents/Resources/managed_categories.json"
+            "\(categoryBundleName)/Contents/Resources/managed_categories.json"
         )
         let categories = try JSONDecoder().decode([String].self, from: Data(contentsOf: categoriesURL))
         XCTAssertEqual(categories.count, 9)
