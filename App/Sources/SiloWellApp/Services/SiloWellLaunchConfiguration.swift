@@ -5,6 +5,9 @@ struct SiloWellLaunchConfiguration {
     static let reviewKey = "SiloWellReviewBuild"
     static let diagnosticsArgument = "--diagnose-launch"
     static let downloadsStorageCutoverArgument = "--downloads-storage-cutover"
+    static let downloadsStorageCutoverPrepareArgument = OfflineDownloadsCutoverCommand.prepareArgument
+    static let downloadsStorageCutoverCompleteArgument = OfflineDownloadsCutoverCommand.completeArgument
+    static let offlineCutoverConfirmationArgument = OfflineDownloadsCutoverCommand.confirmationArgument
     static let realAppsInventoryReviewArgument = "--apps-real-inventory-review"
     static let syntheticAppsReviewArgument = "--apps-synthetic-review"
     static let current = Result {
@@ -17,6 +20,8 @@ struct SiloWellLaunchConfiguration {
     let isAppsRealInventoryReview: Bool
     let isAppsSyntheticReview: Bool
     let requestsDownloadsStorageCutover: Bool
+    let offlineDownloadsCutoverMode: OfflineDownloadsCutoverCommand.Mode?
+    let confirmsOfflineDownloadsCutover: Bool
     let projectRoot: URL
 
     static func resolve(
@@ -34,9 +39,30 @@ struct SiloWellLaunchConfiguration {
             $0.hasPrefix(syntheticAppsReviewArgument) && $0 != syntheticAppsReviewArgument
         }) else { throw LaunchError.invalidSyntheticAppsArgument }
         guard !arguments.contains(where: {
-            $0.hasPrefix(downloadsStorageCutoverArgument) && $0 != downloadsStorageCutoverArgument
+            $0.hasPrefix(downloadsStorageCutoverArgument)
+                && $0 != downloadsStorageCutoverArgument
+                && $0 != downloadsStorageCutoverPrepareArgument
+                && $0 != downloadsStorageCutoverCompleteArgument
+        }) else { throw LaunchError.invalidStorageCutoverArgument }
+        guard !arguments.contains(where: {
+            $0.hasPrefix(downloadsStorageCutoverPrepareArgument) && $0 != downloadsStorageCutoverPrepareArgument
+        }), !arguments.contains(where: {
+            $0.hasPrefix(downloadsStorageCutoverCompleteArgument) && $0 != downloadsStorageCutoverCompleteArgument
+        }), !arguments.contains(where: {
+            $0.hasPrefix(offlineCutoverConfirmationArgument) && $0 != offlineCutoverConfirmationArgument
         }) else { throw LaunchError.invalidStorageCutoverArgument }
         let requestsStorageCutover = arguments.contains(downloadsStorageCutoverArgument)
+        let requestsPreparation = arguments.contains(downloadsStorageCutoverPrepareArgument)
+        let requestsCompletion = arguments.contains(downloadsStorageCutoverCompleteArgument)
+        let confirmsOfflineCutover = arguments.contains(offlineCutoverConfirmationArgument)
+        guard !(requestsPreparation && requestsCompletion),
+              !(requestsStorageCutover && (requestsPreparation || requestsCompletion)),
+              !confirmsOfflineCutover || requestsPreparation || requestsCompletion,
+              !(requestsPreparation || requestsCompletion) || confirmsOfflineCutover else {
+            throw LaunchError.conflictingDownloadsCutoverModes
+        }
+        let offlineCutoverMode: OfflineDownloadsCutoverCommand.Mode? = requestsPreparation
+            ? .prepare : (requestsCompletion ? .complete : nil)
         let requestsRealAppsReview = arguments.contains(realAppsInventoryReviewArgument)
         let requestsSyntheticAppsReview = arguments.contains(syntheticAppsReviewArgument)
         guard !(requestsRealAppsReview && arguments.contains(DownloadsRuntimeContext.testModeArgument)),
@@ -62,6 +88,9 @@ struct SiloWellLaunchConfiguration {
         guard !requestsStorageCutover || !isolated else {
             throw LaunchError.storageCutoverUnavailableInIsolatedMode
         }
+        guard offlineCutoverMode == nil || !isolated else {
+            throw LaunchError.storageCutoverUnavailableInIsolatedMode
+        }
         let project: URL
         if isolated, let sandboxIndex {
             project = URL(fileURLWithPath: NSString.path(withComponents: Array(components[..<sandboxIndex])),
@@ -76,12 +105,14 @@ struct SiloWellLaunchConfiguration {
                     isAppsRealInventoryReview: requestsRealAppsReview,
                     isAppsSyntheticReview: requestsSyntheticAppsReview,
                     requestsDownloadsStorageCutover: requestsStorageCutover,
+                    offlineDownloadsCutoverMode: offlineCutoverMode,
+                    confirmsOfflineDownloadsCutover: confirmsOfflineCutover,
                     projectRoot: project.standardizedFileURL)
     }
 
     enum LaunchError: LocalizedError {
         case invalidTestArgument, invalidRealAppsArgument, invalidSyntheticAppsArgument, invalidStorageCutoverArgument
-        case storageCutoverUnavailableInIsolatedMode, conflictingModes
+        case storageCutoverUnavailableInIsolatedMode, conflictingModes, conflictingDownloadsCutoverModes
         case reviewOutsideSandbox, realAppsReviewOutsideSandbox, syntheticAppsReviewOutsideSandbox
         var errorDescription: String? {
             switch self {
@@ -91,6 +122,7 @@ struct SiloWellLaunchConfiguration {
             case .invalidStorageCutoverArgument: "Некорректный аргумент --downloads-storage-cutover. Запуск отменён."
             case .storageCutoverUnavailableInIsolatedMode: "Контролируемый перенос хранилища недоступен в review- и тестовом режиме."
             case .conflictingModes: "Выберите только один режим Apps: синтетический или обзор реального инвентаря."
+            case .conflictingDownloadsCutoverModes: "Выберите только один режим обслуживания хранилища и используйте подтверждение только с ним."
             case .reviewOutsideSandbox: "Review-сборку можно запускать только внутри Tests/DownloadsSandbox."
             case .realAppsReviewOutsideSandbox: "Обзор реальных Apps доступен только в review-сборке из Tests/DownloadsSandbox."
             case .syntheticAppsReviewOutsideSandbox: "Синтетический Apps-каталог доступен только в review-сборке внутри Tests/DownloadsSandbox."
