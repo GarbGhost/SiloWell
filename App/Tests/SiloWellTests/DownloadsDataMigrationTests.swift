@@ -141,6 +141,224 @@ final class DownloadsDataMigrationTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source.appendingPathComponent("two.bin")), originalTwo)
     }
 
+    func testCompletedMigrationAcceptsAppendedDestinationSortHistoryAndKeepsSourceBytes() throws {
+        let (fixture, source, destination) = try migrationRoots(prefix: "data-migration-repeat-sort-journal")
+        let journal = source.appendingPathComponent("sort_history.jsonl")
+        let original = Data(journalRecord(id: "original", event: "history_cleared").utf8)
+        try original.write(to: journal)
+        let migrator = DownloadsDataMigration()
+        _ = try migrator.migrate(from: source, to: destination, using: QuiescentGate())
+
+        let destinationJournal = destination.appendingPathComponent("sort_history.jsonl")
+        let appended = Data(journalRecord(id: "new-event", event: "history_cleared").utf8)
+        let handle = try FileHandle(forWritingTo: destinationJournal)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: appended)
+        try handle.close()
+
+        let result = try migrator.migrate(from: source, to: destination, using: QuiescentGate())
+        guard case .alreadyMigrated = result else { return XCTFail("Опубликованный результат должен распознаваться") }
+        XCTAssertEqual(try Data(contentsOf: journal), original)
+        XCTAssertEqual(try Data(contentsOf: destinationJournal), original + appended)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.path))
+    }
+
+    func testCompletedMigrationAcceptsUpdatedDestinationRenameHistory() throws {
+        let (_, source, destination) = try migrationRoots(prefix: "data-migration-repeat-rename-journal")
+        let journal = source.appendingPathComponent("rename_history.jsonl")
+        let original = Data(journalRecord(id: "initial-rename", event: "history_cleared").utf8)
+        try original.write(to: journal)
+        let migrator = DownloadsDataMigration()
+        _ = try migrator.migrate(from: source, to: destination, using: QuiescentGate())
+
+        let destinationJournal = destination.appendingPathComponent("rename_history.jsonl")
+        let appended = Data(journalRecord(id: "later-rename", event: "history_cleared").utf8)
+        let handle = try FileHandle(forWritingTo: destinationJournal)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: appended)
+        try handle.close()
+
+        guard case .alreadyMigrated = try migrator.migrate(from: source, to: destination, using: QuiescentGate()) else {
+            return XCTFail("Изменение нового журнала переименований не должно выглядеть конфликтом")
+        }
+        XCTAssertEqual(try Data(contentsOf: journal), original)
+        XCTAssertEqual(try Data(contentsOf: destinationJournal), original + appended)
+    }
+
+    func testCompletedMigrationAcceptsEngineUndoRedoLockArtifacts() throws {
+        let (fixture, source, destination) = try migrationRoots(prefix: "data-migration-engine-locks")
+        let downloads = fixture.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        let payload = Data("synthetic undo redo payload".utf8)
+        try payload.write(to: downloads.appendingPathComponent("engine-lock-test.pdf"))
+        let sourceEngine = SortEngineClient(
+            scriptURL: projectRoot.appendingPathComponent("Engine/sort.py"),
+            downloadsDirectory: downloads,
+            dataDirectory: source
+        )
+        XCTAssertEqual(try run(sourceEngine, ["--apply"]).status, 0)
+        let sourceJournal = try Data(contentsOf: source.appendingPathComponent("sort_history.jsonl"))
+        let migrator = DownloadsDataMigration()
+        _ = try migrator.migrate(from: source, to: destination, using: QuiescentGate())
+
+        let migratedEngine = SortEngineClient(
+            scriptURL: projectRoot.appendingPathComponent("Engine/sort.py"),
+            downloadsDirectory: downloads,
+            dataDirectory: destination
+        )
+        let history = try JSONDecoder().decode(
+            SortHistoryResponse.self,
+            from: Data(try run(migratedEngine, ["--history"]).output.utf8)
+        )
+        let operation = try XCTUnwrap(history.operations.first)
+        XCTAssertEqual(try run(migratedEngine, ["--independent-toggle", operation.id, "location"]).status, 0)
+        XCTAssertEqual(try run(migratedEngine, ["--independent-toggle", operation.id, "location"]).status, 0)
+
+        let lockDirectory = destination.appendingPathComponent(".independent-undo-locks", isDirectory: true)
+        let lockFiles = try FileManager.default.contentsOfDirectory(at: lockDirectory, includingPropertiesForKeys: nil)
+        XCTAssertEqual(lockFiles.map(\.lastPathComponent), ["\(operation.id).lock"])
+        XCTAssertEqual(try Data(contentsOf: lockFiles[0]), Data())
+        guard case .alreadyMigrated = try migrator.migrate(from: source, to: destination, using: QuiescentGate()) else {
+            return XCTFail("Engine undo/redo artifacts must not invalidate a completed migration")
+        }
+        XCTAssertEqual(try Data(contentsOf: source.appendingPathComponent("sort_history.jsonl")), sourceJournal)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: downloads.appendingPathComponent("Документы/engine-lock-test.pdf").path))
+        XCTAssertEqual(try Data(contentsOf: downloads.appendingPathComponent("Документы/engine-lock-test.pdf")), payload)
+    }
+
+    func testCompletedMigrationAcceptsOnlyIsolatedRuntimeDirectoryScaffolding() throws {
+        let (_, source, destination) = try migrationRoots(prefix: "data-migration-runtime")
+        let migrator = DownloadsDataMigration()
+        _ = try migrator.migrate(from: source, to: destination, using: QuiescentGate())
+
+        let runtimeRoot = destination.appendingPathComponent("Runtime", isDirectory: true)
+        let runtime = try DownloadsRuntimeContext.isolatedTest(
+            projectRoot: runtimeRoot,
+            sorterScript: projectRoot.appendingPathComponent("Engine/sort.py")
+        )
+        XCTAssertEqual(runtime.downloadsDirectory, runtimeRoot.appendingPathComponent("Tests/DownloadsSandbox/Downloads", isDirectory: true))
+        guard case .alreadyMigrated = try migrator.migrate(from: source, to: destination, using: QuiescentGate()) else {
+            return XCTFail("Штатная структура изолированного Runtime должна быть допустима")
+        }
+
+        let unexpectedData = runtime.dataDirectory.appendingPathComponent("unexpected.bin")
+        try Data("must remain a conflict".utf8).write(to: unexpectedData)
+        XCTAssertThrowsError(try migrator.migrate(from: source, to: destination, using: QuiescentGate())) { error in
+            XCTAssertEqual(error as? DownloadsDataMigration.MigrationError,
+                           .destinationChanged("Runtime/Tests/DownloadsSandbox/Data/unexpected.bin"))
+        }
+        XCTAssertEqual(try Data(contentsOf: unexpectedData), Data("must remain a conflict".utf8))
+    }
+
+    func testUnexpectedIndependentLockArtifactStillRequiresResolution() throws {
+        let (fixture, source, destination) = try migrationRoots(prefix: "data-migration-lock-conflict")
+        let downloads = fixture.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        try Data("synthetic lock conflict".utf8).write(to: downloads.appendingPathComponent("lock-conflict.pdf"))
+        let engine = SortEngineClient(
+            scriptURL: projectRoot.appendingPathComponent("Engine/sort.py"),
+            downloadsDirectory: downloads,
+            dataDirectory: source
+        )
+        XCTAssertEqual(try run(engine, ["--apply"]).status, 0)
+        _ = try DownloadsDataMigration().migrate(from: source, to: destination, using: QuiescentGate())
+        let lockDirectory = destination.appendingPathComponent(".independent-undo-locks", isDirectory: true)
+        try FileManager.default.createDirectory(at: lockDirectory, withIntermediateDirectories: true)
+        let unexpectedLock = lockDirectory.appendingPathComponent("unexpected.tmp")
+        try Data("not an Engine lock".utf8).write(to: unexpectedLock)
+
+        XCTAssertThrowsError(try DownloadsDataMigration().migrate(from: source, to: destination, using: QuiescentGate())) { error in
+            XCTAssertEqual(error as? DownloadsDataMigration.MigrationError,
+                           .destinationChanged(".independent-undo-locks/unexpected.tmp"))
+        }
+        XCTAssertEqual(try Data(contentsOf: unexpectedLock), Data("not an Engine lock".utf8))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: destination.appendingPathComponent("sort_history.jsonl").path))
+    }
+
+    func testCompletedMigrationIsRecognizedWhenLegacyDirectoryIsMissing() throws {
+        let (_, source, destination) = try migrationRoots(prefix: "data-migration-missing-source")
+        let sourceBytes = Data("immutable legacy content".utf8)
+        try sourceBytes.write(to: source.appendingPathComponent("state.bin"))
+        let migrator = DownloadsDataMigration()
+        _ = try migrator.migrate(from: source, to: destination, using: QuiescentGate())
+        try FileManager.default.removeItem(at: source)
+
+        guard case .alreadyMigrated = try migrator.migrate(from: source, to: destination, using: QuiescentGate()) else {
+            return XCTFail("Проверенная завершённая миграция должна распознаваться без старого каталога")
+        }
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("state.bin")), sourceBytes)
+    }
+
+    func testLegacyJournalChangedAfterMigrationRequiresResolution() throws {
+        let (_, source, destination) = try migrationRoots(prefix: "data-migration-legacy-diverged")
+        let journal = source.appendingPathComponent("sort_history.jsonl")
+        let original = Data(journalRecord(id: "before", event: "history_cleared").utf8)
+        try original.write(to: journal)
+        let migrator = DownloadsDataMigration()
+        _ = try migrator.migrate(from: source, to: destination, using: QuiescentGate())
+
+        let appended = Data(journalRecord(id: "legacy-later", event: "history_cleared").utf8)
+        let handle = try FileHandle(forWritingTo: journal)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: appended)
+        try handle.close()
+
+        XCTAssertThrowsError(try migrator.migrate(from: source, to: destination, using: QuiescentGate())) { error in
+            XCTAssertEqual(error as? DownloadsDataMigration.MigrationError,
+                           .legacySourceChangedAfterMigration("source tree changed after migration"))
+        }
+        XCTAssertEqual(try Data(contentsOf: journal), original + appended)
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("sort_history.jsonl")), original)
+    }
+
+    func testDestinationWithoutMigrationManifestIsNeverAccepted() throws {
+        let (_, source, destination) = try migrationRoots(prefix: "data-migration-unconfirmed-destination")
+        try Data("legacy".utf8).write(to: source.appendingPathComponent("state.bin"))
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let sentinel = Data("unrelated existing destination".utf8)
+        try sentinel.write(to: destination.appendingPathComponent("sentinel.bin"))
+
+        XCTAssertThrowsError(try DownloadsDataMigration().migrate(from: source, to: destination, using: QuiescentGate())) { error in
+            XCTAssertEqual(error as? DownloadsDataMigration.MigrationError, .destinationAlreadyExists)
+        }
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("sentinel.bin")), sentinel)
+        XCTAssertEqual(try Data(contentsOf: source.appendingPathComponent("state.bin")), Data("legacy".utf8))
+    }
+
+    func testTamperedCompletionManifestIsRejectedWithoutChangingJournals() throws {
+        let (_, source, destination) = try migrationRoots(prefix: "data-migration-tampered-manifest")
+        let journal = source.appendingPathComponent("sort_history.jsonl")
+        let sourceBytes = Data(journalRecord(id: "history", event: "history_cleared").utf8)
+        try sourceBytes.write(to: journal)
+        let migrator = DownloadsDataMigration()
+        _ = try migrator.migrate(from: source, to: destination, using: QuiescentGate())
+
+        let manifestURL = destination.appendingPathComponent(DownloadsDataMigration.manifestName)
+        let manifest = try String(contentsOf: manifestURL, encoding: .utf8)
+        let tampered = manifest.replacingOccurrences(of: "complete", with: "copying")
+        XCTAssertNotEqual(manifest, tampered)
+        try Data(tampered.utf8).write(to: manifestURL, options: .atomic)
+
+        XCTAssertThrowsError(try migrator.migrate(from: source, to: destination, using: QuiescentGate())) { error in
+            XCTAssertEqual(error as? DownloadsDataMigration.MigrationError, .invalidManifest)
+        }
+        XCTAssertEqual(try Data(contentsOf: journal), sourceBytes)
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("sort_history.jsonl")), sourceBytes)
+    }
+
+    func testUnfinishedStagingIsNotTreatedAsCompletedDestination() throws {
+        let (_, source, destination) = try migrationRoots(prefix: "data-migration-unfinished-stage")
+        try Data("one".utf8).write(to: source.appendingPathComponent("one.bin"))
+        let interrupted = DownloadsDataMigration(afterCopyingEntry: { _ in throw SyntheticInterruption() })
+
+        XCTAssertThrowsError(try interrupted.migrate(from: source, to: destination, using: QuiescentGate()))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+        let staging = destination.deletingLastPathComponent()
+            .appendingPathComponent(DownloadsDataMigration.stagingDirectoryName, isDirectory: true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: staging.path))
+        XCTAssertEqual(try Data(contentsOf: source.appendingPathComponent("one.bin")), Data("one".utf8))
+    }
+
     func testCorruptJSONLIsRejectedBeforeStaging() throws {
         let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "data-migration-corrupt")
         let source = fixture.appendingPathComponent("Tactra/DownloadsAutomation", isDirectory: true)
@@ -376,6 +594,18 @@ final class DownloadsDataMigrationTests: XCTestCase {
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+
+    private func migrationRoots(prefix: String) throws -> (fixture: URL, source: URL, destination: URL) {
+        let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: prefix)
+        let source = fixture.appendingPathComponent("Tactra/DownloadsAutomation", isDirectory: true)
+        let destination = fixture.appendingPathComponent("SiloWell/DownloadsAutomation", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        return (fixture, source, destination)
+    }
+
+    private func journalRecord(id: String, event: String) -> String {
+        "{\"id\":\"\(id)\",\"event\":\"\(event)\",\"timestamp\":\"2026-11-02T00:00:00Z\"}\n"
     }
 
 }

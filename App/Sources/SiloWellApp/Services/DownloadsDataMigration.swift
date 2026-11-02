@@ -26,6 +26,8 @@ struct DownloadsDataMigration {
         case sourceChanged(String)
         case stagingConflict(String)
         case destinationChanged(String)
+        case legacySourceChangedAfterMigration(String)
+        case invalidCompletionReceipt
         case invalidManifest
         case activeOperations
     }
@@ -50,6 +52,15 @@ struct DownloadsDataMigration {
         let state: String
         let sourceFingerprint: String
         let entries: [Entry]
+    }
+
+    /// Written only after the staged tree and complete manifest have been verified.
+    /// It is published atomically with the directory and binds the manifest bytes.
+    private struct CompletionReceipt: Codable {
+        let formatVersion: Int
+        let migrationID: String
+        let sourceFingerprint: String
+        let manifestSHA256: String
     }
 
     private struct FileIdentity: Equatable {
@@ -77,7 +88,21 @@ struct DownloadsDataMigration {
     }
 
     static let manifestName = ".silowell-downloads-migration.json"
+    static let completionReceiptName = ".silowell-downloads-migration-receipt.json"
     static let stagingDirectoryName = ".DownloadsAutomation.silowell-migration-staging"
+    private static let mutableJournalPaths: Set<String> = ["sort_history.jsonl", "rename_history.jsonl"]
+    private static let runtimeDirectoryPaths: Set<String> = [
+        "Runtime",
+        "Runtime/Tests",
+        "Runtime/Tests/DownloadsSandbox",
+        "Runtime/Tests/DownloadsSandbox/Downloads",
+        "Runtime/Tests/DownloadsSandbox/Data",
+        "Runtime/Tests/DownloadsSandbox/Temp"
+    ]
+    private static let runtimeDirectoriesWithMutableModificationTime: Set<String> = [
+        "Runtime", "Runtime/Tests", "Runtime/Tests/DownloadsSandbox"
+    ]
+    private static let independentUndoLockDirectory = ".independent-undo-locks"
     private static let partialPrefix = ".silowell-partial-"
     private static let manifestTemporaryPrefix = ".silowell-manifest-tmp-"
     private static let validEvents: Set<String> = [
@@ -123,25 +148,17 @@ struct DownloadsDataMigration {
             throw MigrationError.invalidRoot(destinationPath.path)
         }
 
-        let sourceAnchor = try openDirectoryAnchor(sourcePath, createMissing: false)
         let parentPath = destinationPath.deletingLastPathComponent().standardizedFileURL
         let destinationName = destinationPath.lastPathComponent
         guard validComponent(destinationName) else { throw MigrationError.invalidRoot(destinationPath.path) }
-        let destinationParent = try openDirectoryAnchor(parentPath, createMissing: true)
-        try afterOpeningRoots?()
-        try verifyAnchor(sourceAnchor)
-        try verifyAnchor(destinationParent)
-
-        let sourceEntries = try inventory(at: sourceAnchor.fd, validatingJournals: true)
-        guard !sourceEntries.contains(where: {
-            $0.path == Self.manifestName
-                || $0.path.split(separator: "/").contains(where: { $0.hasPrefix(Self.partialPrefix) })
-        }) else {
-            throw MigrationError.reservedName(Self.manifestName)
+        let sourceAnchor = try openDirectoryAnchorIfPresent(sourcePath)
+        let destinationParentExists = try openDirectoryAnchorIfPresent(parentPath) != nil
+        guard sourceAnchor != nil || destinationParentExists else {
+            throw MigrationError.sourceMissing
         }
-        let fingerprint = try Self.fingerprint(sourceEntries)
-        try afterSourceInventory?()
-        try verifyAnchor(sourceAnchor)
+        let destinationParent = try openDirectoryAnchor(parentPath, createMissing: sourceAnchor != nil)
+        try afterOpeningRoots?()
+        if let sourceAnchor { try verifyAnchor(sourceAnchor) }
         try verifyAnchor(destinationParent)
 
         if let destinationKind = try itemKindIfPresent(named: destinationName, in: destinationParent.fd) {
@@ -150,8 +167,22 @@ struct DownloadsDataMigration {
             guard try itemKindIfPresent(named: Self.manifestName, in: existing.value) != nil else {
                 throw MigrationError.destinationAlreadyExists
             }
-            return try verifyCommittedDestination(existing.value, sourceFingerprint: fingerprint, expectedEntries: sourceEntries)
+            return try verifyCommittedDestination(existing.value, sourceAnchor: sourceAnchor)
         }
+
+        guard let sourceAnchor else { throw MigrationError.sourceMissing }
+        let sourceEntries = try inventory(at: sourceAnchor.fd, validatingJournals: true)
+        guard !sourceEntries.contains(where: {
+            $0.path == Self.manifestName
+                || $0.path == Self.completionReceiptName
+                || $0.path.split(separator: "/").contains(where: { $0.hasPrefix(Self.partialPrefix) })
+        }) else {
+            throw MigrationError.reservedName(Self.manifestName)
+        }
+        let fingerprint = try Self.fingerprint(sourceEntries)
+        try afterSourceInventory?()
+        try verifyAnchor(sourceAnchor)
+        try verifyAnchor(destinationParent)
 
         let stageName = Self.stagingDirectoryName
         let stageFD: OwnedFD
@@ -176,6 +207,12 @@ struct DownloadsDataMigration {
                   existingManifest.state == "copying" || existingManifest.state == "complete" else {
                 throw MigrationError.stagingConflict(stageName)
             }
+            if try itemKindIfPresent(named: Self.completionReceiptName, in: stageFD.value) != nil {
+                let receipt = try readCompletionReceipt(in: stageFD.value, manifest: existingManifest)
+                guard receipt.sourceFingerprint == fingerprint else {
+                    throw MigrationError.invalidCompletionReceipt
+                }
+            }
             try verifyStagingContents(stageFD.value, entries: sourceEntries)
         }
 
@@ -184,7 +221,8 @@ struct DownloadsDataMigration {
         guard try Self.fingerprint(currentSourceEntries) == fingerprint else {
             throw MigrationError.sourceChanged("source tree changed during migration")
         }
-        try verifyTree(at: stageFD.value, expectedEntries: sourceEntries, ignoredRootNames: [Self.manifestName])
+        try verifyTree(at: stageFD.value, expectedEntries: sourceEntries,
+                       ignoredRootNames: [Self.manifestName, Self.completionReceiptName])
         try verifyAnchor(sourceAnchor)
         try verifyAnchor(destinationParent)
 
@@ -193,6 +231,9 @@ struct DownloadsDataMigration {
             in: stageFD.value,
             replacing: true
         )
+        try synchronizeDirectory(stageFD.value)
+        let completeManifest = try readManifest(in: stageFD.value)
+        try writeCompletionReceipt(for: completeManifest, in: stageFD.value)
         try synchronizeDirectory(stageFD.value)
         try beforePublication?()
         try verifyAnchor(sourceAnchor)
@@ -215,23 +256,111 @@ struct DownloadsDataMigration {
         )
     }
 
-    private func verifyCommittedDestination(
-        _ destinationFD: Int32,
-        sourceFingerprint: String,
-        expectedEntries: [Entry]
-    ) throws -> Result {
+    private func verifyCommittedDestination(_ destinationFD: Int32, sourceAnchor: DirectoryAnchor?) throws -> Result {
         let manifest = try readManifest(in: destinationFD)
-        guard manifest.formatVersion == 1,
-              manifest.state == "complete",
-              manifest.sourceFingerprint == sourceFingerprint,
-              manifest.entries == expectedEntries else {
-            throw MigrationError.destinationChanged(Self.manifestName)
+        guard manifest.formatVersion == 1, manifest.state == "complete" else {
+            throw MigrationError.invalidManifest
         }
-        try verifyTree(at: destinationFD, expectedEntries: manifest.entries, ignoredRootNames: [Self.manifestName])
+        guard try Self.fingerprint(manifest.entries) == manifest.sourceFingerprint else {
+            throw MigrationError.invalidManifest
+        }
+        let receipt = try readCompletionReceipt(in: destinationFD, manifest: manifest)
+        if let sourceAnchor {
+            let currentSourceEntries = try inventory(at: sourceAnchor.fd, validatingJournals: true)
+            guard try Self.fingerprint(currentSourceEntries) == receipt.sourceFingerprint else {
+                throw MigrationError.legacySourceChangedAfterMigration("source tree changed after migration")
+            }
+            try verifyAnchor(sourceAnchor)
+        }
+        try verifyEvolvedDestination(at: destinationFD, manifestEntries: manifest.entries)
         return .alreadyMigrated(
             fileCount: manifest.entries.filter { $0.kind == .file }.count,
             directoryCount: manifest.entries.filter { $0.kind == .directory }.count
         )
+    }
+
+    /// The old store is immutable after cutover. The new store may append to its two
+    /// root journals, create per-operation lock files, and initialize the isolated
+    /// Runtime directory tree. Other destination changes remain conflicts.
+    private func verifyEvolvedDestination(at rootFD: Int32, manifestEntries: [Entry]) throws {
+        let ignoredMetadata: Set<String> = [Self.manifestName, Self.completionReceiptName]
+        let actualEntries = try inventory(at: rootFD, validatingJournals: true)
+            .filter { !ignoredMetadata.contains($0.path) }
+        let expected = Dictionary(uniqueKeysWithValues: manifestEntries.map { ($0.path, $0) })
+        let actual = Dictionary(uniqueKeysWithValues: actualEntries.map { ($0.path, $0) })
+        for path in Set(expected.keys).union(actual.keys) {
+            let oldEntry = expected[path]
+            let newEntry = actual[path]
+            if Self.mutableJournalPaths.contains(path) {
+                guard let newEntry, newEntry.kind == .file,
+                      oldEntry == nil || oldEntry?.kind == .file else {
+                    throw MigrationError.destinationChanged(path)
+                }
+                guard newEntry.permissions & 0o022 == 0,
+                      oldEntry == nil || oldEntry?.permissions == newEntry.permissions else {
+                    throw MigrationError.destinationChanged(path)
+                }
+                continue
+            }
+
+            if Self.runtimeDirectoryPaths.contains(path) {
+                guard let newEntry, newEntry.kind == .directory,
+                      newEntry.permissions & 0o022 == 0 else {
+                    throw MigrationError.destinationChanged(path)
+                }
+                if let oldEntry {
+                    guard oldEntry.kind == .directory,
+                          oldEntry.permissions == newEntry.permissions,
+                          Self.runtimeDirectoriesWithMutableModificationTime.contains(path)
+                            || timestampsMatch(oldEntry.modificationTime, newEntry.modificationTime) else {
+                        throw MigrationError.destinationChanged(path)
+                    }
+                }
+                continue
+            }
+
+            if path == Self.independentUndoLockDirectory {
+                guard let newEntry, newEntry.kind == .directory,
+                      newEntry.permissions & 0o022 == 0,
+                      oldEntry == nil || oldEntry?.kind == .directory,
+                      oldEntry == nil || oldEntry?.permissions == newEntry.permissions else {
+                    throw MigrationError.destinationChanged(path)
+                }
+                continue
+            }
+
+            if path.hasPrefix(Self.independentUndoLockDirectory + "/") {
+                guard Self.isIndependentUndoLockFile(path),
+                      let newEntry, newEntry.kind == .file, newEntry.byteCount == 0,
+                      newEntry.permissions & 0o077 == 0 else {
+                    throw MigrationError.destinationChanged(path)
+                }
+                if let oldEntry {
+                    guard oldEntry.kind == .file, treesMatch([oldEntry], [newEntry]) else {
+                        throw MigrationError.destinationChanged(path)
+                    }
+                }
+                continue
+            }
+
+            guard let oldEntry, let newEntry else { throw MigrationError.destinationChanged(path) }
+            if oldEntry.kind == .directory {
+                guard newEntry.kind == .directory,
+                      oldEntry.permissions == newEntry.permissions,
+                      timestampsMatch(oldEntry.modificationTime, newEntry.modificationTime) else {
+                    throw MigrationError.destinationChanged(path)
+                }
+            } else if !treesMatch([oldEntry], [newEntry]) {
+                throw MigrationError.destinationChanged(path)
+            }
+        }
+    }
+
+    private static func isIndependentUndoLockFile(_ path: String) -> Bool {
+        path.range(
+            of: #"^\.independent-undo-locks/[0-9a-f]{32}\.lock$"#,
+            options: .regularExpression
+        ) != nil
     }
 
     private func copyEntries(_ entries: [Entry], from sourceFD: Int32, to stageFD: Int32) throws {
@@ -389,6 +518,7 @@ struct DownloadsDataMigration {
         var actual = Set<String>()
         try collectRelativePaths(in: stageFD, parentPath: "", into: &actual)
         actual.remove(Self.manifestName)
+        actual.remove(Self.completionReceiptName)
         for path in actual where !expected.contains(path) {
             let parts = path.split(separator: "/").map(String.init)
             guard let name = parts.last, partialNames.contains(name) else {
@@ -483,10 +613,72 @@ struct DownloadsDataMigration {
         }
     }
 
-    private func writeManifest(_ manifest: Manifest, in directoryFD: Int32, replacing: Bool) throws {
+    private func readCompletionReceipt(in directoryFD: Int32, manifest: Manifest) throws -> CompletionReceipt {
+        do {
+            let file = try openRegularFile(
+                named: Self.completionReceiptName,
+                in: directoryFD,
+                relativePath: Self.completionReceiptName
+            )
+            var info = stat()
+            guard fstat(file.value, &info) == 0, info.st_size >= 0 else {
+                throw MigrationError.invalidCompletionReceipt
+            }
+            let receipt = try JSONDecoder().decode(
+                CompletionReceipt.self,
+                from: readData(fd: file.value, size: UInt64(info.st_size))
+            )
+            guard receipt.formatVersion == 1,
+                  UUID(uuidString: receipt.migrationID) != nil,
+                  receipt.sourceFingerprint == manifest.sourceFingerprint,
+                  receipt.manifestSHA256 == Self.sha256(try encodeManifest(manifest)) else {
+                throw MigrationError.invalidCompletionReceipt
+            }
+            return receipt
+        } catch let error as MigrationError {
+            throw error
+        } catch {
+            throw MigrationError.invalidCompletionReceipt
+        }
+    }
+
+    private func writeCompletionReceipt(for manifest: Manifest, in directoryFD: Int32) throws {
+        if try itemKindIfPresent(named: Self.completionReceiptName, in: directoryFD) != nil {
+            _ = try readCompletionReceipt(in: directoryFD, manifest: manifest)
+            return
+        }
+        let receipt = CompletionReceipt(
+            formatVersion: 1,
+            migrationID: UUID().uuidString.lowercased(),
+            sourceFingerprint: manifest.sourceFingerprint,
+            manifestSHA256: Self.sha256(try encodeManifest(manifest))
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let bytes = try encoder.encode(manifest)
+        let bytes = try encoder.encode(receipt)
+        let fd = Self.completionReceiptName.withCString {
+            openat(directoryFD, $0, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o600))
+        }
+        guard fd >= 0 else {
+            if errno == EEXIST {
+                _ = try readCompletionReceipt(in: directoryFD, manifest: manifest)
+                return
+            }
+            throw posixError()
+        }
+        let file = OwnedFD(fd)
+        try writeAll(bytes, to: file.value)
+        try synchronizeFile(file.value)
+    }
+
+    private func encodeManifest(_ manifest: Manifest) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(manifest)
+    }
+
+    private func writeManifest(_ manifest: Manifest, in directoryFD: Int32, replacing: Bool) throws {
+        let bytes = try encodeManifest(manifest)
         let temporary = Self.manifestTemporaryPrefix + UUID().uuidString.lowercased()
         let fd = temporary.withCString {
             openat(directoryFD, $0, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o600))
@@ -678,6 +870,14 @@ struct DownloadsDataMigration {
             current = child
         }
         return DirectoryAnchor(handle: current, path: path, identityChain: identities)
+    }
+
+    private func openDirectoryAnchorIfPresent(_ url: URL) throws -> DirectoryAnchor? {
+        do {
+            return try openDirectoryAnchor(url, createMissing: false)
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == ENOENT {
+            return nil
+        }
     }
 
     private func verifyAnchor(_ anchor: DirectoryAnchor) throws {
