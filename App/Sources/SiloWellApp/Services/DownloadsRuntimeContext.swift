@@ -26,7 +26,8 @@ struct DownloadsRuntimeContext {
     static func launch(
         arguments: [String] = CommandLine.arguments,
         configuration: SiloWellLaunchConfiguration? = nil,
-        resourcesDirectory: URL? = Bundle.main.resourceURL
+        resourcesDirectory: URL? = Bundle.main.resourceURL,
+        regularDataDirectory: URL? = nil
     ) throws -> DownloadsRuntimeContext {
         let configuration = try configuration ?? SiloWellLaunchConfiguration.resolve(
             arguments: arguments, bundleURL: Bundle.main.bundleURL, info: Bundle.main.infoDictionary ?? [:])
@@ -37,7 +38,8 @@ struct DownloadsRuntimeContext {
         if configuration.isIsolatedTest {
             return try isolatedTest(projectRoot: configuration.projectRoot, sorterScript: script)
         }
-        return regular(projectRoot: configuration.projectRoot, sorterScript: script)
+        return regular(projectRoot: configuration.projectRoot, sorterScript: script,
+                       dataDirectory: regularDataDirectory)
     }
 
     static func bundledSorter(in resourcesDirectory: URL) -> URL? {

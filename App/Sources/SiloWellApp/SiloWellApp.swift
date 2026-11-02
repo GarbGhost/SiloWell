@@ -252,14 +252,39 @@ struct SiloWellApp: App {
         let mode: SiloWellInstanceMode = isTestMode
             ? .isolatedTest
             : .regular
-        let admission: SiloWellInstanceAcquisition
+        var admission: SiloWellInstanceAcquisition
         if let configuration {
             admission = SiloWellInstanceLease.acquire(mode: mode, projectRoot: configuration.projectRoot)
         } else {
             admission = .failed("Безопасная конфигурация запуска недоступна.")
         }
+
+        var selectedRegularDataDirectory: URL?
+        if let configuration, !configuration.isIsolatedTest,
+           case .acquired(let instanceLease) = admission {
+            let support = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support", isDirectory: true)
+            let roots = DownloadsStorageBootstrap.storageRoots(applicationSupport: support)
+            let safetyGate = ProductionDownloadsMigrationSafetyGate(instanceLease: instanceLease)
+            let bootstrap = DownloadsStorageBootstrap(instanceLease: instanceLease)
+            switch bootstrap.resolve(
+                legacyRoot: roots.legacy,
+                silowellRoot: roots.silowell,
+                intent: configuration.requestsDownloadsStorageCutover ? .controlledCutover : .ordinaryLaunch,
+                safetyGate: safetyGate
+            ) {
+            case .selected(let directory):
+                selectedRegularDataDirectory = directory
+            case .blocked(let messageKey):
+                // A denied or ambiguous cutover must be admitted as a failed
+                // launch so appState receives no context and cannot make watchers.
+                admission = .failed(messageKey)
+            }
+        }
+
         // The migration runs only under com.silowell.app in regular mode and
-        // precedes DownloadsApplicationState and all settings preference reads.
+        // precedes settings and DownloadsApplicationState initialization. A
+        // failed controlled cutover is isolated from live UserDefaults as well.
         let migrationOutcome = UserDefaultsMigrationBootstrap.prepare(
             bundleIdentifier: Bundle.main.bundleIdentifier,
             isIsolatedTest: isTestMode || !admission.permitsLaunch,
@@ -292,7 +317,10 @@ struct SiloWellApp: App {
         launchAdmission = admission
 
         let context = admission.runtimeContext {
-            try DownloadsRuntimeContext.launch(configuration: configuration)
+            try DownloadsRuntimeContext.launch(
+                configuration: configuration,
+                regularDataDirectory: selectedRegularDataDirectory
+            )
         }
         let state = DownloadsApplicationState(
             context: context,

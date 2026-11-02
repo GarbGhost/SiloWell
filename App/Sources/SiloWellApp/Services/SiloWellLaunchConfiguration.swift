@@ -4,6 +4,7 @@ import Foundation
 struct SiloWellLaunchConfiguration {
     static let reviewKey = "SiloWellReviewBuild"
     static let diagnosticsArgument = "--diagnose-launch"
+    static let downloadsStorageCutoverArgument = "--downloads-storage-cutover"
     static let realAppsInventoryReviewArgument = "--apps-real-inventory-review"
     static let syntheticAppsReviewArgument = "--apps-synthetic-review"
     static let current = Result {
@@ -15,6 +16,7 @@ struct SiloWellLaunchConfiguration {
     let isReviewBuild: Bool
     let isAppsRealInventoryReview: Bool
     let isAppsSyntheticReview: Bool
+    let requestsDownloadsStorageCutover: Bool
     let projectRoot: URL
 
     static func resolve(
@@ -31,6 +33,10 @@ struct SiloWellLaunchConfiguration {
         guard !arguments.contains(where: {
             $0.hasPrefix(syntheticAppsReviewArgument) && $0 != syntheticAppsReviewArgument
         }) else { throw LaunchError.invalidSyntheticAppsArgument }
+        guard !arguments.contains(where: {
+            $0.hasPrefix(downloadsStorageCutoverArgument) && $0 != downloadsStorageCutoverArgument
+        }) else { throw LaunchError.invalidStorageCutoverArgument }
+        let requestsStorageCutover = arguments.contains(downloadsStorageCutoverArgument)
         let requestsRealAppsReview = arguments.contains(realAppsInventoryReviewArgument)
         let requestsSyntheticAppsReview = arguments.contains(syntheticAppsReviewArgument)
         guard !(requestsRealAppsReview && arguments.contains(DownloadsRuntimeContext.testModeArgument)),
@@ -53,6 +59,9 @@ struct SiloWellLaunchConfiguration {
         }
         let isolated = markedReview || sandboxIndex != nil
             || arguments.contains(DownloadsRuntimeContext.testModeArgument) || requestsRealAppsReview
+        guard !requestsStorageCutover || !isolated else {
+            throw LaunchError.storageCutoverUnavailableInIsolatedMode
+        }
         let project: URL
         if isolated, let sandboxIndex {
             project = URL(fileURLWithPath: NSString.path(withComponents: Array(components[..<sandboxIndex])),
@@ -66,17 +75,21 @@ struct SiloWellLaunchConfiguration {
         return Self(isIsolatedTest: isolated, isReviewBuild: markedReview || sandboxIndex != nil,
                     isAppsRealInventoryReview: requestsRealAppsReview,
                     isAppsSyntheticReview: requestsSyntheticAppsReview,
+                    requestsDownloadsStorageCutover: requestsStorageCutover,
                     projectRoot: project.standardizedFileURL)
     }
 
     enum LaunchError: LocalizedError {
-        case invalidTestArgument, invalidRealAppsArgument, invalidSyntheticAppsArgument, conflictingModes
+        case invalidTestArgument, invalidRealAppsArgument, invalidSyntheticAppsArgument, invalidStorageCutoverArgument
+        case storageCutoverUnavailableInIsolatedMode, conflictingModes
         case reviewOutsideSandbox, realAppsReviewOutsideSandbox, syntheticAppsReviewOutsideSandbox
         var errorDescription: String? {
             switch self {
             case .invalidTestArgument: "Некорректный аргумент --downloads-test-mode. Запуск отменён."
             case .invalidRealAppsArgument: "Некорректный аргумент --apps-real-inventory-review. Запуск отменён."
             case .invalidSyntheticAppsArgument: "Некорректный аргумент --apps-synthetic-review. Запуск отменён."
+            case .invalidStorageCutoverArgument: "Некорректный аргумент --downloads-storage-cutover. Запуск отменён."
+            case .storageCutoverUnavailableInIsolatedMode: "Контролируемый перенос хранилища недоступен в review- и тестовом режиме."
             case .conflictingModes: "Выберите только один режим Apps: синтетический или обзор реального инвентаря."
             case .reviewOutsideSandbox: "Review-сборку можно запускать только внутри Tests/DownloadsSandbox."
             case .realAppsReviewOutsideSandbox: "Обзор реальных Apps доступен только в review-сборке из Tests/DownloadsSandbox."

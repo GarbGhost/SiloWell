@@ -4,7 +4,8 @@ import Foundation
 
 /// A production implementation must hold the cross-version Downloads lock and
 /// keep all Engine operations quiescent for the full duration of this closure.
-/// The migrator is not connected to the application lifecycle.
+/// App startup invokes it only from the controlled cutover route; the current
+/// production gate still rejects before entering the migration closure.
 protocol DownloadsDataMigrationSafetyGate {
     func withQuiescentDownloads<T>(_ operation: () throws -> T) throws -> T
 }
@@ -13,6 +14,13 @@ struct DownloadsDataMigration {
     enum Result: Equatable {
         case migrated(fileCount: Int, directoryCount: Int)
         case alreadyMigrated(fileCount: Int, directoryCount: Int)
+    }
+
+    enum StoreInspection: Equatable {
+        case legacyAvailable
+        case cleanInstall
+        case interruptedMigration
+        case completedMigration(Result)
     }
 
     enum MigrationError: Error, Equatable {
@@ -136,6 +144,44 @@ struct DownloadsDataMigration {
         try safetyGate.withQuiescentDownloads {
             try migrateWhileQuiescent(from: sourceRoot, to: destinationRoot)
         }
+    }
+
+    /// Read-only startup inspection. Callers must hold the app instance lease and
+    /// an exclusive Engine-operation lease while selecting a store. This never
+    /// creates directories or treats an unreceipted destination as migrated.
+    func inspectStore(from sourceRoot: URL, to destinationRoot: URL) throws -> StoreInspection {
+        let sourcePath = try validatedRoot(sourceRoot)
+        let destinationPath = try standardizedAbsolute(destinationRoot)
+        guard destinationPath.path != "/",
+              sourcePath != destinationPath,
+              !isAncestor(sourcePath, of: destinationPath),
+              !isAncestor(destinationPath, of: sourcePath) else {
+            throw MigrationError.invalidRoot(destinationPath.path)
+        }
+
+        let parentPath = destinationPath.deletingLastPathComponent().standardizedFileURL
+        let destinationName = destinationPath.lastPathComponent
+        guard validComponent(destinationName) else { throw MigrationError.invalidRoot(destinationPath.path) }
+        let sourceAnchor = try openDirectoryAnchorIfPresent(sourcePath)
+        guard let destinationParent = try openDirectoryAnchorIfPresent(parentPath) else {
+            return sourceAnchor == nil ? .cleanInstall : .legacyAvailable
+        }
+        if let sourceAnchor { try verifyAnchor(sourceAnchor) }
+        try verifyAnchor(destinationParent)
+
+        if let kind = try itemKindIfPresent(named: destinationName, in: destinationParent.fd) {
+            guard kind == .directory else { throw MigrationError.destinationAlreadyExists }
+            let destination = try openDirectory(named: destinationName, in: destinationParent.fd)
+            guard try itemKindIfPresent(named: Self.manifestName, in: destination.value) != nil else {
+                throw MigrationError.destinationAlreadyExists
+            }
+            return .completedMigration(try verifyCommittedDestination(destination.value, sourceAnchor: sourceAnchor))
+        }
+
+        if try itemKindIfPresent(named: Self.stagingDirectoryName, in: destinationParent.fd) != nil {
+            return .interruptedMigration
+        }
+        return sourceAnchor == nil ? .cleanInstall : .legacyAvailable
     }
 
     private func migrateWhileQuiescent(from sourceRoot: URL, to destinationRoot: URL) throws -> Result {

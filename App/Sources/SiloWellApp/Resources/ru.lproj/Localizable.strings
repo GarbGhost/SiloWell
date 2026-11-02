@@ -581,3 +581,8 @@
 "apps.backup.installedGroup" = "Установлено (%d)";
 "apps.backup.groupCount" = "%@ (%d)";
 "downloads.automation.undoStateUnavailable" = "Автосортировка недоступна: SiloWell не удалось подтвердить список файлов, восстановленных через Undo. Раздел Загрузки остаётся доступен.";
+"downloads.migration.engineBusy" = "Переход хранилища Downloads не выполнен: Engine сейчас выполняет операцию. Закройте другие операции и повторите позже.";
+"downloads.migration.lockUnsafe" = "Переход хранилища Downloads заблокирован: файл координации Engine небезопасен.";
+"downloads.migration.conflict" = "Переход хранилища Downloads остановлен: найден конфликт или неподтверждённое состояние данных. Исходное хранилище сохранено.";
+"downloads.migration.legacyEngineUnproven" = "Переход хранилища Downloads не выполнен: невозможно подтвердить остановку старого Engine. Данные не переносились.";
+"downloads.migration.failed" = "Не удалось безопасно перенести хранилище Downloads. Исходные данные сохранены; автоматическая сортировка не запущена.";

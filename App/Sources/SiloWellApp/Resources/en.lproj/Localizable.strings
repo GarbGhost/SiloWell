@@ -581,3 +581,8 @@
 "apps.backup.installedGroup" = "Installed (%d)";
 "apps.backup.groupCount" = "%@ (%d)";
 "downloads.automation.undoStateUnavailable" = "Automatic sorting is unavailable because SiloWell could not confirm the files restored by Undo. Your Downloads remain available.";
+"downloads.migration.engineBusy" = "Downloads storage cutover was not started because the Engine is performing an operation. Close other operations and try again later.";
+"downloads.migration.lockUnsafe" = "Downloads storage cutover is blocked because the Engine coordination lock is unsafe.";
+"downloads.migration.conflict" = "Downloads storage cutover stopped because the data state is conflicting or unverified. The source store was preserved.";
+"downloads.migration.legacyEngineUnproven" = "Downloads storage cutover was not performed because the old Engine is not proven stopped. No data was migrated.";
+"downloads.migration.failed" = "Downloads storage could not be migrated safely. The source data was preserved and automatic sorting was not started.";
