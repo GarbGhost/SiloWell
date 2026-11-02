@@ -43,7 +43,7 @@ final class LaunchSafetyTests: XCTestCase {
         let engine = resources.appendingPathComponent("Engine")
         try FileManager.default.createDirectory(at: engine, withIntermediateDirectories: true)
         for name in ["sort", "rename_journal", "safe_rename", "independent_history", "metadata_reader",
-                     "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
+                     "operation_lock", "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
             try Data().write(to: engine.appendingPathComponent(name + ".py"))
         }
         let config = try SiloWellLaunchConfiguration.resolve(arguments: ["SiloWell"], bundleURL: bundle,
@@ -154,7 +154,7 @@ final class LaunchSafetyTests: XCTestCase {
         try (["CFBundleIdentifier": "com.silowell.app", "CFBundleExecutable": "SiloWell"] as NSDictionary)
             .write(to: bundleURL.appendingPathComponent("Contents/Info.plist"))
         for name in ["sort", "rename_journal", "safe_rename", "independent_history", "metadata_reader",
-                     "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
+                     "operation_lock", "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
             try Data().write(to: engine.appendingPathComponent(name + ".py"))
         }
         let categories = resources.appendingPathComponent("SiloWell_SiloWellApp.bundle/Contents/Resources/managed_categories.json")
@@ -188,7 +188,7 @@ final class LaunchSafetyTests: XCTestCase {
         try ( ["CFBundleIdentifier": "com.silowell.app", "CFBundleExecutable": "SiloWell"] as NSDictionary)
             .write(to: bundleURL.appendingPathComponent("Contents/Info.plist"))
         for name in ["sort", "rename_journal", "safe_rename", "independent_history", "metadata_reader",
-                     "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
+                     "operation_lock", "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
             try Data().write(to: engine.appendingPathComponent(name + ".py"))
         }
         let categories = resources.appendingPathComponent("SiloWell_SiloWellApp.bundle/Contents/Resources/managed_categories.json")

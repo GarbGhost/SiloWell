@@ -17,6 +17,7 @@ import re
 from rename_journal import append_event, read_operations
 from safe_rename import get_proposal
 import independent_history
+from operation_lock import engine_operation_lock
 
 HOME = Path.home()
 SANDBOX = Path(__file__).resolve().parents[1] / "Tests/DownloadsSandbox"
@@ -834,20 +835,7 @@ def undo(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY, operation_id=None)
         return False
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description="Безопасная сортировка файлов из Downloads в Smart Downloads.")
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--preview", action="store_true", help="Показать план без перемещений (по умолчанию)")
-    modes.add_argument("--apply", action="store_true", help="Переместить файлы в Smart Downloads и записать журнал")
-    modes.add_argument("--file", metavar="FILENAME", help="Отсортировать один файл из Downloads")
-    parser.add_argument("--expected-file-id", metavar="DEVICE:INODE")
-    modes.add_argument("--undo", nargs="?", const="latest", metavar="OPERATION_ID", help="Отменить последнюю сортировку или указанную операцию")
-    modes.add_argument("--independent-toggle", nargs=2, metavar=("OPERATION_ID", "AXIS"), help="Переключить имя или расположение в безопасной истории")
-    modes.add_argument("--independent-rename", nargs=2, metavar=("OPERATION_ID", "NAME"), help="Задать ручное имя для записи с неизменённым именем")
-    modes.add_argument("--history", action="store_true", help="Показать журнал операций в формате JSON")
-    modes.add_argument("--clear-history", action="store_true", help="Скрыть старые операции из истории, не меняя файлы")
-    modes.add_argument("--pending", action="store_true", help="Показать staging-файлы и предложения для ручного решения")
-    args = parser.parse_args(argv)
+def _execute_cli(args, parser):
     if args.file is not None:
         name = args.file
         if (
@@ -890,6 +878,37 @@ def main(argv=None):
     else:
         preview()
     return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Безопасная сортировка файлов из Downloads в Smart Downloads.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--preview", action="store_true", help="Показать план без перемещений (по умолчанию)")
+    modes.add_argument("--apply", action="store_true", help="Переместить файлы в Smart Downloads и записать журнал")
+    modes.add_argument("--file", metavar="FILENAME", help="Отсортировать один файл из Downloads")
+    parser.add_argument("--expected-file-id", metavar="DEVICE:INODE")
+    modes.add_argument("--undo", nargs="?", const="latest", metavar="OPERATION_ID", help="Отменить последнюю сортировку или указанную операцию")
+    modes.add_argument("--independent-toggle", nargs=2, metavar=("OPERATION_ID", "AXIS"), help="Переключить имя или расположение в безопасной истории")
+    modes.add_argument("--independent-rename", nargs=2, metavar=("OPERATION_ID", "NAME"), help="Задать ручное имя для записи с неизменённым именем")
+    modes.add_argument("--history", action="store_true", help="Показать журнал операций в формате JSON")
+    modes.add_argument("--clear-history", action="store_true", help="Скрыть старые операции из истории, не меняя файлы")
+    modes.add_argument("--pending", action="store_true", help="Показать staging-файлы и предложения для ручного решения")
+    args = parser.parse_args(argv)
+
+    # History reads can recover an interrupted independent operation.
+    requires_coordination = any((
+        args.file is not None,
+        args.apply,
+        args.undo is not None,
+        args.independent_toggle is not None,
+        args.independent_rename is not None,
+        args.history,
+        args.clear_history,
+    ))
+    if requires_coordination:
+        with engine_operation_lock(LAB):
+            return _execute_cli(args, parser)
+    return _execute_cli(args, parser)
 
 
 if __name__ == "__main__":

@@ -28,9 +28,9 @@ def verify(app, version, build):
     dependencies = subprocess.check_output(['otool', '-L', str(executable)], text=True)
     resources = app / 'Contents/Resources'
     expected_engine = {name + '.py' for name in ('sort', 'rename_journal', 'safe_rename', 'independent_history',
-                       'metadata_reader', 'download_origin', 'filename_analyzer', 'name_generator', 'rename_policy')}
+                       'operation_lock', 'metadata_reader', 'download_origin', 'filename_analyzer', 'name_generator', 'rename_policy')}
     if {p.name for p in (resources / 'Engine').glob('*.py')} != expected_engine:
-        raise ValueError('The nine Engine modules must be present')
+        raise ValueError('The ten Engine modules must be present')
     swift_resources = resources / 'SiloWell_SiloWellApp.bundle/Contents/Resources'
     categories = json.loads((swift_resources / 'managed_categories.json').read_text())
     if len(categories) != 9 or len(set(categories)) != 9:

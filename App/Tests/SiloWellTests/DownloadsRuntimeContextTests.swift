@@ -50,7 +50,7 @@ final class DownloadsRuntimeContextTests: XCTestCase {
         try Data().write(to: sorter)
         XCTAssertNil(DownloadsRuntimeContext.bundledSorter(in: resources))
 
-        for name in ["rename_journal.py", "safe_rename.py", "independent_history.py", "metadata_reader.py", "download_origin.py", "filename_analyzer.py", "name_generator.py", "rename_policy.py"] {
+        for name in ["rename_journal.py", "safe_rename.py", "independent_history.py", "operation_lock.py", "metadata_reader.py", "download_origin.py", "filename_analyzer.py", "name_generator.py", "rename_policy.py"] {
             try Data().write(to: engine.appendingPathComponent(name))
         }
         XCTAssertEqual(DownloadsRuntimeContext.bundledSorter(in: resources), sorter)

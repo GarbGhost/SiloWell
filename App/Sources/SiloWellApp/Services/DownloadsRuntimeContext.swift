@@ -44,7 +44,7 @@ struct DownloadsRuntimeContext {
         let engine = resourcesDirectory.appendingPathComponent("Engine", isDirectory: true)
         let script = engine.appendingPathComponent("sort.py")
         let requiredScripts = [
-            "sort.py", "rename_journal.py", "safe_rename.py", "independent_history.py",
+            "sort.py", "rename_journal.py", "safe_rename.py", "independent_history.py", "operation_lock.py",
             "metadata_reader.py", "download_origin.py", "filename_analyzer.py",
             "name_generator.py", "rename_policy.py"
         ]

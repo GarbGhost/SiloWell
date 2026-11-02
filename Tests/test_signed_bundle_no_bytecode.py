@@ -33,7 +33,7 @@ class SignedBundleBytecodeRegressionTests(unittest.TestCase):
 
         sort_script = ENGINE / "sort.py"
         safe_rename_script = ENGINE / "safe_rename.py"
-        self.assertEqual(len(list(ENGINE.glob("*.py"))), 9)
+        self.assertEqual(len(list(ENGINE.glob("*.py"))), 10)
         categories = APP / "Contents/Resources/SiloWell_SiloWellApp.bundle/Contents/Resources/managed_categories.json"
         self.assertTrue(categories.is_file())
         with (APP / "Contents/Info.plist").open("rb") as stream:

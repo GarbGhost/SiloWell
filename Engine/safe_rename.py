@@ -10,6 +10,7 @@ import stat
 import sys
 import unicodedata
 import uuid
+from operation_lock import engine_operation_lock
 
 HOME = Path.home()
 LAB = Path(os.environ.get("SMART_DOWNLOADS_DATA", HOME / ".local/share/smart-downloads"))
@@ -379,12 +380,19 @@ def main(argv=None):
     if not INPUT.is_dir() or INPUT.is_symlink():
         raise SystemExit(f"Папка загрузок недоступна или является ссылкой: {INPUT}")
     try:
-        if args.apply:
-            apply_renames()
-        elif args.undo is not None:
-            undo(operation_id=args.undo)
+        def execute():
+            if args.apply:
+                apply_renames()
+            elif args.undo is not None:
+                undo(operation_id=args.undo)
+            else:
+                preview()
+
+        if args.apply or args.undo is not None:
+            with engine_operation_lock(LAB):
+                execute()
         else:
-            preview()
+            execute()
     except (OSError, RuntimeError) as error:
         raise SystemExit(f"Операция остановлена: {error}") from error
 
