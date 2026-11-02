@@ -1,4 +1,4 @@
-"""Runs only the explicitly selected, marked review binary's non-GUI diagnostic entry point."""
+"""Runs explicitly selected review/production candidate binaries only in non-GUI diagnostics."""
 import hashlib
 import json
 import os
@@ -63,6 +63,7 @@ class ReviewLaunchDiagnosticsTests(unittest.TestCase):
         self.assertIn('--downloads-test-mode', result.stderr)
         self.assertEqual(result.stdout, '')
 
+
     def test_real_apps_review_diagnostics_keep_downloads_synthetic_without_scanning(self):
         result = self.invoke('--apps-real-inventory-review')
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -84,3 +85,48 @@ class ReviewLaunchDiagnosticsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn('--apps-real-inventory-review', result.stderr)
         self.assertEqual(result.stdout, '')
+
+
+class ProductionCandidateDiagnosticsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        selected = os.environ.get('SILOWELL_PRODUCTION_CANDIDATE')
+        if not selected:
+            raise unittest.SkipTest('No sandbox-local production candidate explicitly selected')
+        cls.app = Path(selected).resolve()
+        cls.app.relative_to(SANDBOX)
+        info = plistlib.loads((cls.app / 'Contents/Info.plist').read_bytes())
+        if 'SiloWellReviewBuild' in info or 'SiloWellAppsSyntheticReview' in info:
+            raise RuntimeError('Production candidate contains a review isolation marker')
+        Path(os.environ['TMPDIR']).resolve().relative_to(SANDBOX)
+
+    def test_production_apps_routing_diagnostic_does_not_scan_real_apps(self):
+        before = {
+            str(path.relative_to(self.app)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in self.app.rglob('*') if path.is_file()
+        }
+        result = subprocess.run(
+            [str(self.app / 'Contents/MacOS/SiloWell'), '--diagnose-launch', '--apps-real-inventory-review'],
+            capture_output=True, text=True, timeout=15,
+            env=os.environ | {'PYTHONDONTWRITEBYTECODE': '1'},
+        )
+        after = {
+            str(path.relative_to(self.app)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in self.app.rglob('*') if path.is_file()
+        }
+        self.assertEqual(after, before)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['mode'], 'appsRealInventoryReview')
+        self.assertTrue(report['reviewBuild'])  # sandbox location forces storage isolation
+        self.assertFalse(report['appsScanned'])
+        self.assertFalse(report['guiStarted'])
+        self.assertFalse(report['watcherStarted'])
+        self.assertFalse(report['preferencesAccessed'])
+        self.assertEqual(report['downloads'], str(SANDBOX / 'Downloads'))
+        self.assertEqual(report['data'], str(SANDBOX / 'Data'))
+        self.assertEqual(report['temporary'], str(SANDBOX / 'Temp'))
+        self.assertEqual(report['appsRoots'], [
+            '/Applications', '/System/Applications', '/System/Applications/Utilities',
+            str(Path.home() / 'Applications')
+        ])

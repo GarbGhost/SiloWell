@@ -42,6 +42,9 @@ class SignedBundleBytecodeRegressionTests(unittest.TestCase):
         self.assertEqual(info["CFBundleShortVersionString"], os.environ["SILOWELL_EXPECTED_VERSION"])
         self.assertEqual(info["CFBundleVersion"], os.environ["SILOWELL_EXPECTED_BUILD"])
         self.assertEqual(info["CFBundleIconFile"], "AppIcon")
+        if os.environ.get("SILOWELL_EXPECTED_BUILD_MODE") == "production":
+            self.assertNotIn("SiloWellReviewBuild", info)
+            self.assertNotIn("SiloWellAppsSyntheticReview", info)
         icon = APP / "Contents/Resources/AppIcon.icns"
         self.assertTrue(icon.is_file())
 

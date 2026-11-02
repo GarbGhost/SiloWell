@@ -1,4 +1,4 @@
-"""Read-only verification of a review bundle. Does not use Launch Services or start GUI."""
+"""Read-only verification of SiloWell review and production candidate bundles."""
 import argparse
 import hashlib
 import json
@@ -8,16 +8,22 @@ import stat
 import subprocess
 
 
-def verify(app, version, build):
+def verify(app, version, build, mode='review'):
+    if mode not in ('review', 'production'):
+        raise ValueError(f'Unsupported build mode: {mode}')
     app = Path(app)
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
     expected = {'CFBundleIdentifier': 'com.silowell.app', 'CFBundleExecutable': 'SiloWell',
                 'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'AppIcon',
-                'CFBundleShortVersionString': version, 'CFBundleVersion': build,
-                'SiloWellReviewBuild': True}
+                'CFBundleShortVersionString': version, 'CFBundleVersion': build}
     for key, value in expected.items():
         if info.get(key) != value:
             raise ValueError(f'{key}: expected {value!r}, got {info.get(key)!r}')
+    if mode == 'review':
+        if info.get('SiloWellReviewBuild') is not True:
+            raise ValueError('Review bundles must set SiloWellReviewBuild=true')
+    elif 'SiloWellReviewBuild' in info or 'SiloWellAppsSyntheticReview' in info:
+        raise ValueError('Production candidates must not contain review isolation markers')
     executable = app / 'Contents/MacOS/SiloWell'
     metadata = executable.lstat()
     if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) != 0o755:
@@ -46,9 +52,11 @@ def verify(app, version, build):
     for path in app.rglob('*'):
         if path.is_symlink() or path.name == '__pycache__' or path.suffix == '.pyc':
             raise ValueError(f'Unexpected symlink or Python bytecode: {path}')
+        if path.parts[-2:] == ('AppsInventoryReview', 'Fixtures'):
+            raise ValueError(f'Synthetic Apps fixtures must not be packaged: {path}')
     subprocess.run(['plutil', '-lint', str(app / 'Contents/Info.plist')], check=True, capture_output=True)
     subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True, capture_output=True)
-    return {'app': str(app), 'version': version, 'build': build, 'architecture': architecture,
+    return {'app': str(app), 'mode': mode, 'version': version, 'build': build, 'architecture': architecture,
             'executableMode': '755', 'engineModules': len(expected_engine), 'categories': len(categories),
             'iconSHA256': approved_icon, 'signatureVerified': True, 'dependencies': dependencies,
             'guiLaunched': False}
@@ -59,5 +67,6 @@ if __name__ == '__main__':
     parser.add_argument('app')
     parser.add_argument('--version', required=True)
     parser.add_argument('--build', required=True)
+    parser.add_argument('--mode', choices=('review', 'production'), default='review')
     args = parser.parse_args()
-    print(json.dumps(verify(args.app, args.version, args.build), ensure_ascii=False, indent=2))
+    print(json.dumps(verify(args.app, args.version, args.build, args.mode), ensure_ascii=False, indent=2))

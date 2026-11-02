@@ -3,13 +3,23 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 SANDBOX="$ROOT/Tests/DownloadsSandbox"
-REVIEW="${SILOWELL_REVIEW_DIRECTORY:-$SANDBOX/SiloWellReleaseReview}"
-case "$REVIEW" in
-  "$SANDBOX"/*) ;;
-  *) print -u2 "Refusing to build outside DownloadsSandbox: $REVIEW"; exit 2 ;;
+MODE="${SILOWELL_BUILD_MODE:-review}"
+case "$MODE" in
+  review) OUTPUT="${SILOWELL_REVIEW_DIRECTORY:-$SANDBOX/SiloWellReleaseReview}" ;;
+  production) OUTPUT="${SILOWELL_PRODUCTION_DIRECTORY:-$SANDBOX/SiloWellProductionCandidate}" ;;
+  *) print -u2 "Invalid SILOWELL_BUILD_MODE '$MODE'; expected review or production"; exit 2 ;;
 esac
-APP="$REVIEW/SiloWell.app"
-BUILD="$REVIEW/Build"
+case "$OUTPUT" in
+  "$SANDBOX"/*) ;;
+  *) print -u2 "Refusing to build outside DownloadsSandbox: $OUTPUT"; exit 2 ;;
+esac
+OUTPUT="$(python3 -B -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "$OUTPUT")"
+case "$OUTPUT" in
+  "$SANDBOX"/*) ;;
+  *) print -u2 "Refusing resolved build path outside DownloadsSandbox: $OUTPUT"; exit 2 ;;
+esac
+APP="$OUTPUT/SiloWell.app"
+BUILD="$OUTPUT/Build"
 SCRATCH="$BUILD/SwiftPM"
 CACHE="$BUILD/Cache"
 CONFIG="$BUILD/Config"
@@ -22,6 +32,14 @@ CONFIGURATION="${SILOWELL_CONFIGURATION:-release}"
 DISPLAY_NAME="${SILOWELL_DISPLAY_NAME:-SiloWell}"
 SYNTHETIC_APPS_REVIEW="${SILOWELL_APPS_SYNTHETIC_REVIEW:-0}"
 SKIP_LAUNCH_DIAGNOSTICS="${SILOWELL_SKIP_LAUNCH_DIAGNOSTICS:-0}"
+if [[ "$SYNTHETIC_APPS_REVIEW" != "0" && "$SYNTHETIC_APPS_REVIEW" != "1" ]]; then
+  print -u2 "Invalid SILOWELL_APPS_SYNTHETIC_REVIEW '$SYNTHETIC_APPS_REVIEW'; expected 0 or 1"
+  exit 2
+fi
+if [[ "$MODE" == "production" && "$SYNTHETIC_APPS_REVIEW" == "1" ]]; then
+  print -u2 "Synthetic Apps review is not available in production mode"
+  exit 2
+fi
 if [[ "$CONFIGURATION" != "release" && "$CONFIGURATION" != "debug" ]]; then
   print -u2 "Invalid SILOWELL_CONFIGURATION '$CONFIGURATION'; expected debug or release"
   exit 2
@@ -97,27 +115,34 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
-  <key>SiloWellReviewBuild</key><true/>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 PLIST
 
 chmod 755 "$APP/Contents/MacOS/SiloWell"
-if [[ "$SYNTHETIC_APPS_REVIEW" == "1" ]]; then
+if [[ "$MODE" == "review" ]]; then
+  /usr/libexec/PlistBuddy -c 'Add :SiloWellReviewBuild bool true' "$APP/Contents/Info.plist"
+fi
+if [[ "$MODE" == "review" && "$SYNTHETIC_APPS_REVIEW" == "1" ]]; then
   /usr/libexec/PlistBuddy -c 'Add :SiloWellAppsSyntheticReview bool true' "$APP/Contents/Info.plist"
 fi
 plutil -lint "$APP/Contents/Info.plist"
 codesign --force --deep --sign - --timestamp=none "$APP"
 codesign --verify --deep --strict "$APP"
-PYTHONDONTWRITEBYTECODE=1 python3 -B "$ROOT/Scripts/verify-review-bundle.py" "$APP" --version "$VERSION" --build "$BUILD_NUMBER" > "$BUILD/bundle-verification.json"
-DIAGNOSTIC_ARGS=(--diagnose-launch --downloads-test-mode)
-if [[ "$SYNTHETIC_APPS_REVIEW" == "1" ]]; then
-  DIAGNOSTIC_ARGS+=(--apps-synthetic-review)
+PYTHONDONTWRITEBYTECODE=1 python3 -B "$ROOT/Scripts/verify-review-bundle.py" "$APP" --version "$VERSION" --build "$BUILD_NUMBER" --mode "$MODE" > "$BUILD/bundle-verification.json"
+if [[ "$MODE" == "review" ]]; then
+  DIAGNOSTIC_ARGS=(--diagnose-launch --downloads-test-mode)
+  if [[ "$SYNTHETIC_APPS_REVIEW" == "1" ]]; then
+    DIAGNOSTIC_ARGS+=(--apps-synthetic-review)
+  fi
+else
+  # The sandbox-local candidate reports production Apps roots without scanning them.
+  DIAGNOSTIC_ARGS=(--diagnose-launch --apps-real-inventory-review)
 fi
 if [[ "$SKIP_LAUNCH_DIAGNOSTICS" == "1" ]]; then
   print "Skipped executable launch diagnostics by request."
 else
   "$APP/Contents/MacOS/SiloWell" "${DIAGNOSTIC_ARGS[@]}" > "$BUILD/launch-diagnostics.json"
 fi
-print "Built and verified: $APP"
+print "Built and verified ($MODE): $APP"
