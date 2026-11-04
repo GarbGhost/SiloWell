@@ -33,7 +33,12 @@ enum SiloWellLocalization {
         if source.hasPrefix("Проверяется: "), readinessCounts.count >= 2 {
             return String(format: text("watcher.readiness", locale: locale), locale: locale, readinessCounts[0], readinessCounts[1])
         }
+        if source.hasPrefix("Операция остановлена: ") {
+            let detail = String(source.dropFirst("Операция остановлена: ".count))
+            return message(detail, locale: locale)
+        }
         let dynamicPrefixes: [(String, String)] = [
+            ("Целевой путь занят: ", "engine.destinationOccupied"),
             ("Сортировка файла «", "watcher.sortingFile"),
             ("Сортируется «", "downloads.automation.sorting"),
             ("В ", "action.to"),

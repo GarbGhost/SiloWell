@@ -21,7 +21,7 @@ final class LaunchSafetyTests: XCTestCase {
         let test = try SiloWellLaunchConfiguration.resolve(
             arguments: ["SiloWell", "--downloads-test-mode"], bundleURL: bundle, info: [:], homeDirectory: home)
         XCTAssertTrue(test.isIsolatedTest)
-        XCTAssertEqual(test.projectRoot.path, home.appendingPathComponent("Developer/Tactra").path)
+        XCTAssertEqual(test.projectRoot.path, home.appendingPathComponent("Developer/SiloWell").path)
         let regular = try SiloWellLaunchConfiguration.resolve(
             arguments: ["SiloWell"], bundleURL: bundle, info: [:], homeDirectory: home)
         XCTAssertFalse(regular.isIsolatedTest)
@@ -67,6 +67,39 @@ final class LaunchSafetyTests: XCTestCase {
             arguments: ["SiloWell"], bundleURL: project.appendingPathComponent("Tests/DownloadsSandbox/Review/SiloWell.app"), info: [:])
         XCTAssertThrowsError(try DownloadsRuntimeContext.launch(configuration: config, resourcesDirectory: project))
         XCTAssertFalse(FileManager.default.fileExists(atPath: project.appendingPathComponent("Tests/DownloadsSandbox/Downloads").path))
+    }
+
+    func testRegularLaunchRequiresBootstrapSelectedStorageAndNeverFallsBackToLegacyPath() throws {
+        let project = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-selected-storage")
+        let bundle = URL(fileURLWithPath: "/SyntheticLaunchHome/Applications/SiloWell.app")
+        let resources = project.appendingPathComponent("Resources", isDirectory: true)
+        let engine = resources.appendingPathComponent("Engine", isDirectory: true)
+        try FileManager.default.createDirectory(at: engine, withIntermediateDirectories: true)
+        for name in ["sort", "rename_journal", "safe_rename", "independent_history", "metadata_reader",
+                     "operation_lock", "download_origin", "filename_analyzer", "name_generator", "rename_policy"] {
+            try Data().write(to: engine.appendingPathComponent(name + ".py"))
+        }
+        let configuration = try SiloWellLaunchConfiguration.resolve(
+            arguments: ["SiloWell"], bundleURL: bundle, info: [:], homeDirectory: project
+        )
+        XCTAssertThrowsError(try DownloadsRuntimeContext.launch(
+            configuration: configuration,
+            resourcesDirectory: resources
+        )) { error in
+            XCTAssertEqual(
+                error.localizedDescription,
+                DownloadsRuntimeContext.ContextError.regularStorageUnavailable.localizedDescription
+            )
+        }
+
+        let selectedStore = project.appendingPathComponent("SyntheticSupport/SiloWell/DownloadsAutomation", isDirectory: true)
+        let context = try DownloadsRuntimeContext.launch(
+            configuration: configuration,
+            resourcesDirectory: resources,
+            regularDataDirectory: selectedStore
+        )
+        XCTAssertEqual(context.dataDirectory.standardizedFileURL, selectedStore.standardizedFileURL)
+        XCTAssertFalse(context.dataDirectory.path.contains("Application Support/Tactra/DownloadsAutomation"))
     }
 
     func testAppsRejectSymlinkedAncestorAndInvalidTestRoot() throws {

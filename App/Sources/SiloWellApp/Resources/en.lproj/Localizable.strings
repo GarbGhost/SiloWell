@@ -109,6 +109,7 @@
 "downloads.status.refreshing" = "Updating category statistics…";
 "downloads.status.ready" = "Ready · existing files are not sorted automatically";
 "downloads.automation.sorting" = "Sorting “%@”";
+"downloads.automation.sortError" = "Sorting failed · automatic retry stopped. Hover for details.";
 "downloads.automation.on" = "On · new completed files after enabling";
 "downloads.automation.failed" = "Could not start folder monitoring";
 "downloads.automation.off" = "Off · turn on to process only new files";
@@ -586,3 +587,27 @@
 "downloads.migration.conflict" = "Downloads storage cutover stopped because the data state is conflicting or unverified. The source store was preserved.";
 "downloads.migration.legacyEngineUnproven" = "Downloads storage cutover was not performed because the old Engine is not proven stopped. No data was migrated.";
 "downloads.migration.failed" = "Downloads storage could not be migrated safely. The source data was preserved and automatic sorting was not started.";
+
+/* Existing Downloads consent window */
+"existing.title" = "Sort existing downloads";
+"existing.explanation" = "Select files directly in Downloads. Nothing moves without your confirmation. Refresh and select changed files again.";
+"existing.selectAll" = "Select all";
+"existing.selectNone" = "Deselect all";
+"existing.refresh" = "Refresh";
+"existing.conflict" = "Name conflict: a safe alternative destination is shown. The existing file will be preserved.";
+"existing.success" = "Moved";
+"existing.failure" = "Failed.";
+"existing.empty" = "No eligible stable files.";
+"existing.sorting" = "Sorting selected files…";
+"existing.loading" = "Checking files and preparing preview…";
+"existing.report" = "Succeeded: %d. Failed: %d.";
+"existing.later" = "Not now";
+"existing.sort" = "Sort selected";
+"existing.open" = "Open list";
+"existing.offer" = "Downloads contains existing files. Open the list to choose files? Nothing is selected by default.";
+"Файл изменился после предпросмотра. Обновите список." = "The file changed after preview. Refresh the list.";
+"Целевое имя занято. Обновите список для свободного имени." = "The destination name is occupied. Refresh the list for an available name.";
+"Недопустимое имя назначения" = "Invalid destination filename";
+"Недопустимое имя исходного файла" = "Invalid source filename";
+"Некорректное подтверждение файла" = "Invalid file confirmation";
+"engine.destinationOccupied" = "The name “%@” is already occupied. Nothing was overwritten. Choose Rename… and enter another available name.";

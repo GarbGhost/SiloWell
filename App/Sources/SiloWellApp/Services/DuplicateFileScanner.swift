@@ -17,7 +17,7 @@ struct DuplicateScanResult {
 }
 
 /// Finds byte-for-byte duplicates among explicitly supplied files or within
-/// Tactra-managed Downloads locations. This type only reads files; it never
+/// SiloWell-managed Downloads locations. This type only reads files; it never
 /// moves, renames, replaces, or deletes them.
 enum DuplicateFileScanner {
     static let managedCategoryNames: Set<String> = loadManagedCategoryNames()

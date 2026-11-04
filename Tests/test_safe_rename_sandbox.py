@@ -22,7 +22,7 @@ class SafeRenameSandboxTests(unittest.TestCase):
         fixture_parent = PROJECT / "Tests/DownloadsSandbox/Temp"
         fixture_parent.mkdir(parents=True, exist_ok=True)
         self.temp = tempfile.TemporaryDirectory(
-            prefix="tactra-rename-",
+            prefix="silowell-rename-",
             dir=fixture_parent,
         )
         self.root = Path(self.temp.name)
@@ -513,7 +513,7 @@ class SafeRenameSandboxTests(unittest.TestCase):
 
         self.assertEqual(result, source)
         self.assertEqual(source.read_bytes(), replacement)
-        staged_files = list(self.downloads.glob(".tactra-rename-*.pending"))
+        staged_files = list(self.downloads.glob(".silowell-rename-*.pending"))
         self.assertEqual(len(staged_files), 1)
         self.assertEqual(staged_files[0].read_bytes(), original)
         self.assertEqual(hashlib.sha256(staged_files[0].read_bytes()).hexdigest(), hashlib.sha256(original).hexdigest())

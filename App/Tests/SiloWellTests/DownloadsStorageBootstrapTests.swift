@@ -3,7 +3,7 @@ import XCTest
 @testable import SiloWellApp
 
 final class DownloadsStorageBootstrapTests: XCTestCase {
-    func testOrdinaryLaunchKeepsLegacyStoreAndCleanInstallSelectsNewStore() throws {
+    func testOrdinaryLaunchNeverFallsBackToLegacyStoreAndCleanInstallSelectsNewStore() throws {
         let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "storage-bootstrap-default")
         let roots = roots(in: fixture)
         try FileManager.default.createDirectory(at: roots.legacy, withIntermediateDirectories: true)
@@ -15,7 +15,10 @@ final class DownloadsStorageBootstrapTests: XCTestCase {
         XCTAssertEqual(bootstrap.resolve(
             legacyRoot: roots.legacy, silowellRoot: roots.silowell,
             intent: .ordinaryLaunch, safetyGate: QuiescentGate()
-        ), .selected(roots.legacy))
+        ), .blocked(messageKey: "downloads.migration.conflict"))
+        XCTAssertEqual(try Data(contentsOf: roots.legacy.appendingPathComponent("sort_history.jsonl")),
+                       Data("synthetic legacy journal".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: roots.silowell.path))
 
         try FileManager.default.removeItem(at: roots.legacy)
         XCTAssertEqual(bootstrap.resolve(
@@ -24,6 +27,99 @@ final class DownloadsStorageBootstrapTests: XCTestCase {
         ), .selected(roots.silowell))
         XCTAssertFalse(FileManager.default.fileExists(atPath: roots.silowell.path),
                        "A clean install chooses the new location without creating it during bootstrap")
+    }
+
+    func testCompletedStoreWithEmptyHistoryAndMissingLegacySelectsNewWithoutCopying() throws {
+        let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "storage-bootstrap-empty-history")
+        let roots = roots(in: fixture)
+        try FileManager.default.createDirectory(at: roots.legacy, withIntermediateDirectories: true)
+        try Data().write(to: roots.legacy.appendingPathComponent("sort_history.jsonl"))
+
+        _ = try DownloadsDataMigration().migrate(from: roots.legacy, to: roots.silowell, using: QuiescentGate())
+        try FileManager.default.removeItem(at: roots.legacy)
+
+        var copiedEntries = 0
+        let migration = DownloadsDataMigration(afterCopyingEntry: { _ in copiedEntries += 1 })
+        let (lease, lockURL) = try instanceLease(in: fixture)
+        let bootstrap = DownloadsStorageBootstrap(
+            instanceLease: lease, operationLockURL: lockURL, migration: migration
+        )
+        XCTAssertEqual(bootstrap.resolve(
+            legacyRoot: roots.legacy, silowellRoot: roots.silowell,
+            intent: .ordinaryLaunch, safetyGate: QuiescentGate()
+        ), .selected(roots.silowell))
+        XCTAssertEqual(copiedEntries, 0, "A receipted store is selected without repeating the migration")
+        XCTAssertEqual(try Data(contentsOf: roots.silowell.appendingPathComponent("sort_history.jsonl")), Data())
+    }
+
+    func testOrdinaryLaunchAfterHistoryResetAndLegacyRemovalAcceptsMissingStaleLockDirectory() throws {
+        let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "storage-bootstrap-cleared-locks")
+        let roots = roots(in: fixture)
+        try FileManager.default.createDirectory(at: roots.legacy, withIntermediateDirectories: true)
+        let journal = roots.legacy.appendingPathComponent("sort_history.jsonl")
+        try Data("{\"id\":\"synthetic-operation\",\"event\":\"applied\",\"timestamp\":\"2026-11-03T00:00:00Z\"}\n".utf8)
+            .write(to: journal)
+
+        let legacyLocks = roots.legacy.appendingPathComponent(".independent-undo-locks", isDirectory: true)
+        try FileManager.default.createDirectory(at: legacyLocks, withIntermediateDirectories: true)
+        let lockName = "0123456789abcdef0123456789abcdef.lock"
+        let legacyLock = legacyLocks.appendingPathComponent(lockName)
+        XCTAssertTrue(FileManager.default.createFile(atPath: legacyLock.path, contents: Data()))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: legacyLock.path)
+
+        _ = try DownloadsDataMigration().migrate(from: roots.legacy, to: roots.silowell, using: QuiescentGate())
+        let activeJournal = roots.silowell.appendingPathComponent("sort_history.jsonl")
+        XCTAssertEqual(try Data(contentsOf: activeJournal), try Data(contentsOf: journal))
+        XCTAssertTrue(FileManager.default.fileExists(atPath:
+            roots.silowell.appendingPathComponent(".independent-undo-locks/\(lockName)").path))
+
+        // Model the intentional reset and removal of the retired Tactra store.
+        try Data().write(to: activeJournal)
+        try FileManager.default.removeItem(at: roots.legacy)
+        try FileManager.default.removeItem(at: roots.silowell.appendingPathComponent(
+            ".independent-undo-locks", isDirectory: true
+        ))
+
+        var copiedEntries = 0
+        let migration = DownloadsDataMigration(afterCopyingEntry: { _ in copiedEntries += 1 })
+        let (lease, lockURL) = try instanceLease(in: fixture)
+        let bootstrap = DownloadsStorageBootstrap(
+            instanceLease: lease, operationLockURL: lockURL, migration: migration
+        )
+        XCTAssertEqual(bootstrap.resolve(
+            legacyRoot: roots.legacy, silowellRoot: roots.silowell,
+            intent: .ordinaryLaunch, safetyGate: QuiescentGate()
+        ), .selected(roots.silowell))
+        XCTAssertEqual(copiedEntries, 0, "A completed store is selected without another migration")
+        XCTAssertEqual(try Data(contentsOf: activeJournal), Data())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: roots.legacy.path))
+    }
+
+    func testOrdinaryLaunchStillBlocksCorruptCompletedStoreAfterLegacyRemoval() throws {
+        let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "storage-bootstrap-corrupt-completed")
+        let roots = roots(in: fixture)
+        try FileManager.default.createDirectory(at: roots.legacy, withIntermediateDirectories: true)
+        try Data("{\"id\":\"synthetic-operation\",\"event\":\"applied\",\"timestamp\":\"2026-11-03T00:00:00Z\"}\n".utf8)
+            .write(to: roots.legacy.appendingPathComponent("sort_history.jsonl"))
+        _ = try DownloadsDataMigration().migrate(from: roots.legacy, to: roots.silowell, using: QuiescentGate())
+        try FileManager.default.removeItem(at: roots.legacy)
+
+        let journal = roots.silowell.appendingPathComponent("sort_history.jsonl")
+        let corruptBytes = Data("{broken journal\n".utf8)
+        try corruptBytes.write(to: journal)
+        var copiedEntries = 0
+        let migration = DownloadsDataMigration(afterCopyingEntry: { _ in copiedEntries += 1 })
+        let (lease, lockURL) = try instanceLease(in: fixture)
+        let bootstrap = DownloadsStorageBootstrap(
+            instanceLease: lease, operationLockURL: lockURL, migration: migration
+        )
+
+        XCTAssertEqual(bootstrap.resolve(
+            legacyRoot: roots.legacy, silowellRoot: roots.silowell,
+            intent: .ordinaryLaunch, safetyGate: QuiescentGate()
+        ), .blocked(messageKey: "downloads.migration.conflict"))
+        XCTAssertEqual(copiedEntries, 0)
+        XCTAssertEqual(try Data(contentsOf: journal), corruptBytes)
     }
 
     func testControlledMigrationThenNormalLaunchSelectsReceiptAndAllowsRuntimeJournalChanges() throws {
@@ -77,6 +173,83 @@ final class DownloadsStorageBootstrapTests: XCTestCase {
         XCTAssertTrue(try Data(contentsOf: roots.legacy.appendingPathComponent("sort_history.jsonl"))
             .count < (try Data(contentsOf: journal)).count,
             "The old source stays intact while the verified destination journal evolves")
+    }
+
+    @MainActor
+    func testDownloadsHistoryUsesBootstrapSelectedStoreWithoutTouchingLegacyStore() throws {
+        let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "storage-bootstrap-view-route")
+        let roots = roots(in: fixture)
+        try FileManager.default.createDirectory(at: roots.legacy, withIntermediateDirectories: true)
+        let downloads = fixture.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        try Data("route fixture".utf8).write(to: downloads.appendingPathComponent("route.pdf"))
+        let engineScript = projectRoot.appendingPathComponent("Engine/sort.py")
+        let engineEnvironment = try syntheticEngineEnvironment(in: fixture)
+        let oldClient = SortEngineClient(
+            scriptURL: engineScript,
+            downloadsDirectory: downloads,
+            dataDirectory: roots.legacy,
+            baseEnvironment: engineEnvironment
+        )
+        XCTAssertEqual(try run(oldClient, ["--apply"]).status, 0)
+
+        let (lease, lockURL) = try instanceLease(in: fixture)
+        let bootstrap = DownloadsStorageBootstrap(instanceLease: lease, operationLockURL: lockURL)
+        XCTAssertSelectedNew(bootstrap.resolve(
+            legacyRoot: roots.legacy,
+            silowellRoot: roots.silowell,
+            intent: .controlledCutover,
+            safetyGate: QuiescentGate()
+        ), roots.silowell)
+        XCTAssertSelectedNew(bootstrap.resolve(
+            legacyRoot: roots.legacy,
+            silowellRoot: roots.silowell,
+            intent: .ordinaryLaunch,
+            safetyGate: QuiescentGate()
+        ), roots.silowell)
+
+        let context = DownloadsRuntimeContext.regular(
+            projectRoot: fixture,
+            sorterScript: engineScript,
+            downloadsDirectory: downloads,
+            dataDirectory: roots.silowell,
+            temporaryDirectory: fixture.appendingPathComponent("Temp", isDirectory: true)
+        )
+        let selected = try XCTUnwrap(DownloadsView.engineContext(for: context, realMode: true))
+        XCTAssertEqual(selected.dataDirectory.standardizedFileURL, roots.silowell.standardizedFileURL)
+        let previewContext = try XCTUnwrap(DownloadsView.engineContext(for: context, realMode: false))
+        XCTAssertTrue(previewContext.isIsolatedTest)
+        XCTAssertNotEqual(previewContext.dataDirectory.standardizedFileURL, roots.legacy.standardizedFileURL)
+
+        let legacyJournal = roots.legacy.appendingPathComponent("sort_history.jsonl")
+        let originalLegacyJournal = try Data(contentsOf: legacyJournal)
+        try Data("not-json legacy sentinel\n".utf8).write(to: legacyJournal)
+        let selectedJournal = roots.silowell.appendingPathComponent("sort_history.jsonl")
+        let selectedJournalBefore = try Data(contentsOf: selectedJournal)
+        func downloadsSnapshot() throws -> [String: Data] {
+            let enumerator = FileManager.default.enumerator(
+                at: downloads, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey]
+            )
+            var result: [String: Data] = [:]
+            while let url = enumerator?.nextObject() as? URL {
+                let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                if values.isRegularFile == true, values.isSymbolicLink != true {
+                    result[String(url.path.dropFirst(downloads.path.count + 1))] = try Data(contentsOf: url)
+                }
+            }
+            return result
+        }
+        let downloadsBefore = try downloadsSnapshot()
+
+        let client = SortEngineClient(context: selected)
+        let result = try run(client, ["--history"])
+        XCTAssertEqual(result.status, 0, result.output)
+        let history = try JSONDecoder().decode(SortHistoryResponse.self, from: Data(result.output.utf8))
+        XCTAssertEqual(history.operations.first?.oldName, "route.pdf")
+        XCTAssertEqual(try Data(contentsOf: selectedJournal), selectedJournalBefore)
+        XCTAssertEqual(try Data(contentsOf: legacyJournal), Data("not-json legacy sentinel\n".utf8))
+        XCTAssertNotEqual(originalLegacyJournal, try Data(contentsOf: legacyJournal))
+        XCTAssertEqual(try downloadsSnapshot(), downloadsBefore)
     }
 
     @MainActor

@@ -104,7 +104,7 @@ struct SortHistoryItem: Decodable, Identifiable, Sendable {
     var formattedDate: String { formattedDate(locale: Locale(identifier: "ru")) }
 
     func stateDescription(locale: Locale) -> String {
-        if !(independentVersion == 1 || independentVersion == 2) && undoable { return SiloWellLocalization.text("history.legacy", locale: locale) }
+        if !(independentVersion == 1 || independentVersion == 2 || independentVersion == 3) && undoable { return SiloWellLocalization.text("history.legacy", locale: locale) }
         switch event {
         case "undone": return SiloWellLocalization.text("history.undone", locale: locale)
         case "failed", "undo_failed": return SiloWellLocalization.text("history.failed", locale: locale)
@@ -134,7 +134,7 @@ struct SortHistoryItem: Decodable, Identifiable, Sendable {
     }
 
     var independentCard: IndependentHistoryCardItem? {
-        guard independentVersion == 1 || independentVersion == 2,
+        guard independentVersion == 1 || independentVersion == 2 || independentVersion == 3,
               ["applied", "independent_committed", "independent_aborted"].contains(event),
               let currentName, let currentLocation,
               let nameIsRenamed, let isCategorized else { return nil }

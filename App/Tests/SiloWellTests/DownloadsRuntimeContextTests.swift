@@ -394,9 +394,9 @@ final class DownloadsRuntimeContextTests: XCTestCase {
             to: resourceBundle.appendingPathComponent("managed_categories.json")
         )
 
-        let runtime = project.appendingPathComponent("SyntheticData/Tactra/DownloadsAutomation/Runtime", isDirectory: true)
+        let runtime = project.appendingPathComponent("SyntheticData/SiloWell/DownloadsAutomation/Runtime", isDirectory: true)
         let downloads = project.appendingPathComponent("SyntheticData/Downloads", isDirectory: true)
-        let data = project.appendingPathComponent("SyntheticData/Tactra/DownloadsAutomation", isDirectory: true)
+        let data = project.appendingPathComponent("SyntheticData/SiloWell/DownloadsAutomation", isDirectory: true)
         let temporary = project.appendingPathComponent("SyntheticData/Temp", isDirectory: true)
         for directory in [runtime, downloads, data, temporary] {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

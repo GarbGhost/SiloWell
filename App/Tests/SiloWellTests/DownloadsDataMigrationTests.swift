@@ -221,6 +221,10 @@ final class DownloadsDataMigrationTests: XCTestCase {
         guard case .alreadyMigrated = try migrator.migrate(from: source, to: destination, using: QuiescentGate()) else {
             return XCTFail("Engine undo/redo artifacts must not invalidate a completed migration")
         }
+        try FileManager.default.removeItem(at: lockFiles[0])
+        guard case .alreadyMigrated = try migrator.migrate(from: source, to: destination, using: QuiescentGate()) else {
+            return XCTFail("Removing a stale manifest-confirmed empty Engine lock must preserve a completed migration")
+        }
         XCTAssertEqual(try Data(contentsOf: source.appendingPathComponent("sort_history.jsonl")), sourceJournal)
         XCTAssertTrue(FileManager.default.fileExists(atPath: downloads.appendingPathComponent("Документы/engine-lock-test.pdf").path))
         XCTAssertEqual(try Data(contentsOf: downloads.appendingPathComponent("Документы/engine-lock-test.pdf")), payload)

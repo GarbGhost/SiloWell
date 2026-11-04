@@ -15,7 +15,7 @@ FIXTURES = PROJECT / "Tests/DownloadsSandbox/Temp"
 sys.path.insert(0, str(ENGINE))
 import sort as sorter
 import independent_history as independent
-from rename_journal import read_operations
+from rename_journal import append_event, read_operations
 sys.path.remove(str(ENGINE))
 
 
@@ -54,6 +54,88 @@ class IndependentHistoryIntegrationTests(unittest.TestCase):
     def current_row(self, operation_id):
         return next(row for row in independent.history(sorter, self.root, self.journal, self.categories)
                     if row["id"] == operation_id)
+
+    def simulate_reboot_device_change(self, row, current_path):
+        current_stat = current_path.stat()
+        replacement_device = current_stat.st_dev + 1
+        if replacement_device == int(row["file_id"].split(":", 1)[0]):
+            replacement_device += 1
+        append_event(
+            self.journal, row["id"], "applied",
+            file_id=f"{replacement_device}:{current_stat.st_ino}",
+        )
+        return read_operations(self.journal)[row["id"]]
+
+    def test_persistent_identity_keeps_rename_move_undo_redo_available_after_device_change(self):
+        row, categorized, payload = self.make_operation()
+        if not row.get("persistent_file_id"):
+            self.skipTest("Sandbox volume does not expose persistent object IDs")
+
+        row = self.simulate_reboot_device_change(row, categorized)
+        self.assertNotEqual(row["file_id"].split(":", 1)[0], str(categorized.stat().st_dev))
+        self.assertTrue(independent._matches(categorized, row))
+        self.assertTrue(self.current_row(row["id"])["name_action_available"])
+        self.assertTrue(self.toggle(row, "name"))
+        renamed_back = self.root / "Документы/IMG_8392.pdf"
+        self.assertEqual(renamed_back.read_bytes(), payload)
+        self.assertTrue(self.toggle(row, "name"))
+        self.assertTrue((self.root / "Документы/Сводка.pdf").exists())
+
+        # Each journal reload models a fresh process after another boot.
+        row = read_operations(self.journal)[row["id"]]
+        row = self.simulate_reboot_device_change(row, self.root / "Документы/Сводка.pdf")
+        self.assertTrue(self.current_row(row["id"])["location_action_available"])
+        self.assertTrue(self.toggle(row, "location"))
+        in_downloads = self.root / "Сводка.pdf"
+        self.assertEqual(in_downloads.read_bytes(), payload)
+        row = read_operations(self.journal)[row["id"]]
+        row = self.simulate_reboot_device_change(row, in_downloads)
+        self.assertTrue(self.toggle(row, "location"))
+        self.assertEqual((self.root / "Документы/Сводка.pdf").read_bytes(), payload)
+        self.assertEqual(read_operations(self.journal)[row["id"]]["event"], "independent_committed")
+
+    def test_legacy_identity_mismatch_stays_blocked_even_when_inode_and_hash_match(self):
+        row, categorized, _payload = self.make_operation()
+        row = self.simulate_reboot_device_change(row, categorized)
+        append_event(self.journal, row["id"], "applied", persistent_file_id=None)
+        legacy_row = read_operations(self.journal)[row["id"]]
+
+        self.assertFalse(independent._matches(categorized, legacy_row))
+        with self.assertRaisesRegex(RuntimeError, "идентификатор"):
+            self.toggle(legacy_row, "name")
+        self.assertTrue(categorized.exists())
+
+    def test_persistent_identity_change_between_check_and_rename_is_blocked(self):
+        row, categorized, payload = self.make_operation()
+        if not row.get("persistent_file_id"):
+            self.skipTest("Sandbox volume does not expose persistent object IDs")
+        stable_id = row["persistent_file_id"]
+        changed_id = "f" * 32 + ":1:1"
+        identities = iter([stable_id, stable_id, changed_id, stable_id])
+
+        with patch.object(independent, "_persistent_file_id", side_effect=lambda *_: next(identities)):
+            with self.assertRaisesRegex(RuntimeError, "Постоянный идентификатор"):
+                self.toggle(row, "name")
+
+        self.assertEqual(categorized.read_bytes(), payload)
+        recovered = read_operations(self.journal)[row["id"]]
+        self.assertEqual(recovered["event"], "independent_aborted")
+        self.assertFalse((categorized.parent / "IMG_8392.pdf").exists())
+
+    def test_unsupported_persistent_ids_fall_back_to_strict_runtime_identity(self):
+        source = self.root / "unsupported-id.pdf"
+        source.write_bytes(b"unsupported filesystem fixture")
+        source_stat = source.stat()
+        runtime_id = f"{source_stat.st_dev}:{source_stat.st_ino}"
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        operation = {"file_id": runtime_id, "sha256": digest, "persistent_file_id": None}
+
+        with patch.object(independent, "_get_fd_attributes", return_value=None):
+            self.assertTrue(independent._matches(source, operation))
+            changed_device = dict(operation, file_id=f"{source_stat.st_dev + 1}:{source_stat.st_ino}")
+            self.assertFalse(independent._matches(source, changed_device))
+            changed_digest = dict(operation, sha256="0" * 64)
+            self.assertFalse(independent._matches(source, changed_digest))
 
     def test_four_axis_states_repeated_toggles_and_restart_history(self):
         row, categorized, payload = self.make_operation()
@@ -248,7 +330,7 @@ class IndependentHistoryIntegrationTests(unittest.TestCase):
         finally:
             os.close(category_fd)
 
-        rows = independent.history(sorter, self.root, self.journal, self.categories)
+        rows = independent.history(sorter, self.root, self.journal, self.categories, recover_pending=True)
         self.assertEqual(rows[0]["event"], "independent_aborted")
         self.assertEqual((target.parent / "Сводка.pdf").read_bytes(), payload)
         self.assertFalse((target.parent / staging).exists())

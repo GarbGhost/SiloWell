@@ -1,16 +1,40 @@
 import Foundation
+import ServiceManagement
 
 // Diagnostics must branch before SwiftUI's App.main() creates an NSApplication.
 do {
+    if LoginItemDiagnosticCommand.isRequested(arguments: CommandLine.arguments) {
+        let result = try LoginItemDiagnosticCommand.execute(
+            arguments: CommandLine.arguments,
+            bundleURL: Bundle.main.bundleURL,
+            bundleIdentifier: Bundle.main.bundleIdentifier,
+            readStatus: { SMAppService.mainApp.status }
+        )
+        FileHandle.standardOutput.write(result.output + Data([10]))
+        exit(result.exitCode)
+    }
+    if LoginItemMaintenanceCommand.isRequested(arguments: CommandLine.arguments) {
+        let report = try LoginItemMaintenanceCommand.execute(
+            arguments: CommandLine.arguments,
+            bundleURL: Bundle.main.bundleURL,
+            bundleIdentifier: Bundle.main.bundleIdentifier,
+            isReviewBuild: Bundle.main.object(forInfoDictionaryKey: SiloWellLaunchConfiguration.reviewKey) as? Bool == true,
+            readStatus: { SMAppService.mainApp.status },
+            unregister: { try SMAppService.mainApp.unregister() }
+        )
+        FileHandle.standardOutput.write(report + Data([10]))
+        exit(0)
+    }
     let configuration = try SiloWellLaunchConfiguration.current.get()
     if let mode = configuration.offlineDownloadsCutoverMode {
-        let loginItemStatus = MainActor.assumeIsolated { SystemLoginItemService().status }
+        let loginItemStatus = SMAppService.mainApp.status
+        FileHandle.standardError.write(Data("SMAppService.mainApp.status=\(loginItemStatus.rawValue)\n".utf8))
         try OfflineDownloadsCutoverCommand.execute(
             mode: mode,
             arguments: CommandLine.arguments,
             bundleURL: Bundle.main.bundleURL,
             bundleIdentifier: Bundle.main.bundleIdentifier,
-            loginItemIsEnabled: loginItemStatus != .notRegistered,
+            loginItemAssessment: OfflineDownloadsCutoverGate.assessLoginItem(reading: { loginItemStatus }),
             undoStateIsTrusted: {
                 UserDefaultsMigrationBootstrap.prepare(
                     bundleIdentifier: Bundle.main.bundleIdentifier,

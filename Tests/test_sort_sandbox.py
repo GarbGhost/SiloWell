@@ -19,7 +19,7 @@ class SortSandboxIntegrationTests(unittest.TestCase):
         fixture_parent = PROJECT / "Tests/DownloadsSandbox/Temp"
         fixture_parent.mkdir(parents=True, exist_ok=True)
         self.temp = tempfile.TemporaryDirectory(
-            prefix="tactra-sort-",
+            prefix="silowell-sort-",
             dir=fixture_parent,
         )
         root = Path(self.temp.name)
@@ -145,7 +145,7 @@ class SortSandboxIntegrationTests(unittest.TestCase):
         self.assertFalse((outside / "raced.pdf").exists())
         self.assertFalse((outside / "displaced-category" / "raced.pdf").exists())
         self.assertEqual(list((outside / "displaced-category").iterdir()), [])
-        self.assertEqual(list(self.downloads.glob(".*.tactra-*.pending")), [])
+        self.assertEqual(list(self.downloads.glob(".*.silowell-*.pending")), [])
 
     def test_replacement_after_atomic_claim_remains_at_source_and_is_not_deleted(self):
         sorter = self.sorter_module()
@@ -168,7 +168,7 @@ class SortSandboxIntegrationTests(unittest.TestCase):
 
         self.assertEqual(source.read_bytes(), b"replacement bytes")
         self.assertEqual(target.read_bytes(), b"original bytes")
-        self.assertFalse(list(self.downloads.glob(".*.tactra-*.pending")))
+        self.assertFalse(list(self.downloads.glob(".*.silowell-*.pending")))
         operations = __import__("rename_journal").read_operations(journal)
         operation = next(iter(operations.values()))
         self.assertEqual(operation["event"], "applied")
@@ -198,7 +198,7 @@ class SortSandboxIntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "заменён при захвате"):
                 sorter.move_without_overwrite(source, target, expected)
 
-        staged = list(self.downloads.glob(".*.tactra-*.pending"))
+        staged = list(self.downloads.glob(".*.silowell-*.pending"))
         self.assertEqual(staged, [])
         self.assertEqual(source.read_bytes(), b"replacement bytes")
         self.assertEqual(retained.read_bytes(), b"original bytes")
@@ -226,7 +226,7 @@ class SortSandboxIntegrationTests(unittest.TestCase):
         self.assertNotIn("applied_timestamp", operation)
         self.assertEqual(source.read_bytes(), b"replacement bytes")
         self.assertFalse((self.downloads / "Документы/report.pdf").exists())
-        self.assertEqual(len(list(self.downloads.glob(".*.tactra-*.pending"))), 0)
+        self.assertEqual(len(list(self.downloads.glob(".*.silowell-*.pending"))), 0)
 
     def test_disappearing_source_is_not_reported_as_applied(self):
         sorter = self.sorter_module()
@@ -391,7 +391,7 @@ class SortSandboxIntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(KeyboardInterrupt, "after claim"):
                 sorter.apply(self.downloads, self.downloads, journal)
 
-        staged = next(self.downloads.glob(".*.tactra-*.pending"))
+        staged = next(self.downloads.glob(".*.silowell-*.pending"))
         original_hash = sorter.sha256(staged)
         first = sorter.inspect_pending_moves(self.downloads, self.downloads, journal)
         second = sorter.inspect_pending_moves(self.downloads, self.downloads, journal)
@@ -432,7 +432,7 @@ class SortSandboxIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(crashed.returncode, 77, crashed.stderr)
 
-        staged = next(self.downloads.glob(".*.tactra-*.pending"))
+        staged = next(self.downloads.glob(".*.silowell-*.pending"))
         report = sorter.inspect_pending_moves(self.downloads, self.downloads, journal)
         self.assertEqual(report[0]["decision"], "manual_review")
         self.assertEqual(report[0]["sha256"], sorter.sha256(staged))
@@ -641,7 +641,7 @@ class SortSandboxIntegrationTests(unittest.TestCase):
         self.assertTrue(first_row["timestamp"])
         self.assertEqual(first_row["new_name"], "first.pdf")
         self.assertFalse(first_row["undoable"])
-        self.assertEqual(first_row["independent_version"], 2)
+        self.assertEqual(first_row["independent_version"], 3)
         self.assertTrue(first_row["location_action_available"])
 
         undone = self.run_sorter("--independent-toggle", second_row["id"], "location")
@@ -664,6 +664,111 @@ class SortSandboxIntegrationTests(unittest.TestCase):
         self.assertIn("Файл, SHA-256", blocked.stderr)
         self.assertEqual(collision.read_bytes(), b"existing destination must stay")
         self.assertEqual(first_moved.read_bytes(), b"changed after sorting")
+
+    def test_history_read_is_read_only_for_interrupted_independent_operation(self):
+        sorter = self.sorter_module()
+        source = self.downloads / "interrupted.pdf"
+        payload = b"history must not recover this file while browsing"
+        source.write_bytes(payload)
+        applied = self.run_sorter("--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        journal = self.data / "sort_history.jsonl"
+        operation = next(iter(sorter.read_operations(journal).values()))
+        current = self.downloads / operation["category"] / operation["new_name"]
+        staging = current.with_name(f".tactra-independent-{operation['id'][:8]}-crash.pending")
+        sorter.append_event(
+            journal,
+            operation["id"],
+            "independent_planned",
+            axis="name",
+            independent_from_path=f"{operation['category']}/{operation['new_name']}",
+            independent_to_path=f"{operation['category']}/{operation['old_name']}",
+            independent_staging_path=f"{operation['category']}/{staging.name}",
+            independent_name_is_renamed=False,
+            independent_is_categorized=True,
+        )
+        category_fd = os.open(current.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            sorter._rename_exclusive(current.name, staging.name, category_fd, category_fd)
+        finally:
+            os.close(category_fd)
+        journal_before = journal.read_bytes()
+        staged_before = staging.read_bytes()
+
+        viewed = self.run_sorter("--history")
+        self.assertEqual(viewed.returncode, 0, viewed.stderr)
+        row = next(item for item in json.loads(viewed.stdout)["operations"] if item["id"] == operation["id"])
+        self.assertEqual(row["event"], "independent_planned")
+        self.assertFalse(row["undoable"])
+        self.assertFalse(row["name_action_available"])
+        self.assertFalse(row["location_action_available"])
+        self.assertTrue(staging.is_file())
+        self.assertFalse(current.exists())
+        self.assertEqual(staging.read_bytes(), staged_before)
+        self.assertEqual(journal.read_bytes(), journal_before)
+
+        recovered = self.run_sorter("--recover-history")
+        self.assertEqual(recovered.returncode, 0, recovered.stderr)
+        self.assertTrue(current.is_file())
+        self.assertEqual(current.read_bytes(), payload)
+        self.assertFalse(staging.exists())
+        recovered_row = next(
+            item for item in json.loads(recovered.stdout)["operations"] if item["id"] == operation["id"]
+        )
+        self.assertEqual(recovered_row["event"], "independent_aborted")
+        self.assertTrue(journal.read_bytes().startswith(journal_before))
+        self.assertGreater(len(journal.read_bytes()), len(journal_before))
+
+    def test_read_only_history_decodes_v2_and_v3_after_history_clear_boundary(self):
+        sorter = self.sorter_module()
+        journal = self.data / "sort_history.jsonl"
+        sorter.append_event(journal, "c" * 32, "history_cleared")
+        v2_payload = b"legacy version two history"
+        v2_file = self.downloads / "Документы" / "legacy-v2.pdf"
+        v2_file.parent.mkdir()
+        v2_file.write_bytes(v2_payload)
+        v2_stat = v2_file.stat()
+        sorter.append_event(
+            journal,
+            "a" * 32,
+            "planned",
+            old_name="legacy-v2.pdf",
+            new_name="legacy-v2.pdf",
+            category="Документы",
+            sha256=sorter.sha256(v2_file),
+            independent_version=2,
+            file_id=f"{v2_stat.st_dev}:{v2_stat.st_ino}",
+            original_location="Downloads",
+            target_location="Документы",
+            name_is_renamed=False,
+            is_categorized=True,
+        )
+        sorter.append_event(journal, "a" * 32, "applied")
+        v3_source = self.downloads / "current-v3.pdf"
+        v3_source.write_bytes(b"current version three history")
+        v3_apply = self.run_sorter("--file", v3_source.name)
+        self.assertEqual(v3_apply.returncode, 0, v3_apply.stderr)
+        journal_before = journal.read_bytes()
+        downloads_before = {
+            path.relative_to(self.downloads).as_posix(): path.read_bytes()
+            for path in self.downloads.rglob("*")
+            if path.is_file() and not path.is_symlink()
+        }
+
+        history = self.run_sorter("--history")
+        self.assertEqual(history.returncode, 0, history.stderr)
+        rows = json.loads(history.stdout)["operations"]
+        by_id = {row["id"]: row for row in rows}
+        self.assertEqual(by_id["a" * 32]["independent_version"], 2)
+        v3 = next(row for row in rows if row["old_name"] == "current-v3.pdf")
+        self.assertEqual(v3["independent_version"], 3)
+        self.assertEqual(journal.read_bytes(), journal_before)
+        downloads_after = {
+            path.relative_to(self.downloads).as_posix(): path.read_bytes()
+            for path in self.downloads.rglob("*")
+            if path.is_file() and not path.is_symlink()
+        }
+        self.assertEqual(downloads_after, downloads_before)
 
     def test_clear_history_appends_boundary_hides_old_rows_and_preserves_files(self):
         source = self.downloads / "history-clear.pdf"

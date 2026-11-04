@@ -22,4 +22,4 @@ The SwiftUI app uses native `MenuBarExtra` and `Window` scenes (macOS 13+) and i
 
 ## Engine copy
 
-The sorter defaults to the project sandbox. The packaged Python Engine is loaded from `Contents/Resources/Engine`; mutable history and settings remain in `~/Library/Application Support/Tactra/DownloadsAutomation`. In regular mode, the app passes the configured `~/Downloads` input and support data paths only after the user explicitly enables live sorting; one-file automatic handling is limited to newly completed files. With `--downloads-test-mode`, every file operation uses `Tests/DownloadsSandbox` paths.
+The sorter defaults to the project sandbox. The packaged Python Engine is loaded from `Contents/Resources/Engine`; mutable history and settings remain in `~/Library/Application Support/SiloWell/DownloadsAutomation`. In regular mode, the app passes the configured `~/Downloads` input and support data paths only after the user explicitly enables live sorting; one-file automatic handling is limited to newly completed files. With `--downloads-test-mode`, every file operation uses `Tests/DownloadsSandbox` paths.

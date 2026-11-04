@@ -76,7 +76,7 @@ final class DownloadsApplicationState: ObservableObject {
         guard let context, let watcher = activeWatcher else {
             return "Ошибка · безопасная конфигурация недоступна"
         }
-        if watcher.sortingInProgress { return "Сортировка · \(watcher.lastCompletedDownload)" }
+        if watcher.sortingInProgress, let filename = watcher.processingFilename { return "Сортировка · \(filename)" }
         if watcher.isMonitoring { return "Включено · наблюдение активно" }
         if watcher.automaticSortingEnabled { return "Ошибка · наблюдатель не запущен" }
         return context.isIsolatedTest ? "Выключено · тестовая песочница" : "Выключено"
@@ -136,6 +136,7 @@ final class DownloadsApplicationState: ObservableObject {
                 sorterScript: context.sorterScript,
                 dataDirectory: context.dataDirectory,
                 projectRoot: context.projectRoot,
+                runtimeContext: context,
                 realDownloadsMode: true,
                 preferences: UserDefaults.standard,
                 allowsAutomaticSorting: self.allowsLiveAutomaticSorting

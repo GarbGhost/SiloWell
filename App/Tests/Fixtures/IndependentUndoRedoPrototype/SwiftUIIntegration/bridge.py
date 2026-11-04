@@ -23,7 +23,7 @@ def find_project_root(start: Path) -> Path:
 
 PROJECT = find_project_root(HERE)
 SANDBOX = PROJECT / "Tests" / "DownloadsSandbox"
-RUNTIME = Path(__import__("os").environ.get("TACTRA_UNDOREDO_SANDBOX_ROOT", str(HERE / "Runtime"))).absolute()
+RUNTIME = Path(__import__("os").environ.get("SILOWELL_UNDOREDO_SANDBOX_ROOT", str(HERE / "Runtime"))).absolute()
 if not RUNTIME.resolve().is_relative_to(SANDBOX.resolve()):
     raise RuntimeError("Корень Undo/Redo должен находиться внутри Tests/DownloadsSandbox")
 ROOT = RUNTIME / "Files"

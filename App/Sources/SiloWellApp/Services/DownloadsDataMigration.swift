@@ -11,6 +11,59 @@ protocol DownloadsDataMigrationSafetyGate {
 }
 
 struct DownloadsDataMigration {
+    /// Only the offline coordinator may request cross-boot comparison after
+    /// reading the protected preparation record and the current boot session.
+    struct SourceComparison {
+        fileprivate let permitsDeviceChange: Bool
+        fileprivate let requiresExactDestinationTree: Bool
+        static let strict = SourceComparison(permitsDeviceChange: false, requiresExactDestinationTree: false)
+
+        private init(permitsDeviceChange: Bool, requiresExactDestinationTree: Bool) {
+            self.permitsDeviceChange = permitsDeviceChange
+            self.requiresExactDestinationTree = requiresExactDestinationTree
+        }
+
+        static func afterConfirmedReboot(preparedBootSession: String, currentBootSession: String) -> SourceComparison? {
+            afterConfirmedReboot(
+                preparedBootSession: preparedBootSession,
+                currentBootSession: currentBootSession,
+                requiresExactDestinationTree: true
+            )
+        }
+
+        static func afterConfirmedRebootForOrdinaryLaunch(
+            preparedBootSession: String, currentBootSession: String
+        ) -> SourceComparison? {
+            afterConfirmedReboot(
+                preparedBootSession: preparedBootSession,
+                currentBootSession: currentBootSession,
+                requiresExactDestinationTree: false
+            )
+        }
+
+        private static func afterConfirmedReboot(
+            preparedBootSession: String,
+            currentBootSession: String,
+            requiresExactDestinationTree: Bool
+        ) -> SourceComparison? {
+            // OfflineDownloadsCutoverCommand.systemBootSession stores KERN_BOOTTIME
+            // as "tv_sec:tv_usec", including in existing version-1 preparations.
+            func bootTime(_ value: String) -> (Int64, Int64)? {
+                let parts = value.split(separator: ":", omittingEmptySubsequences: false)
+                guard parts.count == 2,
+                      parts.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy({ (48...57).contains($0) }) }),
+                      let seconds = Int64(parts[0]), seconds > 0,
+                      let micros = Int64(parts[1]), micros >= 0, micros < 1_000_000,
+                      value == "\(seconds):\(micros)" else { return nil }
+                return (seconds, micros)
+            }
+            guard let prepared = bootTime(preparedBootSession),
+                  let current = bootTime(currentBootSession),
+                  prepared != current else { return nil }
+            return SourceComparison(permitsDeviceChange: true, requiresExactDestinationTree: requiresExactDestinationTree)
+        }
+    }
+
     enum Result: Equatable {
         case migrated(fileCount: Int, directoryCount: Int)
         case alreadyMigrated(fileCount: Int, directoryCount: Int)
@@ -40,9 +93,9 @@ struct DownloadsDataMigration {
         case activeOperations
     }
 
-    private enum EntryKind: String, Codable { case directory, file }
+    enum EntryKind: String, Codable { case directory, file }
 
-    private struct Entry: Codable, Equatable {
+    struct Entry: Codable, Equatable {
         let path: String
         let kind: EntryKind
         let byteCount: UInt64
@@ -149,7 +202,10 @@ struct DownloadsDataMigration {
     /// Read-only startup inspection. Callers must hold the app instance lease and
     /// an exclusive Engine-operation lease while selecting a store. This never
     /// creates directories or treats an unreceipted destination as migrated.
-    func inspectStore(from sourceRoot: URL, to destinationRoot: URL) throws -> StoreInspection {
+    func inspectStore(
+        from sourceRoot: URL, to destinationRoot: URL,
+        sourceComparison: SourceComparison = .strict
+    ) throws -> StoreInspection {
         let sourcePath = try validatedRoot(sourceRoot)
         let destinationPath = try standardizedAbsolute(destinationRoot)
         guard destinationPath.path != "/",
@@ -175,7 +231,8 @@ struct DownloadsDataMigration {
             guard try itemKindIfPresent(named: Self.manifestName, in: destination.value) != nil else {
                 throw MigrationError.destinationAlreadyExists
             }
-            return .completedMigration(try verifyCommittedDestination(destination.value, sourceAnchor: sourceAnchor))
+            return .completedMigration(try verifyCommittedDestination(
+                destination.value, sourceAnchor: sourceAnchor, sourceComparison: sourceComparison))
         }
 
         if try itemKindIfPresent(named: Self.stagingDirectoryName, in: destinationParent.fd) != nil {
@@ -302,7 +359,10 @@ struct DownloadsDataMigration {
         )
     }
 
-    private func verifyCommittedDestination(_ destinationFD: Int32, sourceAnchor: DirectoryAnchor?) throws -> Result {
+    private func verifyCommittedDestination(
+        _ destinationFD: Int32, sourceAnchor: DirectoryAnchor?,
+        sourceComparison: SourceComparison = .strict
+    ) throws -> Result {
         let manifest = try readManifest(in: destinationFD)
         guard manifest.formatVersion == 1, manifest.state == "complete" else {
             throw MigrationError.invalidManifest
@@ -311,23 +371,63 @@ struct DownloadsDataMigration {
             throw MigrationError.invalidManifest
         }
         let receipt = try readCompletionReceipt(in: destinationFD, manifest: manifest)
+        if sourceComparison.permitsDeviceChange, sourceAnchor == nil { throw MigrationError.sourceMissing }
+        var currentSnapshot: [Entry]?
         if let sourceAnchor {
             let currentSourceEntries = try inventory(at: sourceAnchor.fd, validatingJournals: true)
-            guard try Self.fingerprint(currentSourceEntries) == receipt.sourceFingerprint else {
+            let matches: Bool
+            if sourceComparison.permitsDeviceChange {
+                matches = Self.sourceEntriesMatch(manifest.entries, currentSourceEntries, comparison: sourceComparison)
+            } else {
+                matches = try Self.fingerprint(currentSourceEntries) == receipt.sourceFingerprint
+            }
+            guard matches else {
                 throw MigrationError.legacySourceChangedAfterMigration("source tree changed after migration")
             }
+            currentSnapshot = currentSourceEntries
+            try afterSourceInventory?()
             try verifyAnchor(sourceAnchor)
         }
         try verifyEvolvedDestination(at: destinationFD, manifestEntries: manifest.entries)
+        if sourceComparison.requiresExactDestinationTree {
+            // This scoped mode verifies a prepared backup, not a mutable live store.
+            try verifyTree(at: destinationFD, expectedEntries: manifest.entries,
+                           ignoredRootNames: [Self.manifestName, Self.completionReceiptName])
+        }
+        if let sourceAnchor, let currentSnapshot {
+            // This is a same-operation comparison, never a cross-boot one.
+            // Include current device/inode and every other inventory field.
+            let finalSourceEntries = try inventory(at: sourceAnchor.fd, validatingJournals: true)
+            guard try Self.fingerprint(finalSourceEntries) == Self.fingerprint(currentSnapshot) else {
+                throw MigrationError.sourceChanged("source tree changed during verification")
+            }
+            try verifyAnchor(sourceAnchor)
+        }
         return .alreadyMigrated(
             fileCount: manifest.entries.filter { $0.kind == .file }.count,
             directoryCount: manifest.entries.filter { $0.kind == .directory }.count
         )
     }
 
+    static func sourceEntriesMatch(_ prepared: [Entry], _ current: [Entry], comparison: SourceComparison) -> Bool {
+        guard prepared.count == current.count,
+              Set(prepared.map(\.path)).count == prepared.count,
+              Set(current.map(\.path)).count == current.count else { return false }
+        let left = prepared.sorted { $0.path < $1.path }
+        let right = current.sorted { $0.path < $1.path }
+        return zip(left, right).allSatisfy { old, now in
+            old.path == now.path && old.kind == now.kind && old.byteCount == now.byteCount
+                && old.sha256 == now.sha256 && old.permissions == now.permissions
+                && old.modificationTime == now.modificationTime && old.sourceInode == now.sourceInode
+                && old.sourceChangeTime == now.sourceChangeTime && old.sourceLinkCount == now.sourceLinkCount
+                && (comparison.permitsDeviceChange || old.sourceDevice == now.sourceDevice)
+        }
+    }
+
     /// The old store is immutable after cutover. The new store may append to its two
-    /// root journals, create per-operation lock files, and initialize the isolated
-    /// Runtime directory tree. Other destination changes remain conflicts.
+    /// root journals, create or remove confirmed empty per-operation lock files and
+    /// their directory, and initialize the isolated Runtime directory tree. Other
+    /// destination changes remain conflicts.
     private func verifyEvolvedDestination(at rootFD: Int32, manifestEntries: [Entry]) throws {
         let ignoredMetadata: Set<String> = [Self.manifestName, Self.completionReceiptName]
         let actualEntries = try inventory(at: rootFD, validatingJournals: true)
@@ -366,6 +466,16 @@ struct DownloadsDataMigration {
             }
 
             if path == Self.independentUndoLockDirectory {
+                if newEntry == nil {
+                    guard let oldEntry, oldEntry.kind == .directory,
+                          oldEntry.permissions & 0o022 == 0 else {
+                        throw MigrationError.destinationChanged(path)
+                    }
+                    // The Engine creates this directory on demand. Its removal is
+                    // safe only when every manifest child also passes the narrow
+                    // empty-lock-file rule below; unknown children still conflict.
+                    continue
+                }
                 guard let newEntry, newEntry.kind == .directory,
                       newEntry.permissions & 0o022 == 0,
                       oldEntry == nil || oldEntry?.kind == .directory,
@@ -376,8 +486,17 @@ struct DownloadsDataMigration {
             }
 
             if path.hasPrefix(Self.independentUndoLockDirectory + "/") {
-                guard Self.isIndependentUndoLockFile(path),
-                      let newEntry, newEntry.kind == .file, newEntry.byteCount == 0,
+                guard Self.isIndependentUndoLockFile(path) else {
+                    throw MigrationError.destinationChanged(path)
+                }
+                if newEntry == nil {
+                    guard let oldEntry, oldEntry.kind == .file, oldEntry.byteCount == 0,
+                          oldEntry.permissions & 0o077 == 0 else {
+                        throw MigrationError.destinationChanged(path)
+                    }
+                    continue
+                }
+                guard let newEntry, newEntry.kind == .file, newEntry.byteCount == 0,
                       newEntry.permissions & 0o077 == 0 else {
                     throw MigrationError.destinationChanged(path)
                 }

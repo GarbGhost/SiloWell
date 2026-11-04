@@ -39,14 +39,17 @@ struct DownloadsStorageBootstrap {
         legacyRoot: URL,
         silowellRoot: URL,
         intent: Intent,
-        safetyGate: DownloadsDataMigrationSafetyGate
+        safetyGate: DownloadsDataMigrationSafetyGate,
+        sourceComparison: () -> DownloadsDataMigration.SourceComparison = { .strict }
     ) -> Outcome {
         let inspection: DownloadsDataMigration.StoreInspection
         do {
             inspection = try withExtendedLifetime(instanceLease) {
                 let operationLease = try DownloadsMigrationOperationLease(lockURL: operationLockURL)
                 return try withExtendedLifetime(operationLease) {
-                    try migration.inspectStore(from: legacyRoot, to: silowellRoot)
+                    try migration.inspectStore(
+                        from: legacyRoot, to: silowellRoot, sourceComparison: sourceComparison()
+                    )
                 }
             }
         } catch let failure as DownloadsMigrationOperationLease.Failure {
@@ -61,7 +64,9 @@ struct DownloadsStorageBootstrap {
         case .cleanInstall, .completedMigration:
             return .selected(silowellRoot)
         case .legacyAvailable where intent == .ordinaryLaunch:
-            return .selected(legacyRoot)
+            // Never route a regular app launch back to the retired Tactra store.
+            // A legacy store requires the explicit, guarded maintenance flow.
+            return .blocked(messageKey: "downloads.migration.conflict")
         case .interruptedMigration where intent == .ordinaryLaunch:
             return .blocked(messageKey: "downloads.migration.conflict")
         case .legacyAvailable, .interruptedMigration:

@@ -96,10 +96,10 @@ struct SiloWellLaunchConfiguration {
             project = URL(fileURLWithPath: NSString.path(withComponents: Array(components[..<sandboxIndex])),
                           isDirectory: true)
         } else if isolated {
-            project = homeDirectory.appendingPathComponent("Developer/Tactra", isDirectory: true)
+            project = homeDirectory.appendingPathComponent("Developer/SiloWell", isDirectory: true)
         } else {
             project = homeDirectory.appendingPathComponent(
-                "Library/Application Support/Tactra/DownloadsAutomation/Runtime", isDirectory: true)
+                "Library/Application Support/SiloWell/DownloadsAutomation/Runtime", isDirectory: true)
         }
         return Self(isIsolatedTest: isolated, isReviewBuild: markedReview || sandboxIndex != nil,
                     isAppsRealInventoryReview: requestsRealAppsReview,
@@ -159,7 +159,7 @@ enum SiloWellLaunchDiagnostics {
             "version": bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
             "build": bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
             "downloads": (isolated ? sandbox.appendingPathComponent("Downloads") : home.appendingPathComponent("Downloads")).path,
-            "data": (isolated ? sandbox.appendingPathComponent("Data") : home.appendingPathComponent("Library/Application Support/Tactra/DownloadsAutomation")).path,
+            "data": (isolated ? sandbox.appendingPathComponent("Data") : home.appendingPathComponent("Library/Application Support/SiloWell/DownloadsAutomation")).path,
             "temporary": isolated ? sandbox.appendingPathComponent("Temp").path : "system",
             "appsRoots": configuration.isAppsRealInventoryReview
                 ? AppsInventoryRoots.realLocations().map(\.path)

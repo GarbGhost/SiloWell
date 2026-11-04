@@ -68,7 +68,13 @@ final class SandboxIndependentHistoryClientTests: XCTestCase {
     }
 
     func testRegularModeCannotInvokeExperimentalService() throws {
-        let context = DownloadsRuntimeContext.regular(projectRoot: project)
+        let sandbox = project.appendingPathComponent("Tests/DownloadsSandbox/Temp/regular-context", isDirectory: true)
+        let context = DownloadsRuntimeContext.regular(
+            projectRoot: project,
+            downloadsDirectory: sandbox.appendingPathComponent("Downloads", isDirectory: true),
+            dataDirectory: sandbox.appendingPathComponent("Data", isDirectory: true),
+            temporaryDirectory: sandbox.appendingPathComponent("Temp", isDirectory: true)
+        )
         let client = SandboxIndependentHistoryClient(context: context)
         XCTAssertFalse(client.isEnabled)
         XCTAssertThrowsError(try client.history()) { error in

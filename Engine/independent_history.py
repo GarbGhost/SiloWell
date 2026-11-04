@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import fcntl
+import ctypes
 import hashlib
+import math
 import os
 from pathlib import Path
 import re
+import struct
 import stat
 import unicodedata
 import uuid
@@ -16,17 +19,86 @@ from rename_policy import is_rename_allowed
 _FILE_ID = re.compile(r"[0-9]+:[0-9]+\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _OP_ID = re.compile(r"[0-9a-f]{32}\Z")
-CURRENT_VERSION = 2
+_PERSISTENT_FILE_ID = re.compile(r"[0-9a-f]{32}:[0-9]+:[0-9]+\Z")
+CURRENT_VERSION = 3
+SUPPORTED_VERSIONS = {1, 2, CURRENT_VERSION}
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | _NOFOLLOW
 
+_ATTR_CMN_FILEID = 0x02000000
+_ATTR_VOL_UUID = 0x00040000
+_ATTR_VOL_CAPABILITIES = 0x00020000
+_VOL_CAP_FMT_PERSISTENTOBJECTIDS = 0x00000001
+_VOL_CAP_FMT_64BIT_OBJECT_IDS = 0x00020000
+_FSOPT_NOFOLLOW = 0x00000001
 
-def _identity(path: Path):
+
+class _AttrList(ctypes.Structure):
+    _fields_ = [
+        ("bitmapcount", ctypes.c_uint16), ("reserved", ctypes.c_uint16),
+        ("commonattr", ctypes.c_uint32), ("volattr", ctypes.c_uint32),
+        ("dirattr", ctypes.c_uint32), ("fileattr", ctypes.c_uint32),
+        ("forkattr", ctypes.c_uint32),
+    ]
+
+
+def _get_fd_attributes(fd: int, *, commonattr=0, volattr=0):
+    """Read one fixed-size Darwin attribute group from an already-open file."""
+    try:
+        function = ctypes.CDLL(None, use_errno=True).fgetattrlist
+    except (AttributeError, OSError):
+        return None
+    attributes = _AttrList(5, 0, commonattr, volattr, 0, 0, 0)
+    buffer = ctypes.create_string_buffer(64)
+    function.argtypes = [
+        ctypes.c_int, ctypes.POINTER(_AttrList), ctypes.c_void_p,
+        ctypes.c_size_t, ctypes.c_uint,
+    ]
+    function.restype = ctypes.c_int
+    if function(fd, ctypes.byref(attributes), buffer,
+                len(buffer), _FSOPT_NOFOLLOW) != 0:
+        return None
+    length = int.from_bytes(buffer.raw[:4], byteorder=os.sys.byteorder)
+    if length < 4 or length > len(buffer):
+        return None
+    return buffer.raw[4:length]
+
+
+def _persistent_file_id(fd: int, file_stat) -> str | None:
+    """Return volume UUID, persistent object ID, and creation time when supported."""
+    file_id_data = _get_fd_attributes(fd, commonattr=_ATTR_CMN_FILEID)
+    if file_id_data is None or len(file_id_data) != 8:
+        return None
+    object_id = int.from_bytes(file_id_data, byteorder=os.sys.byteorder)
+    if object_id != file_stat.st_ino:
+        return None
+
+    capabilities = _get_fd_attributes(fd, volattr=_ATTR_VOL_CAPABILITIES)
+    if capabilities is None or len(capabilities) != 32:
+        return None
+    values = struct.unpack("=8I", capabilities)
+    supported, valid = values[:4], values[4:]
+    required = _VOL_CAP_FMT_PERSISTENTOBJECTIDS | _VOL_CAP_FMT_64BIT_OBJECT_IDS
+    if valid[0] & required != required or supported[0] & required != required:
+        return None
+
+    volume_uuid = _get_fd_attributes(fd, volattr=_ATTR_VOL_UUID)
+    if volume_uuid is None or len(volume_uuid) != 16 or volume_uuid == bytes(16):
+        return None
+    birthtime = getattr(file_stat, "st_birthtime", None)
+    if not isinstance(birthtime, (int, float)) or not math.isfinite(birthtime) or birthtime <= 0:
+        return None
+    birthtime_ns = int(round(birthtime * 1_000_000_000))
+    return f"{volume_uuid.hex()}:{object_id}:{birthtime_ns}"
+
+
+def _identity_snapshot(path: Path):
     fd = os.open(path, os.O_RDONLY | _NOFOLLOW)
     try:
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode):
             raise RuntimeError(f"Это не обычный файл: {path.name}")
+        persistent_id = _persistent_file_id(fd, before)
         digest = hashlib.sha256()
         os.lseek(fd, 0, os.SEEK_SET)
         for chunk in iter(lambda: os.read(fd, 1024 * 1024), b""):
@@ -36,17 +108,39 @@ def _identity(path: Path):
             after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns
         ):
             raise RuntimeError(f"Файл изменился во время проверки: {path.name}")
-        return f"{before.st_dev}:{before.st_ino}", digest.hexdigest()
+        return f"{before.st_dev}:{before.st_ino}", digest.hexdigest(), persistent_id
     finally:
         os.close(fd)
 
 
+def _identity(path: Path):
+    runtime_id, digest, _persistent_id = _identity_snapshot(path)
+    return runtime_id, digest
+
+
+def _snapshot_matches(snapshot, operation: dict) -> bool:
+    runtime_id, digest, persistent_id = snapshot
+    if digest != operation.get("sha256"):
+        return False
+    expected_persistent_id = operation.get("persistent_file_id")
+    if expected_persistent_id is not None:
+        return persistent_id is not None and persistent_id == expected_persistent_id
+    return runtime_id == operation.get("file_id")
+
+
 def _matches(path: Path, operation: dict) -> bool:
     try:
-        identity, digest = _identity(path)
-        return identity == operation.get("file_id") and digest == operation.get("sha256")
+        return _snapshot_matches(_identity_snapshot(path), operation)
     except (OSError, RuntimeError):
         return False
+
+
+def _verified_runtime_file_id(path: Path, operation: dict) -> str:
+    """Capture the runtime ID that the atomic move must continue to check."""
+    snapshot = _identity_snapshot(path)
+    if not _snapshot_matches(snapshot, operation):
+        raise RuntimeError("Файл, содержимое или постоянный идентификатор изменились; действие заблокировано")
+    return snapshot[0]
 
 
 def _safe_relative(value: str, categories: set[str]) -> tuple[str, str]:
@@ -77,7 +171,7 @@ def _sync_directory(directory: Path):
 
 
 def _rename_same_directory(sorter, root: Path, source: Path, target: Path,
-                           operation: dict, staging_name: str):
+                           operation: dict, staging_name: str, expected_runtime_id: str):
     if source.parent != target.parent:
         raise RuntimeError("Переименование внутри одной папки обязательно")
     if source.parent == root:
@@ -94,15 +188,20 @@ def _rename_same_directory(sorter, root: Path, source: Path, target: Path,
     try:
         descriptor = os.open(source.name, os.O_RDONLY | _NOFOLLOW, dir_fd=parent_fd)
         opened = os.fstat(descriptor)
-        expected = operation["file_id"]
         identity = f"{opened.st_dev}:{opened.st_ino}"
-        if not stat.S_ISREG(opened.st_mode) or identity != expected:
+        if not stat.S_ISREG(opened.st_mode) or identity != expected_runtime_id:
+            raise RuntimeError("Файл заменён перед переименованием")
+        persistent_id = _persistent_file_id(descriptor, opened)
+        expected_persistent_id = operation.get("persistent_file_id")
+        if expected_persistent_id is not None and persistent_id != expected_persistent_id:
+            raise RuntimeError("Постоянный идентификатор файла изменился перед переименованием")
+        if expected_persistent_id is None and identity != operation.get("file_id"):
             raise RuntimeError("Файл заменён перед переименованием")
         if sorter._hash_open_file(descriptor) != operation["sha256"]:
             raise RuntimeError("SHA-256 файла изменился перед переименованием")
         sorter._rename_exclusive(source.name, staging_name, parent_fd, parent_fd)
         staged = os.stat(staging_name, dir_fd=parent_fd, follow_symlinks=False)
-        if f"{staged.st_dev}:{staged.st_ino}" != expected or sorter._hash_open_file(descriptor) != operation["sha256"]:
+        if f"{staged.st_dev}:{staged.st_ino}" != expected_runtime_id or sorter._hash_open_file(descriptor) != operation["sha256"]:
             sorter._rename_exclusive(staging_name, source.name, parent_fd, parent_fd)
             raise RuntimeError("Файл изменился при атомарном захвате")
         try:
@@ -111,7 +210,7 @@ def _rename_same_directory(sorter, root: Path, source: Path, target: Path,
             sorter._rename_exclusive(staging_name, source.name, parent_fd, parent_fd)
             raise
         final = os.stat(target.name, dir_fd=parent_fd, follow_symlinks=False)
-        if f"{final.st_dev}:{final.st_ino}" != expected or sorter._hash_open_file(descriptor) != operation["sha256"]:
+        if f"{final.st_dev}:{final.st_ino}" != expected_runtime_id or sorter._hash_open_file(descriptor) != operation["sha256"]:
             try:
                 sorter._rename_exclusive(target.name, source.name, parent_fd, parent_fd)
             except OSError as error:
@@ -128,11 +227,12 @@ def _rename_same_directory(sorter, root: Path, source: Path, target: Path,
 
 def _move(sorter, root: Path, source: Path, target: Path, operation: dict,
           staging_name: str):
+    expected_runtime_id = _verified_runtime_file_id(source, operation)
     if source.parent == target.parent:
-        _rename_same_directory(sorter, root, source, target, operation, staging_name)
+        _rename_same_directory(sorter, root, source, target, operation, staging_name, expected_runtime_id)
     else:
         sorter.move_without_overwrite(
-            source, target, operation["sha256"], expected_file_id=operation["file_id"],
+            source, target, operation["sha256"], expected_file_id=expected_runtime_id,
             staging_name=staging_name,
         )
         _sync_directory(source.parent)
@@ -141,11 +241,14 @@ def _move(sorter, root: Path, source: Path, target: Path, operation: dict,
 
 
 def _validate_operation(item: dict, categories: set[str]) -> bool:
-    if item.get("independent_version") not in {1, CURRENT_VERSION}:
+    if item.get("independent_version") not in SUPPORTED_VERSIONS:
         return False
     if not _OP_ID.fullmatch(item.get("id", "")):
         return False
     if not _FILE_ID.fullmatch(item.get("file_id", "")) or not _SHA256.fullmatch(item.get("sha256", "")):
+        return False
+    persistent_file_id = item.get("persistent_file_id")
+    if persistent_file_id is not None and not _PERSISTENT_FILE_ID.fullmatch(persistent_file_id):
         return False
     try:
         old_name, new_name = item.get("old_name"), item.get("new_name")
@@ -204,7 +307,7 @@ def _recover_pending(sorter, root: Path, journal: Path, item: dict, categories: 
         if source.exists() or source.is_symlink():
             return f"Восстановление приостановлено: исходный путь занят, файл сохранён в {staging.name}"
         recovery = dict(item)
-        _move(sorter, root, staging, source, recovery, f".tactra-recover-{uuid.uuid4().hex}.pending")
+        _move(sorter, root, staging, source, recovery, f".silowell-recover-{uuid.uuid4().hex}.pending")
         append_event(journal, item["id"], "independent_aborted",
                      name_is_renamed=item["name_is_renamed"],
                      is_categorized=item["is_categorized"], recovered=True)
@@ -299,7 +402,8 @@ def _validate_manual_name(value: str, original_name: str) -> str:
     name = unicodedata.normalize("NFC", value.strip())
     temporary_suffixes = {".download", ".crdownload", ".part", ".tmp", ".pending"}
     if (not name or name in {".", ".."} or ".." in name or name.startswith(".")
-            or name.endswith((".", " ")) or ".tactra-" in name.casefold()
+            or name.endswith((".", " "))
+            or ".tactra-" in name.casefold() or ".silowell-" in name.casefold()
             or Path(name).suffix.casefold() in temporary_suffixes
             or "/" in name or "\\" in name or ":" in name
             or any(ord(char) < 32 for char in name)):
@@ -320,14 +424,24 @@ def _validate_manual_name(value: str, original_name: str) -> str:
     return name
 
 
-def history(sorter, root: Path, journal: Path, categories: set[str]):
-    operations, recovery_errors = _recover_all(sorter, Path(root), Path(journal), categories)
+def history(sorter, root: Path, journal: Path, categories: set[str], recover_pending: bool = False):
+    if recover_pending:
+        operations, recovery_errors = _recover_all(sorter, Path(root), Path(journal), categories)
+    else:
+        operations, recovery_errors = read_operations(journal), {}
     rows = []
     for item in operations.values():
         if _validate_operation(item, categories) and item.get("event") in {
             "applied", "independent_committed", "independent_aborted", "independent_planned"
         }:
-            rows.append(_status(sorter, Path(root), item, categories, recovery_errors))
+            status = _status(sorter, Path(root), item, categories, recovery_errors)
+            if not recover_pending and item.get("event") == "independent_planned":
+                status["name_action_available"] = False
+                status["location_action_available"] = False
+                status["name_reason"] = "Прерванная операция требует явного восстановления"
+                status["location_reason"] = "Прерванная операция требует явного восстановления"
+                status["undoable"] = False
+            rows.append(status)
     rows.sort(key=lambda row: (row["timestamp"], row["id"]), reverse=True)
     return rows
 
@@ -371,7 +485,7 @@ def _perform_transition(sorter, root: Path, journal: Path, categories: set[str],
         raise RuntimeError("Файл уже находится в выбранном состоянии")
     if target.exists() or target.is_symlink():
         raise FileExistsError(f"Целевой путь занят: {target.name}")
-    staging_name = f".tactra-independent-{item['id'][:8]}-{uuid.uuid4().hex[:8]}.pending"
+    staging_name = f".silowell-independent-{item['id'][:8]}-{uuid.uuid4().hex[:8]}.pending"
     fields = {
         "axis": axis,
         "independent_from_path": f"{current_location}/{current_name}",
@@ -441,7 +555,7 @@ def should_suppress_sort(source: Path, journal: Path, categories: set[str]) -> b
     if source.is_symlink() or not source.is_file():
         return False
     try:
-        identity, digest = _identity(source)
+        snapshot = _identity_snapshot(source)
     except (OSError, RuntimeError):
         return False
     # A malformed journal must stop sorting: silently ignoring it could
@@ -456,11 +570,11 @@ def should_suppress_sort(source: Path, journal: Path, categories: set[str]) -> b
                 location, name = _safe_relative(planned_path, categories)
             except RuntimeError:
                 location, name = "", ""
-            if location == "Downloads" and source.name == name and item.get("file_id") == identity and item.get("sha256") == digest:
+            if location == "Downloads" and source.name == name and _snapshot_matches(snapshot, item):
                 return True
         if bool(item.get("is_categorized")):
             continue
-        if item.get("file_id") == identity and item.get("sha256") == digest:
+        if _snapshot_matches(snapshot, item):
             current_name = (item.get("manual_name") or item["new_name"]) if item.get("name_is_renamed") else item["old_name"]
             if source.name == current_name:
                 return True

@@ -19,6 +19,10 @@ private final class ReadinessWorker: @unchecked Sendable {
     func reset() {
         readiness = FileReadiness()
     }
+
+    func forget(_ url: URL) {
+        readiness.forget(url)
+    }
 }
 
 protocol DownloadsPreferenceStore {
@@ -44,16 +48,20 @@ final class SandboxWatcher: ObservableObject {
     private var readinessTimer: DispatchSourceTimer?
     private var candidates: [URL: FileReadiness.Status] = [:]
     private let worker = DispatchQueue(
-        label: "tactra.downloads.readiness",
+        label: "silowell.downloads.readiness",
         qos: .utility
     )
     private var isChecking = false
     private var generation = 0
     private var sortingFiles = Set<URL>()
+    // One automatic attempt per discovered identity in this monitoring session.
+    // A failed/no-op Engine result must never become a two-second retry loop.
+    private var attemptedIdentifiers = Set<String>()
     private let downloadsDirectory: URL
     private let sorterScript: URL
     private let dataDirectory: URL
     private let projectRoot: URL
+    private let runtimeContext: DownloadsRuntimeContext?
     private let preferences: DownloadsPreferenceStore
     let realDownloadsMode: Bool
     let allowsAutomaticSorting: Bool
@@ -64,6 +72,9 @@ final class SandboxWatcher: ObservableObject {
     private var undoBaselineIdentifiers: Set<String> = []
     private var isUndoing = false
     private var activeSortProcess: Process?
+    private(set) var sortLaunchCount = 0
+    @Published private(set) var processingFilename: String?
+    @Published private(set) var lastSortFailed = false
     @Published private(set) var sortingInProgress = false
     @Published private(set) var isMonitoring = false
     @Published private(set) var lastSortResult = "Автоматическая сортировка ещё не запускалась"
@@ -77,7 +88,7 @@ final class SandboxWatcher: ObservableObject {
             if !realDownloadsMode {
                 preferences.set(
                     automaticSortingEnabled,
-                    forKey: "tactra.sandbox.automaticSorting"
+                    forKey: "silowell.sandbox.automaticSorting"
                 )
             }
             if !automaticSortingEnabled {
@@ -90,6 +101,8 @@ final class SandboxWatcher: ObservableObject {
     private var source: DispatchSourceFileSystemObject?
     private var previous: [String: (name: String, temporary: Bool)] = [:]
     private var enabledBaselineIdentifiers: Set<String> = []
+    @Published var showExistingDownloadsOffer = false
+    private var hasOfferedExistingDownloads = false
 
     var automaticSortingSafetyIssueKey: String? {
         realDownloadsMode && !allowsAutomaticSorting
@@ -102,6 +115,7 @@ final class SandboxWatcher: ObservableObject {
         sorterScript: URL? = nil,
         dataDirectory: URL? = nil,
         projectRoot: URL? = nil,
+        runtimeContext: DownloadsRuntimeContext? = nil,
         realDownloadsMode: Bool = false,
         allowsIsolatedTestPaths: Bool = false,
         preferences: DownloadsPreferenceStore = UserDefaults.standard,
@@ -109,7 +123,7 @@ final class SandboxWatcher: ObservableObject {
         allowsAutomaticSorting: Bool? = nil
     ) {
         let project = projectRoot ?? FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Developer/Tactra")
+            .appendingPathComponent("Developer/SiloWell")
         let sandbox = project.appendingPathComponent("Tests/DownloadsSandbox")
         self.downloadsDirectory = downloadsDirectory
             ?? sandbox.appendingPathComponent("Downloads")
@@ -118,6 +132,7 @@ final class SandboxWatcher: ObservableObject {
             ?? URL(fileURLWithPath: "/dev/null/Engine/sort.py")
         self.dataDirectory = dataDirectory ?? sandbox.appendingPathComponent("Data")
         self.projectRoot = project
+        self.runtimeContext = runtimeContext
         self.realDownloadsMode = realDownloadsMode
         self.allowsAutomaticSorting = allowsAutomaticSorting ?? !realDownloadsMode
         self.allowsIsolatedTestPaths = allowsIsolatedTestPaths
@@ -225,6 +240,10 @@ final class SandboxWatcher: ObservableObject {
 
         previous = snapshot(directory)
         enabledBaselineIdentifiers = Set(previous.keys)
+        if previous.values.contains(where: { !$0.temporary }) && !hasOfferedExistingDownloads {
+            hasOfferedExistingDownloads = true
+            showExistingDownloadsOffer = true
+        }
 
         let watcher = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fd,
@@ -232,7 +251,7 @@ final class SandboxWatcher: ObservableObject {
             queue: .main
         )
 
-        watcher.setEventHandler { [weak self] in
+        let reconcile: () -> Void = { [weak self] in
             guard let self else { return }
 
             self.events += 1
@@ -260,6 +279,7 @@ final class SandboxWatcher: ObservableObject {
             self.pruneRestoredIdentifiers(keeping: Set(current.keys))
         }
 
+        watcher.setEventHandler(handler: reconcile)
         watcher.setCancelHandler {
             close(fd)
         }
@@ -267,9 +287,13 @@ final class SandboxWatcher: ObservableObject {
         source = watcher
         watcher.resume()
         isMonitoring = true
+        // Catch arrivals between the baseline snapshot and event registration.
+        reconcile()
     }
 
     private func observeCandidate(_ url: URL) {
+        guard let identifier = fileIdentifier(for: url),
+              !attemptedIdentifiers.contains(identifier) else { return }
         guard candidates[url] == nil else { return }
 
         candidates[url] = .observing
@@ -360,6 +384,7 @@ final class SandboxWatcher: ObservableObject {
               !url.lastPathComponent.hasPrefix("."),
               FileManager.default.fileExists(atPath: script.path),
               activeSortProcess == nil,
+              isMonitoring,
               !sortingFiles.contains(url),
               automaticSortingEnabled
         else { return }
@@ -378,6 +403,7 @@ final class SandboxWatcher: ObservableObject {
         else { return }
 
         let expectedIdentifier = String(describing: identifier)
+        guard !attemptedIdentifiers.contains(expectedIdentifier) else { return }
 
         var fileStat = stat()
         guard lstat(url.path, &fileStat) == 0,
@@ -403,9 +429,7 @@ final class SandboxWatcher: ObservableObject {
         let sandboxContext = realDownloadsMode
             ? nil
             : try? DownloadsRuntimeContext.isolatedTest(projectRoot: project, sorterScript: script)
-        let regularContext = realDownloadsMode
-            ? DownloadsRuntimeContext.regular(projectRoot: project, sorterScript: script)
-            : nil
+        let regularContext = realDownloadsMode ? runtimeContext : nil
         let sandboxRoot = project.appendingPathComponent("Tests/DownloadsSandbox", isDirectory: true).standardizedFileURL
         let configuredTempParent = sandboxRoot.appendingPathComponent("Temp", isDirectory: true).standardizedFileURL
         let activePath = activeDownloads.standardizedFileURL
@@ -418,8 +442,10 @@ final class SandboxWatcher: ObservableObject {
         let client: SortEngineClient
         if realDownloadsMode {
             guard let regularContext,
+                  !regularContext.isIsolatedTest,
                   activePath == regularContext.downloadsDirectory.standardizedFileURL,
                   dataDirectory.standardizedFileURL == regularContext.dataDirectory.standardizedFileURL,
+                  script.standardizedFileURL == regularContext.sorterScript.standardizedFileURL,
                   let routedClient = SortEngineClient.automaticSortClient(
                     context: regularContext,
                     downloadsDirectory: activeDownloads,
@@ -465,13 +491,23 @@ final class SandboxWatcher: ObservableObject {
         process.standardOutput = output
         process.standardError = output
 
+        // Consume the candidate before launching. A different file arriving at the
+        // same path can still be queued while this process is running.
+        attemptedIdentifiers.insert(expectedIdentifier)
+        candidates.removeValue(forKey: url)
+        let checker = readinessWorker
+        worker.async { checker.forget(url) }
         do {
             try process.run()
+            sortLaunchCount += 1
             activeSortProcess = process
+            processingFilename = filename
             sortingInProgress = true
+            lastSortFailed = false
             lastSortResult = "Сортировка файла «\(filename)» выполняется…"
         } catch {
             sortingFiles.remove(url)
+            lastSortFailed = true
             lastSortResult = "Ошибка запуска сортировки: \(error.localizedDescription)"
             return
         }
@@ -485,8 +521,10 @@ final class SandboxWatcher: ObservableObject {
                 self.sortingFiles.remove(url)
                 if self.activeSortProcess === process {
                     self.activeSortProcess = nil
+                    self.processingFilename = nil
                     self.sortingInProgress = false
                 }
+                self.lastSortFailed = process.terminationReason == .uncaughtSignal || process.terminationStatus != 0
                 if process.terminationReason == .uncaughtSignal {
                     self.lastSortResult = "Сортировка остановлена. " + text
                 } else if process.terminationStatus != 0 {
@@ -494,6 +532,8 @@ final class SandboxWatcher: ObservableObject {
                 } else {
                     self.lastSortResult = text.isEmpty ? "Файл обработан." : text
                 }
+                // Drain other downloads, including a replacement at the same path.
+                if self.isMonitoring && self.automaticSortingEnabled { self.checkCandidates() }
             }
         }
     }
@@ -584,6 +624,7 @@ final class SandboxWatcher: ObservableObject {
         isMonitoring = false
         previous = [:]
         enabledBaselineIdentifiers.removeAll()
+        attemptedIdentifiers.removeAll()
     }
 }
 
@@ -903,6 +944,7 @@ private struct IndependentHistoryCard: View {
 }
 
 struct DownloadsView: View {
+    @Environment(\.openWindow) private var openWindow
     let context: DownloadsRuntimeContext
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -953,6 +995,18 @@ struct DownloadsView: View {
         _liveDownloadsWatcher = ObservedObject(wrappedValue: liveDownloadsWatcher)
     }
 
+    static func engineContext(for context: DownloadsRuntimeContext, realMode: Bool) -> DownloadsRuntimeContext? {
+        if realMode {
+            guard !context.isIsolatedTest else { return nil }
+            return context
+        }
+        if context.isIsolatedTest { return context }
+        return try? DownloadsRuntimeContext.isolatedTest(
+            projectRoot: context.projectRoot,
+            sorterScript: context.sorterScript
+        )
+    }
+
     var body: some View {
         let bodySignpost = OSSignpostID(log: DownloadsUISignposts.log)
         os_signpost(.begin, log: DownloadsUISignposts.log, name: "Downloads body", signpostID: bodySignpost)
@@ -992,6 +1046,11 @@ struct DownloadsView: View {
         }
         .background(Color.clear)
         .navigationTitle("Downloads")
+        .modifier(ExistingDownloadsOffer(watcher: activeWatcher))
+        .onReceive(NotificationCenter.default.publisher(for: .existingDownloadsFinished)) { _ in
+            refreshCategoryStatistics()
+            refreshHistory(realMode: !context.isIsolatedTest)
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -1091,6 +1150,8 @@ struct DownloadsView: View {
             }
             Text(statusSummary)
                 .font(.subheadline).foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help(statusSummary)
                 .accessibilityAddTraits(.updatesFrequently)
         }
         .padding(.top, 2)
@@ -1113,6 +1174,9 @@ struct DownloadsView: View {
 
     private var automationCard: some View {
         VStack(alignment: .leading, spacing: 12) {
+            Button(SiloWellLocalization.text("existing.title", locale: locale)) {
+                openWindow(id: "existing-downloads")
+            }
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: activeWatcher.isMonitoring ? "arrow.down.circle.fill" : "arrow.down.circle")
                     .font(.title2).foregroundStyle(activeWatcher.isMonitoring ? Color.accentColor : Color.secondary)
@@ -1137,11 +1201,19 @@ struct DownloadsView: View {
                 Circle().fill(statusColor).frame(width: 7, height: 7)
                 Text(automationStatus)
                     .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                    .help(activeWatcher.lastSortFailed ? activeWatcher.lastSortResult : automationStatus)
+                Spacer(minLength: 0)
+                ZStack {
+                    Color.clear
+                    if activeWatcher.sortingInProgress {
+                        ProgressView().controlSize(.small)
+                            .accessibilityLabel("Сортировка выполняется")
+                    }
+                }
+                .frame(width: 20, height: 20)
             }
-            if activeWatcher.sortingInProgress {
-                ProgressView().controlSize(.small).accessibilityLabel("Сортировка выполняется")
-            }
+            .frame(height: 20)
         }
         .padding(16)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 15))
@@ -1152,9 +1224,10 @@ struct DownloadsView: View {
         if let issue = activeWatcher.automaticSortingSafetyIssueKey {
             return SiloWellLocalization.text(issue, locale: locale)
         }
-        if activeWatcher.sortingInProgress {
-            return String(format: SiloWellLocalization.text("downloads.automation.sorting", locale: locale), locale: locale, activeWatcher.lastCompletedDownload)
+        if activeWatcher.sortingInProgress, let filename = activeWatcher.processingFilename {
+            return String(format: SiloWellLocalization.text("downloads.automation.sorting", locale: locale), locale: locale, filename)
         }
+        if activeWatcher.lastSortFailed { return SiloWellLocalization.text("downloads.automation.sortError", locale: locale) }
         if activeWatcher.isMonitoring { return SiloWellLocalization.text("downloads.automation.on", locale: locale) }
         if activeWatcher.automaticSortingEnabled { return SiloWellLocalization.text("downloads.automation.failed", locale: locale) }
         return SiloWellLocalization.text("downloads.automation.off", locale: locale)
@@ -1163,6 +1236,7 @@ struct DownloadsView: View {
     private var statusColor: Color {
         if activeWatcher.automaticSortingSafetyIssueKey != nil { return .orange }
         if activeWatcher.sortingInProgress { return .blue }
+        if activeWatcher.lastSortFailed { return .orange }
         if activeWatcher.isMonitoring { return .green }
         if activeWatcher.automaticSortingEnabled { return .orange }
         return .secondary
@@ -1581,7 +1655,7 @@ struct DownloadsView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            if entry.independentVersion != 1 {
+                            if entry.independentVersion != 1 && entry.independentVersion != 3 {
                                 Text("Новые действия недоступны: в старой записи нет подтверждённой идентичности файла. Доступна только прежняя отмена, если она безопасна.")
                                     .font(.caption2).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -1720,17 +1794,7 @@ struct DownloadsView: View {
         guard item.independentCard != nil,
               !(context.isIsolatedTest && realMode),
               !operationInProgress else { return }
-        let operationContext: DownloadsRuntimeContext
-        if realMode {
-            operationContext = DownloadsRuntimeContext.regular(projectRoot: context.projectRoot)
-        } else if context.isIsolatedTest {
-            operationContext = context
-        } else if let isolated = try? DownloadsRuntimeContext.isolatedTest(
-            projectRoot: context.projectRoot,
-            sorterScript: context.sorterScript
-        ) {
-            operationContext = isolated
-        } else {
+        guard let operationContext = Self.engineContext(for: context, realMode: realMode) else {
             historyErrors[realMode ? "real" : "sandbox"] = "Действие отклонено: тестовая песочница имеет небезопасный путь."
             return
         }
@@ -1818,17 +1882,7 @@ struct DownloadsView: View {
 
     private func refreshHistory(realMode: Bool) {
         if context.isIsolatedTest && realMode { return }
-        let operationContext: DownloadsRuntimeContext
-        if realMode {
-            operationContext = DownloadsRuntimeContext.regular(projectRoot: context.projectRoot)
-        } else if context.isIsolatedTest {
-            operationContext = context
-        } else if let isolated = try? DownloadsRuntimeContext.isolatedTest(
-            projectRoot: context.projectRoot,
-            sorterScript: context.sorterScript
-        ) {
-            operationContext = isolated
-        } else {
+        guard let operationContext = Self.engineContext(for: context, realMode: realMode) else {
             historyErrors["sandbox"] = "Тестовая песочница имеет небезопасный путь."
             return
         }
@@ -1887,7 +1941,7 @@ struct DownloadsView: View {
 
     private func clearSortHistory() {
         guard !context.isIsolatedTest, !operationInProgress else { return }
-        let operationContext = DownloadsRuntimeContext.regular(projectRoot: context.projectRoot)
+        let operationContext = context
         operationInProgress = true
         let process = SortEngineClient(context: operationContext).makeProcess(arguments: ["--clear-history"])
         let output = Pipe()
@@ -1925,17 +1979,7 @@ struct DownloadsView: View {
 
         let watcher = realMode ? liveDownloadsWatcher : sandboxWatcher
         watcher.beginUndo()
-        let operationContext: DownloadsRuntimeContext
-        if realMode {
-            operationContext = DownloadsRuntimeContext.regular(projectRoot: context.projectRoot)
-        } else if context.isIsolatedTest {
-            operationContext = context
-        } else if let isolated = try? DownloadsRuntimeContext.isolatedTest(
-            projectRoot: context.projectRoot,
-            sorterScript: context.sorterScript
-        ) {
-            operationContext = isolated
-        } else {
+        guard let operationContext = Self.engineContext(for: context, realMode: realMode) else {
             watcher.finishUndo()
             previewText = "Отмена отклонена: тестовая песочница имеет небезопасный путь."
             return

@@ -153,7 +153,7 @@ def planned_target(source, output_dir=OUTPUT, reserved=None):
     target = folder / source.name
     reserved = reserved if reserved is not None else set()
     counter = 2
-    while target.exists() or target in reserved:
+    while target.exists() or target.is_symlink() or target in reserved:
         target = folder / f"{source.stem} ({counter}){source.suffix}"
         counter += 1
     return category, target
@@ -253,7 +253,7 @@ def move_without_overwrite(source, target, expected_hash, expected_file_id=None,
     source_parent_fd = target_parent_fd = descriptor = None
     source_name = source.name
     target_name = target.name
-    staged_name = staging_name or f".{source_name}.tactra-{uuid.uuid4().hex}.pending"
+    staged_name = staging_name or f".{source_name}.silowell-{uuid.uuid4().hex}.pending"
     if (not isinstance(staged_name, str) or Path(staged_name).name != staged_name
             or staged_name in {".", ".."} or not staged_name.startswith(".")):
         raise RuntimeError("Недопустимое staging-имя")
@@ -352,7 +352,7 @@ def move_without_overwrite(source, target, expected_hash, expected_file_id=None,
         os.close(root_fd)
 
 
-_PENDING_NAME = re.compile(r"^\.(?P<old_name>.+)\.tactra-(?P<token>[0-9a-f]{32})\.pending$")
+_PENDING_NAME = re.compile(r"^\.(?P<old_name>.+)\.(?:silowell|tactra)-(?P<token>[0-9a-f]{32})\.pending$")
 
 
 def inspect_pending_moves(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
@@ -378,7 +378,9 @@ def inspect_pending_moves(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
     # Deliberately inspect only direct children. Never descend into categories
     # or unrelated nested directories.
     for staged in sorted(input_dir.iterdir(), key=lambda path: (path.name.casefold(), path.name)):
-        if not (staged.name.startswith(".") and ".tactra-" in staged.name and staged.name.endswith(".pending")):
+        if not (staged.name.startswith(".")
+                and (".silowell-" in staged.name or ".tactra-" in staged.name)
+                and staged.name.endswith(".pending")):
             continue
         name_match = _PENDING_NAME.fullmatch(staged.name)
         entry = {
@@ -423,7 +425,7 @@ def inspect_pending_moves(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
 
         entry["sha256"] = digest
         if not name_match:
-            entry["reason"] = "Имя не соответствует формату staging Tactra; происхождение неизвестно."
+            entry["reason"] = "Имя не соответствует формату staging SiloWell или прежнего Tactra; происхождение неизвестно."
             reports.append(entry)
             continue
         if journal_error:
@@ -493,16 +495,16 @@ def print_pending_moves(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
     return not reports
 
 
-def sort_file(source, journal=HISTORY, wait_for_stability=True, expected_file_id=None):
+def sort_file(source, journal=HISTORY, wait_for_stability=True, expected_file_id=None, confirmed=None):
     """Sort one completed incoming file, preserving it on every conflict."""
     source = Path(source)
-    if source.parent != INPUT or source.is_symlink() or not source.is_file():
+    if INPUT.is_symlink() or source.parent != INPUT or source.is_symlink() or not source.is_file():
         return None
     if source.name.startswith(".") or source.suffix.lower().lstrip(".") in TEMP_EXTENSIONS:
         return None
     initial_stat = source.stat(follow_symlinks=False)
 
-    if independent_history.should_suppress_sort(source, journal, set(MANAGED_CATEGORIES)):
+    if confirmed is None and independent_history.should_suppress_sort(source, journal, set(MANAGED_CATEGORIES)):
         print(f"Повторная сортировка пропущена: файл ранее возвращён вручную — {source.name}")
         return None
 
@@ -549,7 +551,13 @@ def sort_file(source, journal=HISTORY, wait_for_stability=True, expected_file_id
             target = proposed_target
 
     operation_id = uuid.uuid4().hex
-    digest = sha256(source)
+    try:
+        runtime_file_id, digest, persistent_file_id = independent_history._identity_snapshot(source)
+    except (OSError, RuntimeError):
+        return None
+    if runtime_file_id != f"{initial_stat.st_dev}:{initial_stat.st_ino}":
+        print("Файл изменился во время проверки. Сортировка отменена.")
+        return None
 
     # Повторная проверка перед записью операции.
     if expected_file_id is not None:
@@ -560,13 +568,34 @@ def sort_file(source, journal=HISTORY, wait_for_stability=True, expected_file_id
             print("Файл заменён во время проверки. Сортировка отменена.")
             return None
 
-    file_id = f"{initial_stat.st_dev}:{initial_stat.st_ino}"
+    if confirmed is not None:
+        if (confirmed.get("file_id") != runtime_file_id
+                or confirmed.get("sha256") != digest
+                or confirmed.get("size") != initial_stat.st_size
+                or confirmed.get("mtime_ns") != initial_stat.st_mtime_ns
+                or confirmed.get("name") != source.name
+                or confirmed.get("category") != category):
+            raise RuntimeError("Файл изменился после предпросмотра. Обновите список.")
+        target_name = confirmed.get("target_name")
+        if (not isinstance(target_name, str) or not target_name
+                or Path(target_name).name != target_name or target_name in {".", ".."}
+                or "/" in target_name or "\\" in target_name):
+            raise RuntimeError("Недопустимое имя назначения")
+        # The user approved this exact destination. A new conflict must fail,
+        # never silently change the destination or replace an existing entry.
+        target = OUTPUT / category / target_name
+        if target.exists() or target.is_symlink():
+            raise RuntimeError("Целевое имя занято. Обновите список для свободного имени.")
+
+    file_id = runtime_file_id
+    identity_fields = {"persistent_file_id": persistent_file_id} if persistent_file_id else {}
     append_event(
         journal, operation_id, "planned", old_name=source.name,
         category=category, new_name=target.name, sha256=digest,
         independent_version=independent_history.CURRENT_VERSION, file_id=file_id,
         original_location="Downloads", target_location=category,
         name_is_renamed=target.name != source.name, is_categorized=True,
+        **identity_fields,
     )
     try:
         move_without_overwrite(source, target, digest, expected_file_id=file_id)
@@ -577,6 +606,50 @@ def sort_file(source, journal=HISTORY, wait_for_stability=True, expected_file_id
         append_event(journal, operation_id, "failed", error=str(error))
         print(f"Не выполнено: {source.name}: {error}", file=sys.stderr)
         return None
+
+
+def existing_preview(input_dir=INPUT, output_dir=OUTPUT):
+    """Read-only consent snapshot; reuse the sorter's category/name policy."""
+    files = candidates(input_dir)
+    initial = {}
+    for source in files:
+        try:
+            initial[source] = source.lstat()
+        except OSError:
+            pass
+    if initial:
+        time.sleep(2)
+    rows = []
+    reserved = set()
+    for source, before in initial.items():
+        try:
+            after = source.lstat()
+            signature = lambda info: (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+            if not stat.S_ISREG(after.st_mode) or signature(before) != signature(after):
+                continue
+            file_id, digest, _ = independent_history._identity_snapshot(source)
+            if file_id != f"{before.st_dev}:{before.st_ino}" or signature(source.lstat()) != signature(before):
+                continue
+            category, target = planned_target(source, output_dir, reserved)
+            conflict = target.name != source.name
+            try:
+                suggested = get_proposal(source)
+            except (OSError, ValueError, RuntimeError):
+                suggested = None
+            if suggested:
+                proposed = target.with_name(suggested)
+                if proposed.exists() or proposed.is_symlink() or proposed in reserved:
+                    conflict = True
+                else:
+                    target = proposed
+            reserved.add(target)
+            rows.append(dict(name=source.name, file_id=file_id, sha256=digest,
+                             size=before.st_size, mtime_ns=before.st_mtime_ns,
+                             category=category, target_name=target.name, conflict=conflict))
+        except (OSError, RuntimeError):
+            # Disappeared, replaced, unreadable or still changing: no consent row.
+            continue
+    return rows
 
 
 def apply(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
@@ -598,14 +671,22 @@ def apply(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
             if not proposed_target.exists() and not proposed_target.is_symlink():
                 target = proposed_target
         operation_id = uuid.uuid4().hex
-        digest = sha256(source)
         initial_stat = source.stat(follow_symlinks=False)
-        file_id = f"{initial_stat.st_dev}:{initial_stat.st_ino}"
+        try:
+            file_id, digest, persistent_file_id = independent_history._identity_snapshot(source)
+        except (OSError, RuntimeError):
+            failed += 1
+            continue
+        if file_id != f"{initial_stat.st_dev}:{initial_stat.st_ino}":
+            failed += 1
+            continue
+        identity_fields = {"persistent_file_id": persistent_file_id} if persistent_file_id else {}
         append_event(journal, operation_id, "planned", old_name=source.name,
                      category=category, new_name=target.name, sha256=digest,
                      independent_version=independent_history.CURRENT_VERSION, file_id=file_id,
                      original_location="Downloads", target_location=category,
-                     name_is_renamed=target.name != source.name, is_categorized=True)
+                     name_is_renamed=target.name != source.name, is_categorized=True,
+                     **identity_fields)
         try:
             move_without_overwrite(source, target, digest, expected_file_id=file_id)
             append_event(journal, operation_id, "applied")
@@ -620,14 +701,15 @@ def apply(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
     return failed == 0
 
 
-def operation_history(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
+def operation_history(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY, recover_pending=False):
     """Return readable operation rows and whether each can safely be undone now."""
     operations = read_operations(journal)
     rows = []
     independent_rows = {
         row["id"]: row
         for row in independent_history.history(
-            sys.modules[__name__], input_dir, journal, set(MANAGED_CATEGORIES)
+            sys.modules[__name__], input_dir, journal, set(MANAGED_CATEGORIES),
+            recover_pending=recover_pending
         )
     }
     for item in operations.values():
@@ -662,16 +744,13 @@ def operation_history(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
             moved_matches and original.is_file() and not original.is_symlink()
             and os.path.samefile(moved, original)
         )
-        is_independent = item.get("independent_version") in {1, independent_history.CURRENT_VERSION}
+        is_independent = item.get("independent_version") in independent_history.SUPPORTED_VERSIONS
         pending_recovery = is_independent and item.get("event") in {
             "planned", "failed", "undo_planned", "undo_failed"
         }
         recovery_identity_matches = True
         if pending_recovery and moved_matches and item.get("file_id"):
-            try:
-                recovery_identity_matches = independent_history._identity(moved)[0] == item["file_id"]
-            except (OSError, RuntimeError):
-                recovery_identity_matches = False
+            recovery_identity_matches = independent_history._matches(moved, item)
         reverse_completed = (
             pending_recovery and item.get("event") in {"undo_planned", "undo_failed"}
             and original.is_file() and not original.is_symlink()
@@ -679,10 +758,7 @@ def operation_history(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
             and sha256(original) == digest
         )
         if reverse_completed and item.get("file_id"):
-            try:
-                reverse_completed = independent_history._identity(original)[0] == item["file_id"]
-            except (OSError, RuntimeError):
-                reverse_completed = False
+            reverse_completed = independent_history._matches(original, item)
         undoable = (
             (not is_independent and item.get("event") in {"applied", "undo_planned", "undo_failed"}
              or pending_recovery)
@@ -722,7 +798,7 @@ def undo(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY, operation_id=None)
     eligible = []
     for item in operations.values():
         if (
-            (item.get("independent_version") in {1, independent_history.CURRENT_VERSION}
+            (item.get("independent_version") in independent_history.SUPPORTED_VERSIONS
              and item.get("event") not in {"planned", "failed", "undo_planned", "undo_failed"})
             or item.get("event") not in {"applied", "planned", "failed", "undo_planned", "undo_failed"}
             or not isinstance(item.get("old_name"), str)
@@ -733,20 +809,16 @@ def undo(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY, operation_id=None)
             or not isinstance(item.get("sha256"), str)
         ):
             continue
-        if item["event"] in {"applied", "undo_planned", "undo_failed"} and item.get("independent_version") not in {1, independent_history.CURRENT_VERSION}:
+        if item["event"] in {"applied", "undo_planned", "undo_failed"} and item.get("independent_version") not in independent_history.SUPPORTED_VERSIONS:
             eligible.append(item)
             continue
         moved = output_dir / item["category"] / item["new_name"]
         original = input_dir / item["old_name"]
         moved_matches = (
             moved.is_file() and not moved.is_symlink()
+            and (not item.get("file_id") or independent_history._matches(moved, item))
             and sha256(moved) == item["sha256"]
         )
-        if moved_matches and item.get("file_id"):
-            try:
-                moved_matches = independent_history._identity(moved)[0] == item["file_id"]
-            except (OSError, RuntimeError):
-                moved_matches = False
         original_absent = not original.exists() and not original.is_symlink()
         same_file = (
             moved_matches and original.is_file() and not original.is_symlink()
@@ -759,10 +831,7 @@ def undo(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY, operation_id=None)
             and not moved.exists() and not moved.is_symlink()
         )
         if reverse_completed and item.get("file_id"):
-            try:
-                reverse_completed = independent_history._identity(original)[0] == item["file_id"]
-            except (OSError, RuntimeError):
-                reverse_completed = False
+            reverse_completed = independent_history._matches(original, item)
         if (moved_matches and (original_absent or same_file)) or reverse_completed:
             eligible.append(item)
     if operation_id and operation_id != "latest":
@@ -777,7 +846,7 @@ def undo(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY, operation_id=None)
     digest = item["sha256"]
     recovery_state = (
         {"name_is_renamed": False, "is_categorized": False}
-        if item.get("independent_version") in {1, independent_history.CURRENT_VERSION} else {}
+        if item.get("independent_version") in independent_history.SUPPORTED_VERSIONS else {}
     )
     if target.exists() or target.is_symlink():
         # Recover if the reverse hard-link move completed just before a crash.
@@ -787,7 +856,7 @@ def undo(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY, operation_id=None)
             and target.is_file() and not target.is_symlink()
             and os.path.samefile(source, target)
             and sha256(target) == digest
-            and (not item.get("file_id") or independent_history._identity(target)[0] == item["file_id"])
+            and (not item.get("file_id") or independent_history._matches(target, item))
         ):
             source.unlink()
             append_event(journal, item["id"], "undone", **recovery_state)
@@ -797,7 +866,7 @@ def undo(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY, operation_id=None)
             item.get("event") in {"undo_planned", "undo_failed"}
             and target.is_file() and not target.is_symlink()
             and sha256(target) == digest
-            and (not item.get("file_id") or independent_history._identity(target)[0] == item["file_id"])
+            and (not item.get("file_id") or independent_history._matches(target, item))
             and not source.exists() and not source.is_symlink()
         ):
             append_event(journal, item["id"], "undone", **recovery_state)
@@ -809,7 +878,7 @@ def undo(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY, operation_id=None)
             and target.is_file() and not target.is_symlink()
             and os.path.samefile(source, target)
             and sha256(target) == digest
-            and (not item.get("file_id") or independent_history._identity(target)[0] == item["file_id"])
+            and (not item.get("file_id") or independent_history._matches(target, item))
         ):
             source.unlink()
             append_event(journal, item["id"], "undone", **recovery_state)
@@ -820,12 +889,18 @@ def undo(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY, operation_id=None)
     if source.is_symlink() or not source.is_file():
         print(f"Отмена невозможна: перемещённый файл не найден: {source}")
         return False
-    if sha256(source) != digest:
+    if sha256(source) != digest or (
+        item.get("file_id") and not independent_history._matches(source, item)
+    ):
         print(f"Отмена невозможна: хеш файла не совпадает: {source.name}")
         return False
     append_event(journal, item["id"], "undo_planned")
     try:
-        move_without_overwrite(source, target, digest, expected_file_id=item.get("file_id"))
+        expected_runtime_id = (
+            independent_history._verified_runtime_file_id(source, item)
+            if item.get("file_id") else None
+        )
+        move_without_overwrite(source, target, digest, expected_file_id=expected_runtime_id)
         append_event(journal, item["id"], "undone", **recovery_state)
         print(f"Отменено: {source.name} → Downloads/{target.name}")
         return True
@@ -836,6 +911,22 @@ def undo(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY, operation_id=None)
 
 
 def _execute_cli(args, parser):
+    if args.existing_preview:
+        print(json.dumps({"files": existing_preview()}, ensure_ascii=False))
+        return 0
+    if args.existing_file is not None:
+        try:
+            confirmed = json.loads(args.existing_file)
+        except (ValueError, TypeError) as error:
+            raise RuntimeError("Некорректное подтверждение файла") from error
+        if not isinstance(confirmed, dict):
+            raise RuntimeError("Некорректное подтверждение файла")
+        name = confirmed.get("name")
+        if (not isinstance(name, str) or not name or name in {".", ".."}
+                or Path(name).name != name or "/" in name or "\\" in name):
+            raise RuntimeError("Недопустимое имя исходного файла")
+        return 0 if sort_file(INPUT / name, confirmed=confirmed,
+                              expected_file_id=confirmed.get("file_id")) is not None else 1
     if args.file is not None:
         name = args.file
         if (
@@ -869,7 +960,9 @@ def _execute_cli(args, parser):
             sys.modules[__name__], INPUT, HISTORY, set(MANAGED_CATEGORIES), operation_id, requested_name
         ))
     elif args.history:
-        print(json.dumps({"operations": operation_history()}, ensure_ascii=False))
+        print(json.dumps({"operations": operation_history(recover_pending=False)}, ensure_ascii=False))
+    elif args.recover_history:
+        print(json.dumps({"operations": operation_history(recover_pending=True)}, ensure_ascii=False))
     elif args.clear_history:
         clear_history()
         print("История очищена.")
@@ -883,6 +976,8 @@ def _execute_cli(args, parser):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Безопасная сортировка файлов из Downloads в Smart Downloads.")
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--existing-preview", action="store_true", help="Read-only JSON consent snapshot")
+    modes.add_argument("--existing-file", metavar="JSON", help="Sort one explicitly confirmed snapshot")
     modes.add_argument("--preview", action="store_true", help="Показать план без перемещений (по умолчанию)")
     modes.add_argument("--apply", action="store_true", help="Переместить файлы в Smart Downloads и записать журнал")
     modes.add_argument("--file", metavar="FILENAME", help="Отсортировать один файл из Downloads")
@@ -891,22 +986,25 @@ def main(argv=None):
     modes.add_argument("--independent-toggle", nargs=2, metavar=("OPERATION_ID", "AXIS"), help="Переключить имя или расположение в безопасной истории")
     modes.add_argument("--independent-rename", nargs=2, metavar=("OPERATION_ID", "NAME"), help="Задать ручное имя для записи с неизменённым именем")
     modes.add_argument("--history", action="store_true", help="Показать журнал операций в формате JSON")
+    modes.add_argument("--recover-history", action="store_true", help="Восстановить незавершённые операции и показать журнал")
     modes.add_argument("--clear-history", action="store_true", help="Скрыть старые операции из истории, не меняя файлы")
     modes.add_argument("--pending", action="store_true", help="Показать staging-файлы и предложения для ручного решения")
     args = parser.parse_args(argv)
 
-    # History reads can recover an interrupted independent operation.
+    # History reads are coordinated but read-only; recovery requires an explicit mode.
     requires_coordination = any((
+        args.existing_file is not None,
         args.file is not None,
         args.apply,
         args.undo is not None,
         args.independent_toggle is not None,
         args.independent_rename is not None,
         args.history,
+        args.recover_history,
         args.clear_history,
     ))
     if requires_coordination:
-        with engine_operation_lock(LAB):
+        with engine_operation_lock(LAB, exclusive=not args.history):
             return _execute_cli(args, parser)
     return _execute_cli(args, parser)
 

@@ -153,7 +153,7 @@ def _move_without_overwrite(source, target, expected_hash):
         os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | nofollow,
     )
     descriptor = None
-    staged_name = f".tactra-rename-{uuid.uuid4().hex}.pending"
+    staged_name = f".silowell-rename-{uuid.uuid4().hex}.pending"
     try:
         descriptor = os.open(source.name, os.O_RDONLY | nofollow, dir_fd=directory_fd)
         opened = os.fstat(descriptor)

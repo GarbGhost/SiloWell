@@ -210,6 +210,9 @@ struct AppsPackageManagerReader: Sendable {
                 }
             }
         }
+        // Malformed/duplicate manager identities must not reach the unique-key
+        // dictionaries used when linking Casks to applications.
+        guard Set(items.map(\.id)).count == items.count else { return nil }
         return (items, caskIDs.filter { !$0.value.isEmpty }, caskApps.filter { !$0.value.isEmpty })
     }
 

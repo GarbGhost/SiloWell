@@ -265,13 +265,28 @@ struct SiloWellApp: App {
             let support = FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Library/Application Support", isDirectory: true)
             let roots = DownloadsStorageBootstrap.storageRoots(applicationSupport: support)
+            let backupRoot = roots.silowell.deletingLastPathComponent()
+                .appendingPathComponent("DownloadsAutomation-PreCutoverBackup", isDirectory: true)
+            let preparationRecordURL = roots.silowell.deletingLastPathComponent()
+                .appendingPathComponent("DownloadsMigrationCutover/Prepared.json")
             let safetyGate = ProductionDownloadsMigrationSafetyGate(instanceLease: instanceLease)
             let bootstrap = DownloadsStorageBootstrap(instanceLease: instanceLease)
             switch bootstrap.resolve(
                 legacyRoot: roots.legacy,
                 silowellRoot: roots.silowell,
                 intent: configuration.requestsDownloadsStorageCutover ? .controlledCutover : .ordinaryLaunch,
-                safetyGate: safetyGate
+                safetyGate: safetyGate,
+                sourceComparison: {
+                    guard let bootSession = try? OfflineDownloadsCutoverCommand.systemBootSession() else {
+                        return .strict
+                    }
+                    return OfflineDownloadsCutoverCoordinator.sourceComparisonForOrdinaryLaunch(
+                        roots: roots,
+                        backupRoot: backupRoot,
+                        preparationRecordURL: preparationRecordURL,
+                        currentBootSession: bootSession
+                    )
+                }
             ) {
             case .selected(let directory):
                 selectedRegularDataDirectory = directory
@@ -352,6 +367,16 @@ struct SiloWellApp: App {
                 .preferredColorScheme(appearanceSettings.appearanceMode.colorScheme)
         }
         .defaultSize(width: 920, height: 700)
+        Window(SiloWellLocalization.text("existing.title", locale: languageSettings.locale), id: "existing-downloads") {
+            if let context = appState.context, let watcher = appState.activeWatcher {
+                ExistingDownloadsView(context: context, watcher: watcher)
+                    .environment(\.locale, languageSettings.locale)
+                    .tint(appearanceSettings.palette.primary)
+                    .preferredColorScheme(appearanceSettings.appearanceMode.colorScheme)
+            }
+        }
+        .defaultSize(width: 760, height: 580)
+
     }
 }
 
@@ -394,6 +419,7 @@ struct SiloWellMenuContent: View {
         }
         .padding(18)
         .frame(width: 360, alignment: .leading)
+        .modifier(OptionalExistingDownloadsOffer(watcher: watcher))
         .environment(\.colorScheme, menuColorScheme)
         .environment(\.locale, languageSettings.locale)
         .tint(menuAccent)

@@ -38,6 +38,9 @@ struct DownloadsRuntimeContext {
         if configuration.isIsolatedTest {
             return try isolatedTest(projectRoot: configuration.projectRoot, sorterScript: script)
         }
+        guard let regularDataDirectory else {
+            throw ContextError.regularStorageUnavailable
+        }
         return regular(projectRoot: configuration.projectRoot, sorterScript: script,
                        dataDirectory: regularDataDirectory)
     }
@@ -63,19 +66,16 @@ struct DownloadsRuntimeContext {
         sorterScript: URL? = nil,
         bundleResourcesDirectory: URL? = Bundle.main.resourceURL,
         downloadsDirectory: URL? = nil,
-        dataDirectory: URL? = nil,
+        dataDirectory: URL,
         temporaryDirectory: URL? = nil
     ) -> DownloadsRuntimeContext {
         let project = projectRoot.standardizedFileURL
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let support = home.appendingPathComponent(
-            "Library/Application Support/Tactra/DownloadsAutomation", isDirectory: true
-        )
         return DownloadsRuntimeContext(
             mode: .regular,
             projectRoot: project,
             downloadsDirectory: downloadsDirectory ?? home.appendingPathComponent("Downloads", isDirectory: true),
-            dataDirectory: dataDirectory ?? support,
+            dataDirectory: dataDirectory,
             temporaryDirectory: temporaryDirectory ?? FileManager.default.temporaryDirectory,
             sorterScript: sorterScript
                 ?? bundleResourcesDirectory.map { $0.appendingPathComponent("Engine/sort.py") }
@@ -155,10 +155,12 @@ struct DownloadsRuntimeContext {
     enum ContextError: LocalizedError {
         case unsafePath(String)
         case engineUnavailable
+        case regularStorageUnavailable
         var errorDescription: String? {
             switch self {
             case .unsafePath(let path): return "Отказано: путь тестовой песочницы небезопасен: \(path)"
             case .engineUnavailable: return "В приложении SiloWell отсутствует встроенный Python Engine или его ресурсы. Переустановите приложение из проверенной сборки."
+            case .regularStorageUnavailable: return "Отказано: безопасное хранилище Downloads не выбрано."
             }
         }
     }

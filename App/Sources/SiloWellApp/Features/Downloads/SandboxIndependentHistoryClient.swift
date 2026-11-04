@@ -126,7 +126,7 @@ struct SandboxIndependentHistoryClient {
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
         environment["TMPDIR"] = context.temporaryDirectory.path
-        environment["TACTRA_UNDOREDO_SANDBOX_ROOT"] = runtime.path
+        environment["SILOWELL_UNDOREDO_SANDBOX_ROOT"] = runtime.path
         process.environment = environment
         let output = Pipe()
         process.standardOutput = output
