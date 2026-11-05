@@ -3,39 +3,59 @@ import Foundation
 /// A read-only recovery preview derived from an imported backup comparison.
 /// Commands are data for display/copy only; this type never launches a process.
 struct AppsRestorePlanRow: Identifiable, Equatable, Sendable {
-    let id: Int
     let comparison: AppsBackupComparison
-    let command: String?
-    let selectableByDefault: Bool
-    let requiresVersionReview: Bool
+    var relatedComparisons: [AppsBackupComparison] = []
+    let package: AppsRestorePackage?
+
+    var id: Int { comparison.id }
+    var comparisons: [AppsBackupComparison] { [comparison] + relatedComparisons }
+    var command: String? { package?.command }
+    var selectableByDefault: Bool { package != nil }
+    var requiresVersionReview: Bool { comparisons.contains { $0.entry.version == "—" } }
+}
+
+/// Only an explicit, validated manager identity can join multiple backup rows.
+struct AppsRestorePackage: Hashable, Sendable {
+    let kind: AppsInventoryKind
+    let identifier: String
+
+    var command: String {
+        kind == .homebrewCask ? "brew install --cask \(identifier)" : "brew install \(identifier)"
+    }
 }
 
 enum AppsRestorePlanner {
     static func rows(from comparisons: [AppsBackupComparison]) -> [AppsRestorePlanRow] {
-        comparisons.map { comparison in
-            let command = comparison.status == .missing ? command(for: comparison.entry) : nil
-            return AppsRestorePlanRow(
-                id: comparison.id,
-                comparison: comparison,
-                command: command,
-                selectableByDefault: command != nil,
-                requiresVersionReview: comparison.entry.version == "—"
-            )
+        var result: [AppsRestorePlanRow] = []
+        var indexByPackage: [AppsRestorePackage: Int] = [:]
+        for comparison in comparisons {
+            let package = comparison.status == .missing ? package(for: comparison.entry) : nil
+            if let package, let index = indexByPackage[package] {
+                result[index].relatedComparisons.append(comparison)
+            } else {
+                if let package { indexByPackage[package] = result.count }
+                result.append(AppsRestorePlanRow(comparison: comparison, package: package))
+            }
         }
+        return result
     }
 
     static func command(for entry: AppsBackupEntry) -> String? {
+        package(for: entry)?.command
+    }
+
+    private static func package(for entry: AppsBackupEntry) -> AppsRestorePackage? {
         guard let kind = entry.installationManager ?? entry.kind,
               let identifier = entry.managerIdentifier else { return nil }
         switch kind {
         case .homebrewFormula:
             guard validHomebrewToken(identifier) else { return nil }
-            return "brew install \(identifier)"
+            return AppsRestorePackage(kind: kind, identifier: identifier)
         case .homebrewCask:
             let token = identifier.hasPrefix("homebrew:cask:")
                 ? String(identifier.dropFirst("homebrew:cask:".count)) : identifier
             guard validHomebrewToken(token) else { return nil }
-            return "brew install --cask \(token)"
+            return AppsRestorePackage(kind: kind, identifier: token)
         case .npmGlobal:
             return nil
         case .macOSApplication:
@@ -44,17 +64,17 @@ enum AppsRestorePlanner {
     }
 
     static func brewfilePreview(for comparisons: [AppsBackupComparison], taps: [String]) -> String? {
-        let missing = comparisons.filter { $0.status == .missing }
-        let formulae = missing.compactMap { row -> String? in
-            guard row.entry.kind == .homebrewFormula, let token = row.entry.managerIdentifier,
-                  validHomebrewToken(token) else { return nil }
-            return token
-        }.sorted()
-        let casks = missing.compactMap { row -> String? in
-            guard row.entry.kind == .homebrewCask, let raw = row.entry.managerIdentifier else { return nil }
-            let token = raw.hasPrefix("homebrew:cask:") ? String(raw.dropFirst("homebrew:cask:".count)) : raw
-            return validHomebrewToken(token) ? token : nil
-        }.sorted()
+        brewfilePreview(forPlan: rows(from: comparisons), taps: taps)
+    }
+
+    static func commands(for rows: [AppsRestorePlanRow], selectedIDs: Set<Int>) -> [String] {
+        rows.filter { selectedIDs.contains($0.id) }.compactMap(\.command)
+    }
+
+    static func brewfilePreview(forPlan rows: [AppsRestorePlanRow], taps: [String]) -> String? {
+        let packages = rows.compactMap(\.package)
+        let formulae = packages.filter { $0.kind == .homebrewFormula }.map(\.identifier).sorted()
+        let casks = packages.filter { $0.kind == .homebrewCask }.map(\.identifier).sorted()
         guard !formulae.isEmpty || !casks.isEmpty else { return nil }
         let allTokens = formulae + casks
         let requiredTaps = taps.filter { tap in

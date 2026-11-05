@@ -33,8 +33,9 @@ struct HomebrewInstallationChecker: Sendable {
     }
 
     func check() -> HomebrewCheckResult {
-        let discovered = candidatesWithRoots()
-        guard !discovered.isEmpty else { return .missing }
+        let discovery = candidatesWithRoots()
+        let discovered = discovery.candidates
+        guard !discovered.isEmpty else { return discovery.incomplete ? .broken : .missing }
         guard let candidate = discovered.first(where: { Self.isSafeExecutable($0.executableURL, within: $0.trustedRoot) }) else {
             return .broken
         }
@@ -45,15 +46,16 @@ struct HomebrewInstallationChecker: Sendable {
 
     func candidates() -> [URL] {
         candidatesWithRoots()
+            .candidates
             .filter { Self.isSafeExecutable($0.executableURL, within: $0.trustedRoot) }
             .map(\.commandURL)
     }
 
     func candidatePaths() -> [URL] {
-        candidatesWithRoots().map(\.commandURL)
+        candidatesWithRoots().candidates.map(\.commandURL)
     }
 
-    private func candidatesWithRoots() -> [Candidate] {
+    private func candidatesWithRoots() -> (candidates: [Candidate], incomplete: Bool) {
         var entries = fixedPaths.map { path -> (URL, URL) in
             let url = URL(fileURLWithPath: path).standardizedFileURL
             return (url, Self.fixedPathTrustedRoot(for: url))
@@ -66,12 +68,19 @@ struct HomebrewInstallationChecker: Sendable {
             })
         }
         var seen = Set<String>()
-        return entries.compactMap { url, root in
+        var incomplete = false
+        let candidates: [Candidate] = entries.compactMap { url, root in
             var info = stat()
-            guard seen.insert(url.path).inserted, lstat(url.path, &info) == 0 else { return nil }
+            guard seen.insert(url.path).inserted else { return nil }
+            guard lstat(url.path, &info) == 0 else {
+                // Access/IO errors cannot prove that Homebrew is absent.
+                if errno != ENOENT && errno != ENOTDIR { incomplete = true }
+                return nil
+            }
             return Candidate(commandURL: url, executableURL: url.resolvingSymlinksInPath().standardizedFileURL,
                              trustedRoot: root)
         }
+        return (candidates, incomplete)
     }
 
     private static func trustedRoot(for url: URL) -> URL {

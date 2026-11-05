@@ -522,6 +522,10 @@
 "apps.backup.readOnlyHint" = "Только чтение и сравнение. Установка не выполняется.";
 "apps.backup.closeComparison" = "Закрыть сравнение";
 "apps.restore.previewOnly" = "Только предварительный план · установка не выполняется";
+"apps.restore.homebrew.checking" = "Проверяется готовность Homebrew… Команды можно скопировать.";
+"apps.restore.homebrew.ready" = "Homebrew установлен и доступен. Подготовленные команды можно выполнить вручную в Terminal.";
+"apps.restore.homebrew.missing" = "Homebrew не обнаружен. Перед выполнением подготовленных команд потребуется установить Homebrew самостоятельно. Команды можно скопировать сейчас.";
+"apps.restore.homebrew.unknown" = "Не удалось достоверно определить готовность Homebrew. Это не означает, что он отсутствует. Проверьте его состояние перед выполнением команд; копирование доступно.";
 "apps.restore.copySelected" = "Скопировать выбранные команды";
 "apps.restore.planTitle" = "План восстановления (только копирование)";
 "apps.restore.brewfilePreview" = "Предпросмотр безопасных инструкций Brewfile";
@@ -529,6 +533,14 @@
 "apps.restore.versionUnknown" = "Сохранённая версия неизвестна; перед восстановлением проверьте совместимость.";
 "apps.restore.versionWarning" = "Команда установит текущую версию пакета; проверьте совместимость с сохранённой версией %@.";
 "apps.restore.manualSource" = "Найдите официальный источник и проверьте его вручную. Команда установки не предлагается.";
+"apps.restore.source.unknown" = "Источник не определён";
+"apps.restore.source.website" = "Официальный сайт — открыть";
+"apps.restore.source.appStore" = "Mac App Store — открыть";
+"apps.restore.source.github" = "GitHub Releases — открыть";
+"apps.restore.source.homebrew" = "Homebrew — открыть сведения об альтернативном источнике";
+"apps.restore.source.alternatives" = "Проверенные варианты источника:";
+"apps.restore.source.checkedOn" = "Запись каталога проверена:";
+"apps.restore.source.catalogNotice" = "Источник сопоставлен по Bundle ID из резервного списка; это не проверка подлинности приложения. Доступность ссылки, установщик и сохранённая версия сейчас не проверяются.";
 "apps.cask.receipt.verified" = "receipt подтверждён";
 "apps.cask.receipt.unverified" = "источник не проверен";
 "apps.cask.receipt.stale" = "версия receipt не совпадает";

@@ -1,6 +1,39 @@
 import SwiftUI
 import AppKit
 
+/// Availability is independent of any automatic-installation backend.
+enum AppsRestoreHomebrewReadiness: Equatable {
+    case checking, ready(version: String, path: String), missing, unknown
+
+    static func forPlan(_ rows: [AppsRestorePlanRow], state: HomebrewWorkflowState) -> Self? {
+        guard rows.contains(where: { $0.package != nil }) else { return nil }
+        switch state {
+        case let .installed(version, path): return .ready(version: version, path: path)
+        case .missing: return .missing
+        case .checking, .installing: return .checking
+        case .broken, .installFailed: return .unknown
+        }
+    }
+
+    var localizationKey: String {
+        switch self {
+        case .checking: "apps.restore.homebrew.checking"
+        case .ready: "apps.restore.homebrew.ready"
+        case .missing: "apps.restore.homebrew.missing"
+        case .unknown: "apps.restore.homebrew.unknown"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .checking: "clock"
+        case .ready: "checkmark.circle"
+        case .missing: "info.circle"
+        case .unknown: "questionmark.circle"
+        }
+    }
+}
+
 struct AppsBackupResultsView: View {
     @Environment(\.locale) private var locale
     @State private var installedExpanded = false
@@ -9,6 +42,7 @@ struct AppsBackupResultsView: View {
     let fileName: String
     let items: [AppsInventoryItem]
     var issues: [AppsInventoryIssue] = []
+    @ObservedObject var homebrewCoordinator: HomebrewInstallationCoordinator
     let onClose: () -> Void
 
     var body: some View {
@@ -61,7 +95,16 @@ struct AppsBackupResultsView: View {
                         if !missing.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(SiloWellLocalization.text("apps.restore.planTitle", locale: locale)).font(.headline)
-                                if let brewfile = AppsRestorePlanner.brewfilePreview(for: rows, taps: document.taps ?? []) {
+                                if let readiness = AppsRestoreHomebrewReadiness.forPlan(planRows, state: homebrewCoordinator.state) {
+                                    Label(SiloWellLocalization.text(readiness.localizationKey, locale: locale), systemImage: readiness.symbol)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .accessibilityIdentifier("apps.restore.homebrew.readiness")
+                                    if case let .ready(version, path) = readiness {
+                                        Text("\(version) · \(path)").font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
+                                    }
+                                }
+                                if let brewfile = AppsRestorePlanner.brewfilePreview(forPlan: planRows, taps: document.taps ?? []) {
                                     DisclosureGroup(SiloWellLocalization.text("apps.restore.brewfilePreview", locale: locale)) {
                                         Text(brewfile).font(.caption.monospaced()).textSelection(.enabled)
                                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -97,7 +140,10 @@ struct AppsBackupResultsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(16)
         .background(.regularMaterial)
-        .onAppear { resetRestoreSelection(planRows) }
+        .onAppear {
+            resetRestoreSelection(planRows)
+            if planRows.contains(where: { $0.package != nil }) { homebrewCoordinator.refresh() }
+        }
         .onChange(of: fileName) { _ in resetRestoreSelection(planRows) }
     }
 
@@ -115,23 +161,50 @@ struct AppsBackupResultsView: View {
                     .accessibilityLabel(SiloWellLocalization.text("apps.backup.status.review", locale: locale))
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(row.comparison.entry.name).font(.caption.weight(.medium))
+                ForEach(row.comparisons) { comparison in
+                    Text(comparison.entry.name).font(.caption.weight(.medium))
+                }
                 if let command = row.command {
                     Text(command).font(.caption.monospaced()).textSelection(.enabled)
-                    if row.requiresVersionReview {
-                        Text(SiloWellLocalization.text("apps.restore.versionUnknown", locale: locale))
-                            .font(.caption2).foregroundStyle(.orange)
-                    } else {
-                        Text(String(format: SiloWellLocalization.text("apps.restore.versionWarning", locale: locale), row.comparison.entry.version))
-                            .font(.caption2).foregroundStyle(.secondary)
+                    ForEach(row.comparisons) { comparison in
+                        if comparison.entry.version == "—" {
+                            Text(SiloWellLocalization.text("apps.restore.versionUnknown", locale: locale))
+                                .font(.caption2).foregroundStyle(.orange)
+                        } else {
+                            Text(String(format: SiloWellLocalization.text("apps.restore.versionWarning", locale: locale), comparison.entry.version))
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
                 } else {
-                    Text(SiloWellLocalization.text("apps.restore.manualSource", locale: locale))
-                        .font(.caption).foregroundStyle(.secondary)
+                    restoreSources(for: row.comparison)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func restoreSources(for comparison: AppsBackupComparison) -> some View {
+        if let record = AppsRestoreSources.builtIn.resolve(comparison) {
+            Text("\(record.application) · \(record.developer)").font(.caption).foregroundStyle(.secondary)
+            if record.sources.count > 1 {
+                Text(SiloWellLocalization.text("apps.restore.source.alternatives", locale: locale))
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            ForEach(Array(record.sources.enumerated()), id: \.offset) { _, source in
+                // Link performs no work until the user explicitly activates it.
+                Link(SiloWellLocalization.text(source.target.localizationKey, locale: locale), destination: source.url)
+                    .font(.caption).help(source.url.absoluteString)
+            }
+            HStack(spacing: 4) {
+                Text(SiloWellLocalization.text("apps.restore.source.checkedOn", locale: locale))
+                Text(record.checkedOn, style: .date)
+            }.font(.caption2).foregroundStyle(.secondary)
+            Text(SiloWellLocalization.text("apps.restore.source.catalogNotice", locale: locale))
+                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(SiloWellLocalization.text("apps.restore.source.unknown", locale: locale))
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     private func resetRestoreSelection(_ rows: [AppsRestorePlanRow]) {
@@ -139,7 +212,7 @@ struct AppsBackupResultsView: View {
     }
 
     private func copySelectedCommands(_ rows: [AppsRestorePlanRow]) {
-        let commands = rows.filter { selectedRestoreIDs.contains($0.id) }.compactMap(\.command)
+        let commands = AppsRestorePlanner.commands(for: rows, selectedIDs: selectedRestoreIDs)
         guard !commands.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(commands.joined(separator: "\n"), forType: .string)

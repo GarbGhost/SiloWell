@@ -43,7 +43,7 @@ struct AppsView: View {
         syntheticHomebrewBackend = syntheticBackend
         _homebrewCoordinator = StateObject(wrappedValue: HomebrewInstallationCoordinator(
             backend: isAppsSyntheticReview ? syntheticBackend : UnavailableHomebrewInstallationBackend(),
-            checker: isAppsSyntheticReview
+            checker: isTestMode || isAppsSyntheticReview
                 ? { await syntheticBackend.check() }
                 : {
                     let checker = HomebrewInstallationChecker()
@@ -136,6 +136,7 @@ struct AppsView: View {
                 fileName: imported.fileName,
                 items: inventory.items,
                 issues: inventory.issues,
+                homebrewCoordinator: homebrewCoordinator,
                 onClose: { comparisonState.close() }
             )
             .frame(minWidth: 660, minHeight: 500)

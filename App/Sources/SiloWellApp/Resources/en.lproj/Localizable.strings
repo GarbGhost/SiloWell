@@ -522,6 +522,10 @@
 "apps.backup.readOnlyHint" = "Read-only comparison. Nothing will be installed.";
 "apps.backup.closeComparison" = "Close comparison";
 "apps.restore.previewOnly" = "Preview only · nothing will be installed";
+"apps.restore.homebrew.checking" = "Checking Homebrew readiness… Commands can still be copied.";
+"apps.restore.homebrew.ready" = "Homebrew is installed and available. Run the prepared commands manually in Terminal.";
+"apps.restore.homebrew.missing" = "Homebrew was not found. Install it yourself before running the prepared commands. You can copy the commands now.";
+"apps.restore.homebrew.unknown" = "Homebrew readiness could not be determined reliably. This does not mean it is missing. Check its status before running commands; copying remains available.";
 "apps.restore.copySelected" = "Copy selected commands";
 "apps.restore.planTitle" = "Recovery plan (copy only)";
 "apps.restore.brewfilePreview" = "Preview safe Brewfile instructions";
@@ -529,6 +533,14 @@
 "apps.restore.versionUnknown" = "Saved version is unknown; check compatibility before restoring.";
 "apps.restore.versionWarning" = "This command installs the current package version; check compatibility with saved version %@.";
 "apps.restore.manualSource" = "Find the official source and verify it manually. No install command is available.";
+"apps.restore.source.unknown" = "Source not determined";
+"apps.restore.source.website" = "Official website — open";
+"apps.restore.source.appStore" = "Mac App Store — open";
+"apps.restore.source.github" = "GitHub Releases — open";
+"apps.restore.source.homebrew" = "Homebrew — view alternative source information";
+"apps.restore.source.alternatives" = "Reviewed source alternatives:";
+"apps.restore.source.checkedOn" = "Catalog entry reviewed:";
+"apps.restore.source.catalogNotice" = "Source matched by the backup's Bundle ID; this does not authenticate the application. Link availability, the installer and the saved version are not checked now.";
 "apps.cask.receipt.verified" = "receipt verified";
 "apps.cask.receipt.unverified" = "source unverified";
 "apps.cask.receipt.stale" = "receipt version mismatch";
