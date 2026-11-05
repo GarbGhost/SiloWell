@@ -204,6 +204,10 @@ struct AppsBackupResultsView: View {
         } else {
             Text(SiloWellLocalization.text("apps.restore.source.unknown", locale: locale))
                 .font(.caption).foregroundStyle(.secondary)
+            if AppsAppStoreSearch.eligible(comparison) {
+                AppsAppStoreSearchView(bundleID: comparison.entry.bundleIdentifier!, name: comparison.entry.name)
+                    .id("\(comparison.entry.bundleIdentifier ?? "")|\(comparison.entry.name)")
+            }
         }
     }
 
@@ -308,5 +312,40 @@ struct AppsBackupResultsView: View {
                           SiloWellLocalization.text(manager.managerTitleKey, locale: locale), managerIdentifier)
         }
         return SiloWellLocalization.text("apps.backup.noID", locale: locale)
+    }
+}
+
+/// Transient per-row state; opening the comparison never starts a request.
+private struct AppsAppStoreSearchView: View {
+    @Environment(\.locale) private var locale
+    let bundleID: String
+    let name: String
+    @State private var searching = false
+    @State private var outcome: AppsAppStoreSearch.Outcome?
+    @State private var searchTask: Task<Void, Never>?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Button(SiloWellLocalization.text(searching ? "apps.store.searching" : "apps.store.search", locale: locale)) {
+                searching = true
+                outcome = nil
+                searchTask = Task { @MainActor in
+                    let result = await AppsAppStoreSearch().search(bundleID: bundleID, name: name)
+                    guard !Task.isCancelled else { return }
+                    outcome = result
+                    searching = false
+                }
+            }.disabled(searching).font(.caption)
+            Text(SiloWellLocalization.text("apps.store.notice", locale: locale))
+                .font(.caption2).foregroundStyle(.secondary)
+            if let outcome {
+                Text(SiloWellLocalization.text(outcome.localizationKey, locale: locale))
+                    .font(.caption2).foregroundStyle(.secondary)
+                if case let .found(url) = outcome {
+                    Link(SiloWellLocalization.text("apps.restore.source.appStore", locale: locale), destination: url)
+                        .font(.caption).help(url.absoluteString)
+                }
+            }
+        }.onDisappear { searchTask?.cancel(); searching = false }
     }
 }

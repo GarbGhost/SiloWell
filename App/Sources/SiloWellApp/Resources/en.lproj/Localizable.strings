@@ -629,3 +629,11 @@
 "Недопустимое имя исходного файла" = "Invalid source filename";
 "Некорректное подтверждение файла" = "Invalid file confirmation";
 "engine.destinationOccupied" = "The name “%@” is already occupied. Nothing was overwritten. Choose Rename… and enter another available name.";
+
+"apps.store.search" = "Find in Mac App Store";
+"apps.store.searching" = "Searching Mac App Store…";
+"apps.store.notice" = "On click, the app name is sent to Apple’s iTunes Search API (US store). Results are not part of the reviewed catalog.";
+"apps.store.found" = "Apple API result: exact Bundle ID matched. This does not authenticate the backup or verify installer compatibility.";
+"apps.store.notFound" = "No results in the US store. The app may be unavailable in this region or absent from search.";
+"apps.store.mismatch" = "No unambiguous macOS result with the exact Bundle ID. No link is offered.";
+"apps.store.unavailable" = "Search could not be verified. The API may be unavailable or returned an invalid response. Try again later.";
