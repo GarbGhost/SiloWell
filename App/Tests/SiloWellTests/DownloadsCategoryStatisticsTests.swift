@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import XCTest
 @testable import SiloWellApp
 
@@ -68,6 +69,34 @@ final class DownloadsCategoryStatisticsTests: XCTestCase {
         XCTAssertEqual(Set(statistics.keys), Set(DownloadsCategory.managed.map(\.name)))
         XCTAssertTrue(statistics.values.allSatisfy { $0.fileCount == 0 && $0.totalBytes == 0 })
         XCTAssertTrue(statistics.values.allSatisfy { $0.summary == "0 файлов · 0 Б" })
+    }
+
+    func testProgramsCountValidAppBundlesButNotOrdinaryOrSymlinkDirectories() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "category-statistics-apps")
+        let programs = root.appendingPathComponent("Программы", isDirectory: true)
+        try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: false)
+        let app = programs.appendingPathComponent("Synthetic.app", isDirectory: true)
+        let contents = app.appendingPathComponent("Contents", isDirectory: true)
+        let macOS = contents.appendingPathComponent("MacOS", isDirectory: true)
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        let info: [String: Any] = ["CFBundlePackageType": "APPL", "CFBundleExecutable": "Fixture"]
+        let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try plist.write(to: contents.appendingPathComponent("Info.plist"))
+        let executable = macOS.appendingPathComponent("Fixture")
+        try Data(repeating: 1, count: 5).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        try Data(repeating: 2, count: 11).write(to: app.appendingPathComponent("payload"))
+        let payloadLink = contents.appendingPathComponent("payload-link")
+        let linkResult = "payload".withCString { target in payloadLink.path.withCString { symlink(target, $0) } }
+        XCTAssertEqual(linkResult, 0)
+        let ordinary = programs.appendingPathComponent("folder.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: ordinary, withIntermediateDirectories: false)
+        let link = programs.appendingPathComponent("linked.app", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: app)
+
+        let statistics = DownloadsCategoryStatistics.statistics(root: root, category: DownloadsCategory(name: "Программы"))
+        XCTAssertEqual(statistics.fileCount, 1)
+        XCTAssertEqual(statistics.totalBytes, Int64(plist.count + 16))
     }
 
     func testFileSizesUseDecimalFinderUnitsAndRussianFormatting() {

@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
@@ -47,6 +48,16 @@ class IndependentHistoryIntegrationTests(unittest.TestCase):
         self.assertIsNotNone(target)
         row = read_operations(self.journal)[next(iter(read_operations(self.journal)))]
         return row, target, payload
+
+    def run_sorter(self, *arguments):
+        environment = os.environ.copy()
+        environment["SMART_DOWNLOADS_DOWNLOADS"] = str(self.root)
+        environment["SMART_DOWNLOADS_DATA"] = str(self.data)
+        environment["PYTHONDONTWRITEBYTECODE"] = "1"
+        return subprocess.run(
+            [sys.executable, "-B", str(ENGINE / "sort.py"), *arguments],
+            env=environment, capture_output=True, text=True, timeout=15,
+        )
 
     def toggle(self, row, axis):
         return independent.toggle(sorter, self.root, self.journal, self.categories, row["id"], axis)
@@ -156,7 +167,13 @@ class IndependentHistoryIntegrationTests(unittest.TestCase):
         self.assertFalse(self.current_row(row["id"])["name_is_renamed"])
         self.assertFalse(self.current_row(row["id"])["is_categorized"])
         journal_size = self.journal.stat().st_size
-        self.assertIsNone(sorter.sort_file(downloads_original, self.journal, wait_for_stability=False))
+        self.assertIs(sorter.sort_file(downloads_original, self.journal, wait_for_stability=False),
+                       sorter.SortOutcome.SKIPPED_MANUALLY_RETURNED)
+        cli_skip = self.run_sorter("--file", downloads_original.name)
+        self.assertNotEqual(cli_skip.returncode, 0, "The CLI must keep refusing the automatic retry.")
+        self.assertIn("Повторная сортировка пропущена", cli_skip.stdout)
+        self.assertTrue(downloads_original.is_file())
+        self.assertEqual(self.journal.stat().st_size, journal_size)
         self.assertTrue(sorter.apply(self.root, self.root, self.journal))
         self.assertEqual(downloads_original.read_bytes(), payload)
         self.assertEqual(self.journal.stat().st_size, journal_size)
@@ -170,6 +187,42 @@ class IndependentHistoryIntegrationTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(final.read_bytes()).hexdigest(), row["sha256"])
         events = [json.loads(line) for line in self.journal.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(sum(event["event"] == "independent_committed" for event in events), 4)
+
+    def test_unknown_file_can_return_from_downloads_to_confirmed_other_category(self):
+        source = self.root / "watch"
+        source.write_bytes(b"unknown extension synthetic fixture")
+        with patch.object(sorter, "get_proposal", return_value=None):
+            categorized = sorter.sort_file(source, self.journal, wait_for_stability=False)
+        self.assertEqual(categorized, self.root / "Остальное" / "watch")
+        row = next(iter(read_operations(self.journal).values()))
+        self.assertEqual(row["original_location"], "Downloads")
+        self.assertEqual(row["target_location"], "Остальное")
+        visible = self.current_row(row["id"])
+        self.assertTrue(visible["location_action_available"])
+        self.assertEqual(visible["classification_reason_key"], "history.unknownTypeReason")
+
+        self.toggle(row, "location")
+        returned = self.current_row(row["id"])
+        self.assertEqual((returned["current_location"], returned["current_name"]), ("Downloads", "watch"))
+        self.assertTrue(returned["location_action_available"])
+        self.assertEqual(returned["location_reason"], "")
+        self.toggle(row, "location")
+        categorized_again = self.current_row(row["id"])
+        self.assertEqual((categorized_again["current_location"], categorized_again["current_name"]),
+                         ("Остальное", "watch"))
+        self.assertTrue((self.root / "Остальное" / "watch").is_file())
+
+        recognized = self.root / "known.pdf"
+        recognized.write_bytes(b"known type")
+        with patch.object(sorter, "get_proposal", return_value=None):
+            sorter.sort_file(recognized, self.journal, wait_for_stability=False)
+        known = next(item for item in read_operations(self.journal).values() if item["old_name"] == "known.pdf")
+        self.assertIsNone(self.current_row(known["id"])["classification_reason_key"])
+
+        sorter.clear_history(self.journal)
+        self.assertEqual(independent.history(sorter, self.root, self.journal, self.categories), [])
+        with self.assertRaisesRegex(RuntimeError, "нет достаточных данных"):
+            self.toggle(row, "location")
 
     def test_legacy_rows_keep_old_undo_and_have_no_independent_actions(self):
         row, target, _ = self.make_operation()

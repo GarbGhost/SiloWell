@@ -75,6 +75,7 @@ final class SandboxWatcher: ObservableObject {
     private(set) var sortLaunchCount = 0
     @Published private(set) var processingFilename: String?
     @Published private(set) var lastSortFailed = false
+    @Published private(set) var lastSortError: String?
     @Published private(set) var sortingInProgress = false
     @Published private(set) var isMonitoring = false
     @Published private(set) var lastSortResult = "Автоматическая сортировка ещё не запускалась"
@@ -174,20 +175,24 @@ final class SandboxWatcher: ObservableObject {
         )) ?? []
 
         for url in urls {
-            guard let values = try? url.resourceValues(forKeys: keys),
-                  values.isRegularFile == true,
-                  values.isSymbolicLink != true,
-                  let identifier = values.fileResourceIdentifier
-            else {
+            if url.pathExtension.caseInsensitiveCompare("app") == .orderedSame {
+                var appStat = stat()
+                guard lstat(url.path, &appStat) == 0,
+                      (appStat.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR) else { continue }
+                let identifier = (try? AppBundleInspector.snapshot(at: url).identifier)
+                    ?? "\(appStat.st_dev):\(appStat.st_ino)"
+                result["app:" + identifier] = (url.lastPathComponent, false)
                 continue
             }
-
+            var metadata = stat()
+            guard lstat(url.path, &metadata) == 0,
+                  (metadata.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
+                  let values = try? url.resourceValues(forKeys: keys),
+                  values.isRegularFile == true, values.isSymbolicLink != true,
+                  let identifier = values.fileResourceIdentifier else { continue }
             let key = String(describing: identifier)
-            let temporary = temporaryExtensions.contains(
-                url.pathExtension.lowercased()
-            )
-
-            result[key] = (url.lastPathComponent, temporary)
+            result[key] = (url.lastPathComponent,
+                           temporaryExtensions.contains(url.pathExtension.lowercased()))
         }
 
         return result
@@ -287,6 +292,9 @@ final class SandboxWatcher: ObservableObject {
         source = watcher
         watcher.resume()
         isMonitoring = true
+        // A new, explicitly enabled monitoring session starts a fresh error interval.
+        lastSortFailed = false
+        lastSortError = nil
         // Catch arrivals between the baseline snapshot and event registration.
         reconcile()
     }
@@ -389,39 +397,44 @@ final class SandboxWatcher: ObservableObject {
               automaticSortingEnabled
         else { return }
 
-        // Проверяем, что файл существует и не является ссылкой.
+        // Проверяем обычный файл или валидный .app пакет.
         let keys: Set<URLResourceKey> = [
             .isRegularFileKey,
+            .isDirectoryKey,
             .isSymbolicLinkKey,
             .fileResourceIdentifierKey
         ]
-
-        guard let values = try? url.resourceValues(forKeys: keys),
-              values.isRegularFile == true,
-              values.isSymbolicLink != true,
-              let identifier = values.fileResourceIdentifier
-        else { return }
-
-        let expectedIdentifier = String(describing: identifier)
+        let isAppBundle = url.pathExtension.caseInsensitiveCompare("app") == .orderedSame
+        let expectedIdentifier: String
+        let expectedFileID: String
+        if isAppBundle {
+            guard let app = try? AppBundleInspector.snapshot(at: url) else { return }
+            expectedIdentifier = "app:" + app.identifier
+            expectedFileID = app.identifier
+        } else {
+            guard let values = try? url.resourceValues(forKeys: keys),
+                  values.isRegularFile == true, values.isSymbolicLink != true,
+                  let identifier = values.fileResourceIdentifier else { return }
+            var fileStat = stat()
+            guard lstat(url.path, &fileStat) == 0,
+                  (fileStat.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else { return }
+            expectedIdentifier = String(describing: identifier)
+            expectedFileID = "\(fileStat.st_dev):\(fileStat.st_ino)"
+        }
         guard !attemptedIdentifiers.contains(expectedIdentifier) else { return }
-
-        var fileStat = stat()
-        guard lstat(url.path, &fileStat) == 0,
-              (fileStat.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG)
-        else { return }
-
-        let expectedFileID = "\(fileStat.st_dev):\(fileStat.st_ino)"
 
         sortingFiles.insert(url)
 
         let filename = url.lastPathComponent
         let activeDownloads = downloads
-        guard let current = try? url.resourceValues(forKeys: keys),
-              current.isRegularFile == true,
-              current.isSymbolicLink != true,
-              let currentIdentifier = current.fileResourceIdentifier,
-              String(describing: currentIdentifier) == expectedIdentifier
-        else {
+        let stillSame: Bool
+        if isAppBundle {
+            stillSame = (try? AppBundleInspector.snapshot(at: url).identifier) == expectedFileID
+        } else {
+            stillSame = (try? url.resourceValues(forKeys: keys).fileResourceIdentifier)
+                .map(String.init(describing:)) == expectedIdentifier
+        }
+        guard stillSame else {
             sortingFiles.remove(url)
             return
         }
@@ -454,6 +467,8 @@ final class SandboxWatcher: ObservableObject {
                   ) else {
                 sortingFiles.remove(url)
                 lastSortResult = "Сортировка отклонена: путь реального режима не совпадает с настроенным корнем."
+                lastSortFailed = true
+                lastSortError = lastSortResult
                 return
             }
             client = routedClient
@@ -462,6 +477,8 @@ final class SandboxWatcher: ObservableObject {
                   activePath == sandboxContext.downloadsDirectory.standardizedFileURL || isSafeFixture else {
                 sortingFiles.remove(url)
                 lastSortResult = "Сортировка отклонена: тестовая песочница имеет небезопасный путь."
+                lastSortFailed = true
+                lastSortError = lastSortResult
                 return
             }
             if activePath == sandboxContext.downloadsDirectory.standardizedFileURL,
@@ -503,12 +520,12 @@ final class SandboxWatcher: ObservableObject {
             activeSortProcess = process
             processingFilename = filename
             sortingInProgress = true
-            lastSortFailed = false
             lastSortResult = "Сортировка файла «\(filename)» выполняется…"
         } catch {
             sortingFiles.remove(url)
             lastSortFailed = true
             lastSortResult = "Ошибка запуска сортировки: \(error.localizedDescription)"
+            lastSortError = lastSortResult
             return
         }
 
@@ -524,11 +541,19 @@ final class SandboxWatcher: ObservableObject {
                     self.processingFilename = nil
                     self.sortingInProgress = false
                 }
-                self.lastSortFailed = process.terminationReason == .uncaughtSignal || process.terminationStatus != 0
                 if process.terminationReason == .uncaughtSignal {
                     self.lastSortResult = "Сортировка остановлена. " + text
+                    self.lastSortFailed = true
+                    self.lastSortError = self.lastSortResult
                 } else if process.terminationStatus != 0 {
-                    self.lastSortResult = "Ошибка сортировки: " + (text.isEmpty ? "код \(process.terminationStatus)" : text)
+                    if text.hasPrefix("Повторная сортировка пропущена: файл ранее возвращён вручную — ") {
+                        self.lastSortResult = text
+                        self.lastSortFailed = false
+                    } else {
+                        self.lastSortResult = "Ошибка сортировки: " + (text.isEmpty ? "код \(process.terminationStatus)" : text)
+                        self.lastSortFailed = true
+                        self.lastSortError = self.lastSortResult
+                    }
                 } else {
                     self.lastSortResult = text.isEmpty ? "Файл обработан." : text
                 }
@@ -571,6 +596,10 @@ final class SandboxWatcher: ObservableObject {
     }
 
     private func fileIdentifier(for url: URL) -> String? {
+        if url.pathExtension.caseInsensitiveCompare("app") == .orderedSame,
+           let app = try? AppBundleInspector.snapshot(at: url) {
+            return "app:" + app.identifier
+        }
         let keys: Set<URLResourceKey> = [.fileResourceIdentifierKey]
         guard let values = try? url.resourceValues(forKeys: keys),
               let identifier = values.fileResourceIdentifier else { return nil }
@@ -752,6 +781,11 @@ private struct IndependentHistoryCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     fileName
                     locationLabel
+                    if let reasonKey = item.classificationReasonKey {
+                        Text(SiloWellLocalization.text(reasonKey, locale: locale))
+                            .font(.caption2).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 expandButton
@@ -1202,7 +1236,7 @@ struct DownloadsView: View {
                 Text(automationStatus)
                     .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .help(activeWatcher.lastSortFailed ? activeWatcher.lastSortResult : automationStatus)
+                    .help(activeWatcher.lastSortFailed ? (activeWatcher.lastSortError ?? activeWatcher.lastSortResult) : automationStatus)
                 Spacer(minLength: 0)
                 ZStack {
                     Color.clear
@@ -1644,6 +1678,12 @@ struct DownloadsView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                            if let reasonKey = entry.classificationReasonKey {
+                                Text(SiloWellLocalization.text(reasonKey, locale: locale))
+                                    .font(.caption2).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
                             HStack(spacing: 6) {
                                 Text(SiloWellLocalization.categoryName(for: entry.category, locale: locale)).fontWeight(.medium)
                                 Text("·")
@@ -1910,12 +1950,14 @@ struct DownloadsView: View {
             let bytes = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             let decoded = try? JSONDecoder().decode(SortHistoryResponse.self, from: bytes)
+            var appBundleSizeCache: [String: Int64] = [:]
             let sizes = Dictionary(
                 (decoded?.operations ?? []).compactMap { entry in
                     SortHistoryFileMetadata.sizeBytes(
                         for: entry,
                         root: historyRoot,
-                        managedCategories: managedCategories
+                        managedCategories: managedCategories,
+                        appBundleSizeCache: &appBundleSizeCache
                     ).map { (entry.id, $0) }
                 },
                 uniquingKeysWith: { first, _ in first }

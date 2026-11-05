@@ -1,4 +1,5 @@
 import XCTest
+import Darwin
 @testable import SiloWellApp
 
 final class SortHistoryPresentationTests: XCTestCase {
@@ -285,5 +286,30 @@ final class SortHistoryPresentationTests: XCTestCase {
 
         let linkItem = try item("link", "linked.pdf", "2026-10-27T10:00:00Z")
         XCTAssertNil(SortHistoryFileMetadata.sizeBytes(for: linkItem, root: downloads, managedCategories: ["Документы"]))
+    }
+
+    func testHistoryReportsLogicalAppBundleBytesWithoutFollowingSymlinks() throws {
+        let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "history-app-size")
+        let downloads = fixture.appendingPathComponent("Downloads", isDirectory: true)
+        let programs = downloads.appendingPathComponent("Программы", isDirectory: true)
+        let app = programs.appendingPathComponent("Synthetic.app", isDirectory: true)
+        let contents = app.appendingPathComponent("Contents", isDirectory: true)
+        let macOS = contents.appendingPathComponent("MacOS", isDirectory: true)
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        let info: [String: Any] = ["CFBundlePackageType": "APPL", "CFBundleExecutable": "Fixture"]
+        let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try plist.write(to: contents.appendingPathComponent("Info.plist"))
+        let executable = macOS.appendingPathComponent("Fixture")
+        try Data(repeating: 1, count: 5).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        try Data(repeating: 2, count: 11).write(to: contents.appendingPathComponent("payload"))
+        let payloadLink = contents.appendingPathComponent("payload-link")
+        let linkResult = "payload".withCString { target in payloadLink.path.withCString { symlink(target, $0) } }
+        XCTAssertEqual(linkResult, 0)
+
+        let json = #"{"id":"app","old_name":"Synthetic.app","new_name":"Synthetic.app","category":"Программы","timestamp":"2026-10-27T10:00:00Z","event":"applied","undoable":true,"file_kind":"app_bundle"}"#
+        let row = try JSONDecoder().decode(SortHistoryItem.self, from: Data(json.utf8))
+        XCTAssertEqual(row.fileKind, "app_bundle")
+        XCTAssertEqual(SortHistoryFileMetadata.sizeBytes(for: row, root: downloads, managedCategories: ["Программы"]), Int64(plist.count + 16))
     }
 }

@@ -4,9 +4,12 @@ from __future__ import annotations
 import fcntl
 import ctypes
 import hashlib
+import json
 import math
 import os
 from pathlib import Path
+import plistlib
+import posixpath
 import re
 import struct
 import stat
@@ -92,7 +95,209 @@ def _persistent_file_id(fd: int, file_stat) -> str | None:
     return f"{volume_uuid.hex()}:{object_id}:{birthtime_ns}"
 
 
-def _identity_snapshot(path: Path):
+def _bundle_link_stays_inside(relative_path: str, target: str) -> bool:
+    if not target or target.startswith("/") or "\x00" in target:
+        return False
+    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(relative_path), target))
+    return resolved not in {"..", "."} and not resolved.startswith("../")
+
+
+def _stat_signature(value):
+    return (value.st_dev, value.st_ino, value.st_mode, value.st_size,
+            value.st_mtime_ns)
+
+
+def _tree_digest_fd(directory_fd: int, relative: str = "") -> tuple[str, int]:
+    """Hash a bundle and sum logical regular-file bytes without following links."""
+    digest = hashlib.sha256()
+    logical_size = 0
+    directory_before = os.fstat(directory_fd)
+    if not stat.S_ISDIR(directory_before.st_mode):
+        raise RuntimeError("Элемент пакета приложения заменён не каталогом")
+    for name in sorted(os.listdir(directory_fd), key=lambda value: (value.casefold(), value)):
+        if name in {"", ".", ".."} or "/" in name or "\\" in name:
+            raise RuntimeError("Некорректное имя внутри пакета приложения")
+        child_relative = f"{relative}/{name}" if relative else name
+        before = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+        node = {"path": child_relative, "mode": stat.S_IMODE(before.st_mode),
+                "size": before.st_size, "mtime_ns": before.st_mtime_ns}
+        kind = stat.S_IFMT(before.st_mode)
+        if kind == stat.S_IFDIR:
+            child_fd = os.open(name, _DIR_FLAGS, dir_fd=directory_fd)
+            try:
+                opened = os.fstat(child_fd)
+                if _stat_signature(before) != _stat_signature(opened):
+                    raise RuntimeError("Пакет приложения изменился во время проверки")
+                node["kind"] = "directory"
+                child_digest, child_size = _tree_digest_fd(child_fd, child_relative)
+                node["children"] = child_digest
+                logical_size += child_size
+                if _stat_signature(opened) != _stat_signature(os.fstat(child_fd)):
+                    raise RuntimeError("Пакет приложения изменился во время проверки")
+            finally:
+                os.close(child_fd)
+        elif kind == stat.S_IFREG:
+            if before.st_size < 0:
+                raise RuntimeError("Пакет приложения содержит файл с недопустимым размером")
+            child_fd = os.open(name, os.O_RDONLY | _NOFOLLOW, dir_fd=directory_fd)
+            try:
+                opened = os.fstat(child_fd)
+                if _stat_signature(before) != _stat_signature(opened):
+                    raise RuntimeError("Файл пакета приложения заменён во время проверки")
+                content = hashlib.sha256()
+                for chunk in iter(lambda: os.read(child_fd, 1024 * 1024), b""):
+                    content.update(chunk)
+                after = os.fstat(child_fd)
+                current_entry = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                if (_stat_signature(opened) != _stat_signature(after)
+                        or _stat_signature(after) != _stat_signature(current_entry)):
+                    raise RuntimeError("Файл пакета приложения изменился во время проверки")
+                node["kind"] = "file"
+                node["sha256"] = content.hexdigest()
+                logical_size += after.st_size
+            finally:
+                os.close(child_fd)
+        elif kind == stat.S_IFLNK:
+            target = os.readlink(name, dir_fd=directory_fd)
+            if not _bundle_link_stays_inside(child_relative, target):
+                raise RuntimeError("Ссылка пакета приложения выходит за его пределы")
+            if _stat_signature(before) != _stat_signature(os.stat(name, dir_fd=directory_fd, follow_symlinks=False)):
+                raise RuntimeError("Ссылка пакета приложения изменилась во время проверки")
+            node["kind"] = "symlink"
+            node["target"] = target
+        else:
+            raise RuntimeError("Пакет приложения содержит неподдерживаемый специальный файл")
+        digest.update(json.dumps(node, ensure_ascii=False, sort_keys=True,
+                                 separators=(",", ":")).encode("utf-8"))
+        digest.update(b"\n")
+    if _stat_signature(directory_before) != _stat_signature(os.fstat(directory_fd)):
+        raise RuntimeError("Структура пакета приложения изменилась во время проверки")
+    return digest.hexdigest(), logical_size
+
+
+def _validate_bundle_tree_fd(directory_fd: int, relative: str = ""):
+    """Check package nodes and link containment without reading app payload bytes."""
+    before_directory = os.fstat(directory_fd)
+    for name in sorted(os.listdir(directory_fd), key=lambda value: (value.casefold(), value)):
+        if name in {"", ".", ".."} or "/" in name or "\\" in name:
+            raise RuntimeError("Некорректное имя внутри пакета приложения")
+        relative_path = f"{relative}/{name}" if relative else name
+        before = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+        kind = stat.S_IFMT(before.st_mode)
+        if kind == stat.S_IFDIR:
+            child_fd = os.open(name, _DIR_FLAGS, dir_fd=directory_fd)
+            try:
+                if _stat_signature(before) != _stat_signature(os.fstat(child_fd)):
+                    raise RuntimeError("Пакет приложения изменился во время проверки")
+                _validate_bundle_tree_fd(child_fd, relative_path)
+            finally:
+                os.close(child_fd)
+        elif kind == stat.S_IFREG:
+            pass
+        elif kind == stat.S_IFLNK:
+            target = os.readlink(name, dir_fd=directory_fd)
+            if not _bundle_link_stays_inside(relative_path, target):
+                raise RuntimeError("Ссылка пакета приложения выходит за его пределы")
+        else:
+            raise RuntimeError("Пакет приложения содержит неподдерживаемый специальный файл")
+        after = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+        if _stat_signature(before) != _stat_signature(after):
+            raise RuntimeError("Пакет приложения изменился во время проверки")
+    if _stat_signature(before_directory) != _stat_signature(os.fstat(directory_fd)):
+        raise RuntimeError("Пакет приложения изменился во время проверки")
+
+
+def _validate_app_bundle_fd(root_fd: int, name: str):
+    if not name.lower().endswith(".app"):
+        raise RuntimeError("Пакет должен иметь расширение .app")
+    contents_fd = os.open("Contents", _DIR_FLAGS, dir_fd=root_fd)
+    try:
+        info_fd = os.open("Info.plist", os.O_RDONLY | _NOFOLLOW, dir_fd=contents_fd)
+        try:
+            info_stat = os.fstat(info_fd)
+            if not stat.S_ISREG(info_stat.st_mode) or info_stat.st_size > 8 * 1024 * 1024:
+                raise RuntimeError("Info.plist приложения имеет небезопасный формат")
+            raw = bytearray()
+            while len(raw) <= 8 * 1024 * 1024:
+                chunk = os.read(info_fd, 64 * 1024)
+                if not chunk:
+                    break
+                raw.extend(chunk)
+            if len(raw) > 8 * 1024 * 1024 or _stat_signature(info_stat) != _stat_signature(os.fstat(info_fd)):
+                raise RuntimeError("Info.plist изменился во время проверки")
+        finally:
+            os.close(info_fd)
+    finally:
+        os.close(contents_fd)
+    info = plistlib.loads(bytes(raw))
+    executable = info.get("CFBundleExecutable") if isinstance(info, dict) else None
+    if (not isinstance(info, dict) or info.get("CFBundlePackageType") != "APPL"
+            or not isinstance(executable, str) or executable in {"", ".", ".."}
+            or "/" in executable or "\\" in executable):
+        raise RuntimeError("Info.plist не описывает полноценное приложение macOS")
+    contents_fd = os.open("Contents", _DIR_FLAGS, dir_fd=root_fd)
+    try:
+        macos_fd = os.open("MacOS", _DIR_FLAGS, dir_fd=contents_fd)
+        try:
+            executable_fd = os.open(executable, os.O_RDONLY | _NOFOLLOW, dir_fd=macos_fd)
+            try:
+                executable_stat = os.fstat(executable_fd)
+                if (not stat.S_ISREG(executable_stat.st_mode)
+                        or not (executable_stat.st_mode & 0o111)):
+                    raise RuntimeError("Исполняемый файл приложения отсутствует или не исполняемый")
+            finally:
+                os.close(executable_fd)
+        finally:
+            os.close(macos_fd)
+    finally:
+        os.close(contents_fd)
+
+
+def is_valid_app_bundle(path: Path) -> bool:
+    path = Path(path)
+    if not path.name.lower().endswith(".app"):
+        return False
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | _NOFOLLOW)
+        try:
+            _validate_app_bundle_fd(fd, path.name)
+            _validate_bundle_tree_fd(fd)
+        finally:
+            os.close(fd)
+        return True
+    except (OSError, RuntimeError, ValueError, plistlib.InvalidFileException):
+        return False
+
+
+def app_bundle_snapshot(path: Path, bundle_name: str | None = None, *, include_logical_size=False):
+    path = Path(path)
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | _NOFOLLOW)
+    try:
+        return _app_bundle_snapshot_fd(fd, bundle_name or path.name, include_logical_size=include_logical_size)
+    finally:
+        os.close(fd)
+
+
+def _app_bundle_snapshot_fd(fd: int, bundle_name: str, *, include_logical_size=False):
+    root_stat = os.fstat(fd)
+    if not stat.S_ISDIR(root_stat.st_mode):
+        raise RuntimeError("Пакет приложения не является каталогом")
+    _validate_app_bundle_fd(fd, bundle_name)
+    tree_digest, logical_size = _tree_digest_fd(fd)
+    if _stat_signature(root_stat) != _stat_signature(os.fstat(fd)):
+        raise RuntimeError("Пакет приложения изменился во время проверки")
+    snapshot = (f"{root_stat.st_dev}:{root_stat.st_ino}", tree_digest,
+                _persistent_file_id(fd, root_stat))
+    return snapshot + (logical_size,) if include_logical_size else snapshot
+
+
+def _identity_snapshot(path: Path, file_kind: str | None = None, bundle_name: str | None = None):
+    path = Path(path)
+    entry = path.lstat()
+    if stat.S_ISDIR(entry.st_mode):
+        if file_kind == "regular" or (file_kind is None and not path.name.lower().endswith(".app") and not bundle_name):
+            raise RuntimeError(f"Ожидался обычный файл: {path.name}")
+        return app_bundle_snapshot(path, bundle_name)
     fd = os.open(path, os.O_RDONLY | _NOFOLLOW)
     try:
         before = os.fstat(fd)
@@ -130,14 +335,17 @@ def _snapshot_matches(snapshot, operation: dict) -> bool:
 
 def _matches(path: Path, operation: dict) -> bool:
     try:
-        return _snapshot_matches(_identity_snapshot(path), operation)
+        return _snapshot_matches(
+            _identity_snapshot(path, operation.get("file_kind", "regular"), operation.get("old_name")),
+            operation,
+        )
     except (OSError, RuntimeError):
         return False
 
 
 def _verified_runtime_file_id(path: Path, operation: dict) -> str:
     """Capture the runtime ID that the atomic move must continue to check."""
-    snapshot = _identity_snapshot(path)
+    snapshot = _identity_snapshot(path, operation.get("file_kind", "regular"), operation.get("old_name"))
     if not _snapshot_matches(snapshot, operation):
         raise RuntimeError("Файл, содержимое или постоянный идентификатор изменились; действие заблокировано")
     return snapshot[0]
@@ -228,6 +436,16 @@ def _rename_same_directory(sorter, root: Path, source: Path, target: Path,
 def _move(sorter, root: Path, source: Path, target: Path, operation: dict,
           staging_name: str):
     expected_runtime_id = _verified_runtime_file_id(source, operation)
+    if operation.get("file_kind") == "app_bundle":
+        sorter.move_without_overwrite(
+            source, target, operation["sha256"], expected_file_id=expected_runtime_id,
+            staging_name=staging_name, file_kind="app_bundle",
+            bundle_name=operation.get("old_name", source.name),
+        )
+        _sync_directory(source.parent)
+        if target.parent != source.parent:
+            _sync_directory(target.parent)
+        return
     if source.parent == target.parent:
         _rename_same_directory(sorter, root, source, target, operation, staging_name, expected_runtime_id)
     else:
@@ -258,6 +476,11 @@ def _validate_operation(item: dict, categories: set[str]) -> bool:
             return False
         if item.get("category") not in categories:
             return False
+        file_kind = item.get("file_kind", "regular")
+        if file_kind not in {"regular", "app_bundle"}:
+            return False
+        if file_kind == "app_bundle" and item.get("category") != "Программы":
+            return False
         return True
     except (TypeError, ValueError):
         return False
@@ -287,6 +510,18 @@ def _current_paths(root: Path, item: dict, categories: set[str]):
     current_name = (item.get("manual_name") or item["new_name"]) if renamed else item["old_name"]
     current_location = item["category"] if categorized else "Downloads"
     return current_name, current_location, _path(root, f"{current_location}/{current_name}", categories)
+
+
+def _has_confirmed_category_route(item: dict, categories: set[str]) -> bool:
+    category = item.get("category")
+    if category not in categories:
+        return False
+    if category != "Остальное":
+        return True
+    # "Other" has no extension-derived route. Only the visible, non-cleared
+    # journal operation that originally moved the item there can authorize it.
+    return (item.get("original_location") == "Downloads"
+            and item.get("target_location") == category)
 
 
 def _recover_pending(sorter, root: Path, journal: Path, item: dict, categories: set[str]):
@@ -355,7 +590,7 @@ def _status(sorter, root: Path, item: dict, categories: set[str], recovery_error
     name_reason = "" if valid else (common_reason or "")
     location_reason = "" if valid else (common_reason or "")
     name_available = valid
-    location_available = valid and can_move and not (item["category"] == "Остальное" and not item.get("is_categorized"))
+    location_available = valid and can_move and _has_confirmed_category_route(item, categories)
     if name_available:
         if not can_rename:
             if manual_rename_allowed:
@@ -375,8 +610,8 @@ def _status(sorter, root: Path, item: dict, categories: set[str], recovery_error
         if destination.exists() or destination.is_symlink():
             location_available = False
             location_reason = f"Целевой путь занят: {destination.name}"
-    if item["category"] == "Остальное" and not item.get("is_categorized"):
-        location_reason = "Для этого типа файла категория не определяется однозначно"
+    if item["category"] == "Остальное" and not _has_confirmed_category_route(item, categories):
+        location_reason = "Для этого файла нет подтверждённого маршрута в категорию «Остальное»"
     elif not can_move:
         location_reason = "Расположение не менялось"
     return {
@@ -392,8 +627,20 @@ def _status(sorter, root: Path, item: dict, categories: set[str], recovery_error
         "name_action_available": bool(name_available), "name_reason": name_reason,
         "needs_manual_name": not can_rename and manual_rename_allowed,
         "location_action_available": bool(location_available), "location_reason": location_reason,
+        "classification_reason_key": _classification_reason_key(sorter, item),
         "file_exists": valid,
     }
+
+
+def _classification_reason_key(sorter, item: dict) -> str | None:
+    try:
+        filename = item.get("old_name", "")
+        return ("history.unknownTypeReason"
+                if item.get("category") == "Остальное"
+                and sorter.get_category(Path(filename).suffix.lower().lstrip(".")) == "Остальное"
+                else None)
+    except (AttributeError, TypeError, ValueError):
+        return None
 
 
 def _validate_manual_name(value: str, original_name: str) -> str:
@@ -474,8 +721,8 @@ def _perform_transition(sorter, root: Path, journal: Path, categories: set[str],
         )
         next_location_flag = bool(item.get("is_categorized"))
     else:
-        if item["category"] == "Остальное" and not item.get("is_categorized"):
-            raise RuntimeError("Категория для этого расширения не определяется; перемещение заблокировано")
+        if not _has_confirmed_category_route(item, categories):
+            raise RuntimeError("Для обратного перемещения нет подтверждённой категории")
         next_name_flag = bool(item.get("name_is_renamed"))
         next_name = current_name
         next_location_flag = not bool(item.get("is_categorized"))
@@ -521,8 +768,6 @@ def toggle(sorter, root: Path, journal: Path, categories: set[str], operation_id
         item = _load_action(sorter, root, journal, categories, operation_id)
         if axis == "name" and item["old_name"] == item["new_name"] and not item.get("manual_name"):
             raise RuntimeError("Для этого файла нет предложенного имени; введите новое имя вручную")
-        if axis == "location" and item["category"] == "Остальное" and not item.get("is_categorized"):
-            raise RuntimeError("Категория для этого расширения не определяется; перемещение заблокировано")
         return _perform_transition(sorter, Path(root), Path(journal), categories, item, axis)
     finally:
         fcntl.flock(lock_fd, fcntl.LOCK_UN)
@@ -552,7 +797,7 @@ def rename_manual(sorter, root: Path, journal: Path, categories: set[str],
 
 def should_suppress_sort(source: Path, journal: Path, categories: set[str]) -> bool:
     source = Path(source)
-    if source.is_symlink() or not source.is_file():
+    if source.is_symlink() or not (source.is_file() or is_valid_app_bundle(source)):
         return False
     try:
         snapshot = _identity_snapshot(source)

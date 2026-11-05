@@ -129,8 +129,10 @@ class ExistingDownloadsTests(unittest.TestCase):
         row = self.preview()[0]
         args = [sys.executable, "-B", str(PROJECT / "Engine/sort.py"), "--existing-file", json.dumps(row)]
         processes = [subprocess.Popen(args, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
-        for p in processes: p.communicate(timeout=30)
-        self.assertEqual(sorted(p.returncode for p in processes), [0, 1])
+        outputs = [p.communicate(timeout=30) for p in processes]
+        self.assertEqual(sorted(p.returncode for p in processes), [0, 0])
+        self.assertEqual(sorted(json.loads(output[0])["outcome"] for output in outputs),
+                         ["already_sorted", "moved"])
         history = json.loads(self.run_engine("--history").stdout)['operations']
         self.assertEqual(len(history), 1)
 

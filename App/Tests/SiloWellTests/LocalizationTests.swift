@@ -57,6 +57,13 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(keys.map { SiloWellLocalization.text($0, locale: ru) }, expectedRussian)
     }
 
+    func testUnknownFileClassificationReasonIsLocalizedInBothLanguages() {
+        let english = SiloWellLocalization.text("history.unknownTypeReason", locale: Locale(identifier: "en"))
+        let russian = SiloWellLocalization.text("history.unknownTypeReason", locale: Locale(identifier: "ru"))
+        XCTAssertEqual(english, "File type is unknown. It was moved to the Other category.")
+        XCTAssertEqual(russian, "Тип файла не определён. Он перемещён в категорию «Остальное».")
+    }
+
     func testAppsInventoryLabelsResolveInEnglishAndRussian() {
         let en = Locale(identifier: "en")
         let ru = Locale(identifier: "ru")

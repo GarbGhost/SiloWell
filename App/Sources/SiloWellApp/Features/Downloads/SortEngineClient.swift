@@ -71,6 +71,8 @@ struct SortHistoryItem: Decodable, Identifiable, Sendable {
     let locationActionAvailable: Bool?
     let locationReason: String?
     let fileExists: Bool?
+    let classificationReasonKey: String?
+    let fileKind: String?
 
     enum CodingKeys: String, CodingKey {
         case id, category, timestamp, event, undoable
@@ -88,6 +90,8 @@ struct SortHistoryItem: Decodable, Identifiable, Sendable {
         case locationActionAvailable = "location_action_available"
         case locationReason = "location_reason"
         case fileExists = "file_exists"
+        case classificationReasonKey = "classification_reason_key"
+        case fileKind = "file_kind"
         case oldName = "old_name"
         case newName = "new_name"
     }
@@ -143,12 +147,13 @@ struct SortHistoryItem: Decodable, Identifiable, Sendable {
             manualName: manualName ?? "", needsManualName: needsManualName ?? (oldName == newName && manualName?.isEmpty != false),
             currentPath: currentPath ?? "\(currentLocation)/\(currentName)", category: category, nameIsRenamed: nameIsRenamed, isCategorized: isCategorized,
             canRename: oldName != newName || !(manualName ?? "").isEmpty || (needsManualName ?? false),
-            canMove: category != "Downloads" && category != "Остальное",
+            canMove: category != "Downloads",
             nameActionAvailable: nameActionAvailable ?? false,
             nameReason: nameReason ?? "Действие временно недоступно",
             locationActionAvailable: locationActionAvailable ?? false,
             locationReason: locationReason ?? "Действие временно недоступно",
-            fileExists: fileExists ?? false
+            fileExists: fileExists ?? false,
+            classificationReasonKey: classificationReasonKey
         )
     }
 }
@@ -171,6 +176,7 @@ struct IndependentHistoryCardItem: Identifiable {
     let locationActionAvailable: Bool
     let locationReason: String
     let fileExists: Bool
+    let classificationReasonKey: String?
 
     var name: String { currentName }
     var currentLocationTitle: String { isCategorized ? category : "Загрузки" }
@@ -453,6 +459,13 @@ struct SortHistoryOrder: Equatable {
 
 enum SortHistoryFileMetadata {
     static func sizeBytes(for item: SortHistoryItem, root: URL, managedCategories: Set<String>) -> Int64? {
+        var appBundleSizeCache: [String: Int64] = [:]
+        return sizeBytes(for: item, root: root, managedCategories: managedCategories,
+                         appBundleSizeCache: &appBundleSizeCache)
+    }
+
+    static func sizeBytes(for item: SortHistoryItem, root: URL, managedCategories: Set<String>,
+                          appBundleSizeCache: inout [String: Int64]) -> Int64? {
         let normalizedRoot = root.standardizedFileURL
         var rootMetadata = stat()
         guard lstat(normalizedRoot.path, &rootMetadata) == 0,
@@ -490,9 +503,16 @@ enum SortHistoryFileMetadata {
 
             let fileURL = directory.appendingPathComponent(name, isDirectory: false)
             var fileMetadata = stat()
-            guard lstat(fileURL.path, &fileMetadata) == 0,
-                  (fileMetadata.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
-                  fileMetadata.st_size >= 0 else { continue }
+            guard lstat(fileURL.path, &fileMetadata) == 0, fileMetadata.st_size >= 0 else { continue }
+            if item.fileKind == "app_bundle" {
+                guard URL(fileURLWithPath: name).pathExtension.caseInsensitiveCompare("app") == .orderedSame,
+                      (fileMetadata.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR) else { continue }
+                if let cached = appBundleSizeCache[fileURL.path] { return cached }
+                guard let size = try? AppBundleInspector.snapshot(at: fileURL).byteCount else { continue }
+                appBundleSizeCache[fileURL.path] = size
+                return size
+            }
+            guard (fileMetadata.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else { continue }
             return Int64(fileMetadata.st_size)
         }
         return nil

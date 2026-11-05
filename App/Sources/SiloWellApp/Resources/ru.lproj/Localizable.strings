@@ -371,6 +371,7 @@
 "history.clear.testMode" = "Очистка истории отключена в тестовом режиме";
 "history.fileNames.accessibility" = "Имя файла до и после сортировки";
 "history.row.metadata" = "Дата: %@ · Размер: %@ · Тип: %@";
+"history.unknownTypeReason" = "Тип файла не определён. Он перемещён в категорию «Остальное».";
 "history.undo" = "Отменить операцию";
 "history.undo.hint" = "Вернуть файл в прежнее расположение";
 "history.customSort" = "другой столбец";
@@ -601,6 +602,11 @@
 "existing.sorting" = "Сортировка выбранных файлов…";
 "existing.loading" = "Проверка файлов и подготовка предпросмотра…";
 "existing.report" = "Успешно: %d. Ошибок: %d.";
+"existing.alreadySorted" = "Уже отсортировано — подтверждено по журналу и файлу.";
+"existing.skipped" = "Пропущено защитой от повторной автосортировки.";
+"existing.refreshRequired" = "Обновите список перед новой попыткой.";
+"existing.reportDetailed" = "Перемещено: %d. Уже отсортировано: %d. Пропущено: %d. Ошибок: %d.";
+"existing.invalidResult" = "Engine вернул недостоверный результат сортировки.";
 "existing.later" = "Не сейчас";
 "existing.sort" = "Сортировать выбранные";
 "existing.open" = "Открыть список";

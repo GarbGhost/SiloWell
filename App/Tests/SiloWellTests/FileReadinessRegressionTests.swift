@@ -7,6 +7,21 @@ final class FileReadinessRegressionTests: XCTestCase {
         try TestFixtureSupport.makeDirectory(for: self, prefix: "readiness-regression")
     }
 
+    private func makeAppBundle(in root: URL, name: String = "Fixture.app") throws -> URL {
+        let app = root.appendingPathComponent(name, isDirectory: true)
+        let contents = app.appendingPathComponent("Contents", isDirectory: true)
+        let macOS = contents.appendingPathComponent("MacOS", isDirectory: true)
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        let info: [String: Any] = ["CFBundlePackageType": "APPL", "CFBundleExecutable": "Fixture"]
+        let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try data.write(to: contents.appendingPathComponent("Info.plist"))
+        let executable = macOS.appendingPathComponent("Fixture")
+        try Data("synthetic binary bytes".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        try Data("initial payload".utf8).write(to: contents.appendingPathComponent("payload"))
+        return app
+    }
+
     func testProgressiveWritesKeepFileUnreadyUntilFinalBytesStabilize() throws {
         let directory = try makeDirectory()
         let file = directory.appendingPathComponent("video.mp4")
@@ -136,5 +151,38 @@ final class FileReadinessRegressionTests: XCTestCase {
 
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
         XCTAssertEqual(readiness.check(link), .unavailable)
+    }
+
+    func testValidAppBundleUsesWholeTreeStabilityAndOrdinaryFolderIsIgnored() throws {
+        let root = try makeDirectory()
+        let app = try makeAppBundle(in: root)
+        let ordinary = root.appendingPathComponent("ordinary", isDirectory: true)
+        try FileManager.default.createDirectory(at: ordinary, withIntermediateDirectories: false)
+        var readiness = FileReadiness()
+        let start = Date(timeIntervalSince1970: 1_700_200_000)
+        XCTAssertEqual(readiness.check(app, at: start), .observing)
+        XCTAssertEqual(readiness.check(app, at: start.addingTimeInterval(3)), .stabilizing)
+        XCTAssertEqual(readiness.check(app, at: start.addingTimeInterval(6)), .readyCandidate)
+        try Data("changed while copying".utf8).write(to: app.appendingPathComponent("Contents/payload"))
+        XCTAssertEqual(readiness.check(app, at: start.addingTimeInterval(8)), .stabilizing)
+        XCTAssertEqual(readiness.check(ordinary, at: start), .unavailable)
+    }
+
+    func testMalformedAppBundleAndExternalSymlinkNeverBecomeReady() throws {
+        let root = try makeDirectory()
+        let malformed = root.appendingPathComponent("Broken.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: malformed, withIntermediateDirectories: false)
+        let outside = root.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: false)
+        let linked = try makeAppBundle(in: root, name: "Linked.app")
+        try FileManager.default.createSymbolicLink(
+            at: linked.appendingPathComponent("Contents/External"),
+            withDestinationURL: outside
+        )
+        XCTAssertFalse(AppBundleInspector.isValid(at: malformed))
+        XCTAssertFalse(AppBundleInspector.isValid(at: linked))
+        var readiness = FileReadiness()
+        XCTAssertEqual(readiness.check(malformed), .stabilizing)
+        XCTAssertEqual(readiness.check(linked), .stabilizing)
     }
 }

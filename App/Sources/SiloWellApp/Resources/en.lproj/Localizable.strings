@@ -371,6 +371,7 @@
 "history.clear.testMode" = "Clearing history is disabled in test mode";
 "history.fileNames.accessibility" = "File name before and after sorting";
 "history.row.metadata" = "Date: %@ · Size: %@ · Kind: %@";
+"history.unknownTypeReason" = "File type is unknown. It was moved to the Other category.";
 "history.undo" = "Undo operation";
 "history.undo.hint" = "Return the file to its previous location";
 "history.customSort" = "another column";
@@ -601,6 +602,11 @@
 "existing.sorting" = "Sorting selected files…";
 "existing.loading" = "Checking files and preparing preview…";
 "existing.report" = "Succeeded: %d. Failed: %d.";
+"existing.alreadySorted" = "Already sorted — verified against the journal and file.";
+"existing.skipped" = "Skipped by protection against repeated automatic sorting.";
+"existing.refreshRequired" = "Refresh the list before trying again.";
+"existing.reportDetailed" = "Moved: %d. Already sorted: %d. Skipped: %d. Failed: %d.";
+"existing.invalidResult" = "Engine returned an unverified sorting result.";
 "existing.later" = "Not now";
 "existing.sort" = "Sort selected";
 "existing.open" = "Open list";

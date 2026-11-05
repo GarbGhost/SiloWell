@@ -21,6 +21,7 @@ struct SandboxIndependentHistoryItem: Decodable, Identifiable {
     let locationReason: String
     let fileExists: Bool
     let watcherSuppressed: Bool
+    let classificationReasonKey: String?
 
     enum CodingKeys: String, CodingKey {
         case id, name, category
@@ -37,6 +38,7 @@ struct SandboxIndependentHistoryItem: Decodable, Identifiable {
         case locationReason = "location_reason"
         case fileExists = "file_exists"
         case watcherSuppressed = "watcher_suppressed"
+        case classificationReasonKey = "classification_reason_key"
     }
 
     var currentLocationTitle: String { isCategorized ? category : "Загрузки" }
@@ -60,7 +62,7 @@ struct SandboxIndependentHistoryItem: Decodable, Identifiable {
             canRename: canRename, canMove: canMove,
             nameActionAvailable: nameActionAvailable, nameReason: nameReason,
             locationActionAvailable: locationActionAvailable, locationReason: locationReason,
-            fileExists: fileExists
+            fileExists: fileExists, classificationReasonKey: classificationReasonKey
         )
     }
 }

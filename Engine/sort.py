@@ -13,6 +13,9 @@ import sys
 import uuid
 import ctypes
 import re
+import io
+from contextlib import redirect_stdout, redirect_stderr
+from enum import Enum
 
 from rename_journal import append_event, read_operations
 from safe_rename import get_proposal
@@ -25,6 +28,13 @@ LAB = Path(os.environ.get("SMART_DOWNLOADS_DATA", SANDBOX / "Data"))
 INPUT = Path(os.environ.get("SMART_DOWNLOADS_DOWNLOADS", SANDBOX / "Downloads"))
 OUTPUT = INPUT
 HISTORY = LAB / "sort_history.jsonl"
+
+
+class SortOutcome(Enum):
+    """Non-path outcomes that the command boundary must interpret explicitly."""
+
+    SKIPPED_MANUALLY_RETURNED = "skipped_manually_returned"
+    ALREADY_SORTED = "already_sorted"
 
 
 def validate_isolated_test_paths():
@@ -132,8 +142,9 @@ def candidates(input_dir=INPUT):
         raise RuntimeError(f"Папка Downloads недоступна или является ссылкой: {input_dir}")
     return sorted(
         (p for p in input_dir.iterdir()
-         if p.is_file() and not p.is_symlink() and not p.name.startswith(".")
-         and p.suffix.lower().lstrip(".") not in TEMP_EXTENSIONS),
+         if not p.name.startswith(".") and p.suffix.lower().lstrip(".") not in TEMP_EXTENSIONS
+         and ((p.is_file() and not p.is_symlink())
+              or independent_history.is_valid_app_bundle(p))),
         key=lambda p: (p.name.casefold(), p.name),
     )
 
@@ -231,10 +242,113 @@ def _restore_staged_file(staged, source, staged_dir_fd=None, source_dir_fd=None)
         ) from error
 
 
-def move_without_overwrite(source, target, expected_hash, expected_file_id=None, staging_name=None):
+def _move_app_bundle_without_overwrite(source, target, expected_hash, expected_file_id=None,
+                                      staging_name=None, bundle_name=None):
+    source, target = Path(source), Path(target)
+    if sys.platform != "darwin":
+        raise RuntimeError("Безопасное перемещение пакетов доступно только через macOS renameatx_np")
+    if target.parent.parent == source.parent:
+        root_path = source.parent
+    elif source.parent.parent == target.parent:
+        root_path = target.parent
+    else:
+        raise RuntimeError("Пакет можно перемещать только между Downloads и управляемой категорией")
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    root_fd = os.open(root_path, flags)
+    source_parent_fd = target_parent_fd = bundle_fd = None
+    staged_name = staging_name or f".{source.name}.silowell-{uuid.uuid4().hex}.pending"
+    if (Path(staged_name).name != staged_name or staged_name in {".", ".."}
+            or not staged_name.startswith(".")):
+        os.close(root_fd)
+        raise RuntimeError("Недопустимое staging-имя пакета")
+    try:
+        source_parent_fd = root_fd if source.parent == root_path else os.open(source.parent.name, flags, dir_fd=root_fd)
+        if target.parent == root_path:
+            target_parent_fd = root_fd
+        else:
+            try:
+                os.mkdir(target.parent.name, dir_fd=root_fd)
+            except FileExistsError:
+                pass
+            target_parent_fd = os.open(target.parent.name, flags, dir_fd=root_fd)
+        bundle_fd = os.open(source.name, flags, dir_fd=source_parent_fd)
+        initial = os.fstat(bundle_fd)
+        bundle_name = bundle_name or source.name
+        snapshot = independent_history._app_bundle_snapshot_fd(bundle_fd, bundle_name)
+        if snapshot[0] != f"{initial.st_dev}:{initial.st_ino}" or snapshot[1] != expected_hash:
+            raise RuntimeError("Пакет приложения изменился перед перемещением")
+        if expected_file_id is not None and snapshot[0] != expected_file_id:
+            raise RuntimeError("Пакет приложения заменён перед перемещением")
+
+        _rename_exclusive(source.name, staged_name, source_parent_fd, source_parent_fd)
+        staged_info = os.stat(staged_name, dir_fd=source_parent_fd, follow_symlinks=False)
+        if (not stat.S_ISDIR(staged_info.st_mode)
+                or f"{staged_info.st_dev}:{staged_info.st_ino}" != snapshot[0]):
+            _restore_staged_file(staged_name, source.name, source_parent_fd, source_parent_fd)
+            raise RuntimeError("Пакет заменён при атомарном захвате")
+        staged_fd = os.open(staged_name, flags, dir_fd=source_parent_fd)
+        try:
+            claimed = independent_history._app_bundle_snapshot_fd(staged_fd, bundle_name)
+            if claimed != snapshot:
+                _restore_staged_file(staged_name, source.name, source_parent_fd, source_parent_fd)
+                raise RuntimeError("Содержимое пакета изменилось при атомарном захвате")
+        finally:
+            os.close(staged_fd)
+
+        if target.parent != root_path:
+            current_category = os.stat(target.parent.name, dir_fd=root_fd, follow_symlinks=False)
+            opened_category = os.fstat(target_parent_fd)
+            if (not stat.S_ISDIR(current_category.st_mode)
+                    or (current_category.st_dev, current_category.st_ino)
+                    != (opened_category.st_dev, opened_category.st_ino)):
+                _restore_staged_file(staged_name, source.name, source_parent_fd, source_parent_fd)
+                raise RuntimeError("Папка категории заменена во время перемещения")
+        try:
+            _rename_exclusive(staged_name, target.name, source_parent_fd, target_parent_fd)
+        except BaseException:
+            _restore_staged_file(staged_name, source.name, source_parent_fd, source_parent_fd)
+            raise
+        final_info = os.stat(target.name, dir_fd=target_parent_fd, follow_symlinks=False)
+        try:
+            final_fd = os.open(target.name, flags, dir_fd=target_parent_fd)
+            try:
+                final = independent_history._app_bundle_snapshot_fd(final_fd, target.name)
+            finally:
+                os.close(final_fd)
+        except BaseException:
+            final = None
+        if (not stat.S_ISDIR(final_info.st_mode)
+                or f"{final_info.st_dev}:{final_info.st_ino}" != snapshot[0]
+                or final != snapshot):
+            try:
+                _rename_exclusive(target.name, source.name, target_parent_fd, source_parent_fd)
+            except OSError as error:
+                raise RuntimeError(f"Проверка не прошла; пакет сохранён по пути {target}") from error
+            raise RuntimeError("Проверка пакета после перемещения не прошла")
+        os.fsync(source_parent_fd)
+        if target_parent_fd != source_parent_fd:
+            os.fsync(target_parent_fd)
+    finally:
+        if bundle_fd is not None:
+            os.close(bundle_fd)
+        if target_parent_fd is not None and target_parent_fd != root_fd:
+            os.close(target_parent_fd)
+        if source_parent_fd is not None and source_parent_fd != root_fd:
+            os.close(source_parent_fd)
+        os.close(root_fd)
+
+
+def move_without_overwrite(source, target, expected_hash, expected_file_id=None,
+                           staging_name=None, file_kind="regular", bundle_name=None):
     """Move a verified inode atomically, without replacing either path's data."""
     source = Path(source)
     target = Path(target)
+    if file_kind == "app_bundle":
+        return _move_app_bundle_without_overwrite(
+            source, target, expected_hash, expected_file_id, staging_name, bundle_name
+        )
+    if file_kind != "regular":
+        raise RuntimeError("Неизвестный тип перемещаемого объекта")
     if sys.platform != "darwin":
         raise RuntimeError("Безопасное перемещение без потери данных доступно только на macOS")
     # Sorting and Undo only move between Downloads itself and one managed
@@ -495,18 +609,61 @@ def print_pending_moves(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
     return not reports
 
 
+def _already_sorted(source, journal, expected_file_id, confirmed):
+    """Read-only proof under the caller's operation lock; absence alone proves nothing."""
+    if not expected_file_id or os.path.lexists(source):
+        return False
+    matches = []
+    for item in read_operations(journal).values():
+        if (item.get("independent_version") != 3 or item.get("event") != "applied"
+                or item.get("file_id") != expected_file_id
+                or item.get("old_name") != source.name
+                or item.get("original_location") != "Downloads"
+                or item.get("target_location") != item.get("category")):
+            continue
+        if confirmed is not None and (
+                item.get("sha256") != confirmed.get("sha256")
+                or item.get("category") != confirmed.get("category")
+                or item.get("new_name") != confirmed.get("target_name")
+                or item.get("file_kind", "regular") != confirmed.get("file_kind", "regular")):
+            continue
+        target = independent_history._path(INPUT, f'{item["category"]}/{item["new_name"]}', set(MANAGED_CATEGORIES))
+        if not independent_history._matches(target, item):
+            continue
+        info = target.lstat()
+        if f"{info.st_dev}:{info.st_ino}" != expected_file_id:
+            continue
+        if confirmed is not None:
+            size = (independent_history.app_bundle_snapshot(target, bundle_name=item["old_name"], include_logical_size=True)[3]
+                    if item.get("file_kind") == "app_bundle" else info.st_size)
+            if size != confirmed.get("size") or info.st_mtime_ns != confirmed.get("mtime_ns"):
+                continue
+        matches.append(item)
+    return len(matches) == 1
+
+
 def sort_file(source, journal=HISTORY, wait_for_stability=True, expected_file_id=None, confirmed=None):
     """Sort one completed incoming file, preserving it on every conflict."""
     source = Path(source)
-    if INPUT.is_symlink() or source.parent != INPUT or source.is_symlink() or not source.is_file():
+    if INPUT.is_symlink() or source.parent != INPUT or source.is_symlink():
+        return None
+    file_kind = "app_bundle" if independent_history.is_valid_app_bundle(source) else "regular"
+    try:
+        source_stat = source.lstat()
+    except FileNotFoundError:
+        if _already_sorted(source, journal, expected_file_id, confirmed):
+            return SortOutcome.ALREADY_SORTED
+        return None
+    except OSError:
+        return None
+    if (file_kind == "regular" and not stat.S_ISREG(source_stat.st_mode)):
         return None
     if source.name.startswith(".") or source.suffix.lower().lstrip(".") in TEMP_EXTENSIONS:
         return None
-    initial_stat = source.stat(follow_symlinks=False)
+    initial_stat = source_stat
 
     if confirmed is None and independent_history.should_suppress_sort(source, journal, set(MANAGED_CATEGORIES)):
-        print(f"Повторная сортировка пропущена: файл ранее возвращён вручную — {source.name}")
-        return None
+        return SortOutcome.SKIPPED_MANUALLY_RETURNED
 
     if expected_file_id is not None:
         actual_id = f"{initial_stat.st_dev}:{initial_stat.st_ino}"
@@ -520,11 +677,26 @@ def sort_file(source, journal=HISTORY, wait_for_stability=True, expected_file_id
         initial_stat.st_size,
         initial_stat.st_mtime_ns,
     )
+
+    def identity_snapshot_with_size():
+        if file_kind == "app_bundle":
+            return independent_history.app_bundle_snapshot(source, include_logical_size=True)
+        runtime_id, digest, persistent_id = independent_history._identity_snapshot(source)
+        return runtime_id, digest, persistent_id, source.lstat().st_size
+
+    try:
+        initial_snapshot = identity_snapshot_with_size()
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if (initial_snapshot[0] != f"{initial_stat.st_dev}:{initial_stat.st_ino}"
+            or (file_kind == "regular" and initial_snapshot[3] != initial_stat.st_size)):
+        return None
     if wait_for_stability:
         time.sleep(2)
         try:
-            stable_stat = source.stat(follow_symlinks=False)
-        except OSError:
+            stable_stat = source.lstat()
+            stable_snapshot = identity_snapshot_with_size()
+        except (OSError, RuntimeError, ValueError):
             return None
         stable_signature = (
             stable_stat.st_dev,
@@ -532,7 +704,7 @@ def sort_file(source, journal=HISTORY, wait_for_stability=True, expected_file_id
             stable_stat.st_size,
             stable_stat.st_mtime_ns,
         )
-        if stable_signature != initial_signature:
+        if stable_signature != initial_signature or stable_snapshot != initial_snapshot:
             return None
     category, target = planned_target(source, OUTPUT)
 
@@ -552,7 +724,7 @@ def sort_file(source, journal=HISTORY, wait_for_stability=True, expected_file_id
 
     operation_id = uuid.uuid4().hex
     try:
-        runtime_file_id, digest, persistent_file_id = independent_history._identity_snapshot(source)
+        runtime_file_id, digest, persistent_file_id, logical_size = identity_snapshot_with_size()
     except (OSError, RuntimeError):
         return None
     if runtime_file_id != f"{initial_stat.st_dev}:{initial_stat.st_ino}":
@@ -571,10 +743,11 @@ def sort_file(source, journal=HISTORY, wait_for_stability=True, expected_file_id
     if confirmed is not None:
         if (confirmed.get("file_id") != runtime_file_id
                 or confirmed.get("sha256") != digest
-                or confirmed.get("size") != initial_stat.st_size
+                or confirmed.get("size") != logical_size
                 or confirmed.get("mtime_ns") != initial_stat.st_mtime_ns
                 or confirmed.get("name") != source.name
-                or confirmed.get("category") != category):
+                or confirmed.get("category") != category
+                or confirmed.get("file_kind", "regular") != file_kind):
             raise RuntimeError("Файл изменился после предпросмотра. Обновите список.")
         target_name = confirmed.get("target_name")
         if (not isinstance(target_name, str) or not target_name
@@ -595,10 +768,12 @@ def sort_file(source, journal=HISTORY, wait_for_stability=True, expected_file_id
         independent_version=independent_history.CURRENT_VERSION, file_id=file_id,
         original_location="Downloads", target_location=category,
         name_is_renamed=target.name != source.name, is_categorized=True,
+        file_kind=file_kind,
         **identity_fields,
     )
     try:
-        move_without_overwrite(source, target, digest, expected_file_id=file_id)
+        move_without_overwrite(source, target, digest, expected_file_id=file_id,
+                              file_kind=file_kind)
         append_event(journal, operation_id, "applied")
         print(f"Перемещено: {source.name} → {category}/{target.name}")
         return target
@@ -625,9 +800,23 @@ def existing_preview(input_dir=INPUT, output_dir=OUTPUT):
         try:
             after = source.lstat()
             signature = lambda info: (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
-            if not stat.S_ISREG(after.st_mode) or signature(before) != signature(after):
+            file_kind = "app_bundle" if independent_history.is_valid_app_bundle(source) else "regular"
+            if ((file_kind == "regular" and not stat.S_ISREG(after.st_mode))
+                    or signature(before) != signature(after)):
                 continue
-            file_id, digest, _ = independent_history._identity_snapshot(source)
+            first_snapshot = independent_history._identity_snapshot(source)
+            time.sleep(0.15)
+            if signature(source.lstat()) != signature(before):
+                continue
+            if file_kind == "app_bundle":
+                file_id, digest, _, logical_size = independent_history.app_bundle_snapshot(
+                    source, include_logical_size=True
+                )
+            else:
+                file_id, digest, _ = independent_history._identity_snapshot(source)
+                logical_size = before.st_size
+            if (file_id, digest) != first_snapshot[:2]:
+                continue
             if file_id != f"{before.st_dev}:{before.st_ino}" or signature(source.lstat()) != signature(before):
                 continue
             category, target = planned_target(source, output_dir, reserved)
@@ -644,9 +833,10 @@ def existing_preview(input_dir=INPUT, output_dir=OUTPUT):
                     target = proposed
             reserved.add(target)
             rows.append(dict(name=source.name, file_id=file_id, sha256=digest,
-                             size=before.st_size, mtime_ns=before.st_mtime_ns,
-                             category=category, target_name=target.name, conflict=conflict))
-        except (OSError, RuntimeError):
+                             size=logical_size, mtime_ns=before.st_mtime_ns,
+                             category=category, target_name=target.name, conflict=conflict,
+                             file_kind=file_kind))
+        except (OSError, RuntimeError, ValueError):
             # Disappeared, replaced, unreadable or still changing: no consent row.
             continue
     return rows
@@ -658,6 +848,9 @@ def apply(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
     moved = 0
     failed = 0
     for source in candidates(input_dir):
+        if independent_history.is_valid_app_bundle(source):
+            print(f"Пропущено без отдельного согласия для приложения: {source.name}")
+            continue
         if independent_history.should_suppress_sort(source, journal, set(MANAGED_CATEGORIES)):
             print(f"Повторная сортировка пропущена: файл ранее возвращён вручную — {source.name}")
             continue
@@ -671,10 +864,11 @@ def apply(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
             if not proposed_target.exists() and not proposed_target.is_symlink():
                 target = proposed_target
         operation_id = uuid.uuid4().hex
-        initial_stat = source.stat(follow_symlinks=False)
+        initial_stat = source.lstat()
+        file_kind = "app_bundle" if independent_history.is_valid_app_bundle(source) else "regular"
         try:
             file_id, digest, persistent_file_id = independent_history._identity_snapshot(source)
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError, ValueError):
             failed += 1
             continue
         if file_id != f"{initial_stat.st_dev}:{initial_stat.st_ino}":
@@ -686,9 +880,11 @@ def apply(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY):
                      independent_version=independent_history.CURRENT_VERSION, file_id=file_id,
                      original_location="Downloads", target_location=category,
                      name_is_renamed=target.name != source.name, is_categorized=True,
+                     file_kind=file_kind,
                      **identity_fields)
         try:
-            move_without_overwrite(source, target, digest, expected_file_id=file_id)
+            move_without_overwrite(source, target, digest, expected_file_id=file_id,
+                                   file_kind=file_kind)
             append_event(journal, operation_id, "applied")
             moved += 1
             print(f"Перемещено: {source.name} → {category}/{target.name}")
@@ -773,6 +969,10 @@ def operation_history(input_dir=INPUT, output_dir=OUTPUT, journal=HISTORY, recov
             "timestamp": item.get("applied_timestamp") or item.get("planned_timestamp") or item.get("timestamp", ""),
             "event": item.get("event", "planned"),
             "undoable": undoable,
+            "file_kind": item.get("file_kind", "regular"),
+            "classification_reason_key": independent_history._classification_reason_key(
+                sys.modules[__name__], item
+            ),
         }
         if is_independent:
             row.update(independent_rows.get(item["id"], {
@@ -925,8 +1125,20 @@ def _execute_cli(args, parser):
         if (not isinstance(name, str) or not name or name in {".", ".."}
                 or Path(name).name != name or "/" in name or "\\" in name):
             raise RuntimeError("Недопустимое имя исходного файла")
-        return 0 if sort_file(INPUT / name, confirmed=confirmed,
-                              expected_file_id=confirmed.get("file_id")) is not None else 1
+        diagnostic = io.StringIO()
+        try:
+            with redirect_stdout(diagnostic), redirect_stderr(diagnostic):
+                result = sort_file(INPUT / name, confirmed=confirmed,
+                                   expected_file_id=confirmed.get("file_id"))
+            outcome = ("already_sorted" if result is SortOutcome.ALREADY_SORTED
+                       else "moved" if isinstance(result, Path) else "error")
+            message = diagnostic.getvalue().strip()
+            if outcome == "error" and not message:
+                message = "Файл отсутствует, изменился или недоступен. Обновите список."
+        except (OSError, RuntimeError, ValueError) as error:
+            outcome, message = "error", str(error)
+        print(json.dumps({"outcome": outcome, "message": message}, ensure_ascii=False))
+        return 0 if outcome in {"moved", "already_sorted"} else 1
     if args.file is not None:
         name = args.file
         if (
@@ -942,7 +1154,17 @@ def _execute_cli(args, parser):
         if not INPUT.is_dir() or INPUT.is_symlink():
             parser.error("Папка Downloads недоступна")
 
-        if sort_file(source, expected_file_id=args.expected_file_id) is None:
+        result = sort_file(source, expected_file_id=args.expected_file_id)
+        if result is SortOutcome.ALREADY_SORTED:
+            print("Файл уже отсортирован: " + source.name)
+            return 0
+        if result is SortOutcome.SKIPPED_MANUALLY_RETURNED:
+            print(f"Повторная сортировка пропущена: файл ранее возвращён вручную — {source.name}")
+            # Keep the explicit CLI's refusal status. The UI recognizes this
+            # precise diagnostic as an expected skip; it is never success or
+            # permission to move the file again.
+            return 1
+        if result is None:
             print("Файл не перемещён.")
             return 1
     elif args.apply:

@@ -31,13 +31,29 @@ final class DownloadsWatcherRegressionTests: XCTestCase {
             }
     }
 
+    private func makeAppBundle(_ downloads: URL, name: String) throws -> URL {
+        let app = downloads.appendingPathComponent(name, isDirectory: true)
+        let contents = app.appendingPathComponent("Contents", isDirectory: true)
+        let macOS = contents.appendingPathComponent("MacOS", isDirectory: true)
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        let info: [String: Any] = ["CFBundlePackageType": "APPL", "CFBundleExecutable": "Fixture"]
+        let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try plist.write(to: contents.appendingPathComponent("Info.plist"))
+        let executable = macOS.appendingPathComponent("Fixture")
+        try Data("synthetic executable, never launched".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        try Data(name.utf8).write(to: contents.appendingPathComponent("payload"))
+        return app
+    }
+
     @MainActor
     private func waitForCompletion(_ watcher: SandboxWatcher, count: Int) async throws {
         for _ in 0..<350 {
             if watcher.sortLaunchCount >= count && !watcher.sortingInProgress { break }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        XCTAssertEqual(watcher.sortLaunchCount, count)
+        XCTAssertEqual(watcher.sortLaunchCount, count,
+                       "last result: \(watcher.lastSortResult); readiness: \(watcher.readinessStatus)")
         XCTAssertFalse(watcher.sortingInProgress)
         XCTAssertNil(watcher.processingFilename)
     }
@@ -78,6 +94,85 @@ final class DownloadsWatcherRegressionTests: XCTestCase {
         XCTAssertEqual(watcher.sortLaunchCount, 3)
         XCTAssertFalse(watcher.sortingInProgress)
         XCTAssertEqual(try records(data).count, before.count)
+    }
+
+    @MainActor
+    func testAutomaticSortingIncludesOnlyNewStableAppBundles() async throws {
+        let (downloads, data, watcher) = try fixture()
+        let existing = try makeAppBundle(downloads, name: "Existing.app")
+        watcher.automaticSortingEnabled = true
+        watcher.start()
+        defer { watcher.stop() }
+        XCTAssertTrue(watcher.showExistingDownloadsOffer)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let incoming = try makeAppBundle(downloads, name: "New.app")
+        try await waitForCompletion(watcher, count: 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: existing.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: incoming.path))
+        let moved = downloads.appendingPathComponent("Программы/New.app", isDirectory: true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: moved.path))
+        let events = try records(data)
+        let planned = try XCTUnwrap(events.first { $0["event"] as? String == "planned" })
+        XCTAssertEqual(planned["file_kind"] as? String, "app_bundle")
+        try await Task.sleep(nanoseconds: 5_500_000_000)
+        XCTAssertEqual(watcher.sortLaunchCount, 1, "Repeated watcher events must not re-sort a completed app bundle")
+    }
+
+    @MainActor
+    func testManuallyReturnedUnknownFileIsExpectedSkipAndOtherDownloadsContinue() async throws {
+        let (downloads, data, watcher) = try fixture()
+        let unknown = downloads.appendingPathComponent("watch")
+        try Data("unknown type synthetic fixture".utf8).write(to: unknown)
+        let client = SortEngineClient(
+            scriptURL: project.appendingPathComponent("Engine/sort.py"),
+            downloadsDirectory: downloads,
+            dataDirectory: data,
+            baseEnvironment: ["TMPDIR": downloads.deletingLastPathComponent().path]
+        )
+        let initialSort = client.makeProcess(arguments: ["--file", unknown.lastPathComponent])
+        let initialOutput = Pipe()
+        initialSort.standardOutput = initialOutput
+        initialSort.standardError = initialOutput
+        try initialSort.run()
+        let initialText = initialOutput.fileHandleForReading.readDataToEndOfFile()
+        initialSort.waitUntilExit()
+        XCTAssertEqual(initialSort.terminationStatus, 0, String(decoding: initialText, as: UTF8.self))
+        let categorized = downloads.appendingPathComponent("Остальное/watch")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: categorized.path))
+        let firstPlan = try XCTUnwrap(records(data).first { $0["event"] as? String == "planned" })
+        let operationID = try XCTUnwrap(firstPlan["id"] as? String)
+
+        watcher.automaticSortingEnabled = true
+        watcher.start()
+        defer { watcher.stop() }
+        let undo = client.makeProcess(arguments: ["--independent-toggle", operationID, "location"])
+        let output = Pipe()
+        undo.standardOutput = output
+        undo.standardError = output
+        try undo.run()
+        let undoOutput = output.fileHandleForReading.readDataToEndOfFile()
+        undo.waitUntilExit()
+        XCTAssertEqual(undo.terminationStatus, 0, String(decoding: undoOutput, as: UTF8.self))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unknown.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: categorized.path))
+
+        let journalBeforeExpectedSkip = try records(data)
+        try await waitForCompletion(watcher, count: 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unknown.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: categorized.path))
+        XCTAssertFalse(watcher.lastSortFailed)
+        XCTAssertTrue(watcher.lastSortResult.contains("Повторная сортировка пропущена"), watcher.lastSortResult)
+        XCTAssertEqual(try records(data).count, journalBeforeExpectedSkip.count,
+                       "The expected watcher skip must not append a second sort operation")
+        try await Task.sleep(nanoseconds: 6_500_000_000)
+        XCTAssertEqual(watcher.sortLaunchCount, 1, "A manually returned file must not enter a retry loop")
+
+        let neighbor = downloads.appendingPathComponent("neighbor.pdf")
+        try Data("another completed download".utf8).write(to: neighbor)
+        try await waitForCompletion(watcher, count: 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: downloads.appendingPathComponent("Документы/neighbor.pdf").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unknown.path))
+        XCTAssertFalse(watcher.lastSortFailed)
     }
 
     @MainActor
@@ -156,6 +251,25 @@ final class DownloadsWatcherRegressionTests: XCTestCase {
         XCTAssertTrue(watcher.lastSortFailed)
         XCTAssertEqual(try records(data).count, failedRecords.count)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+
+        // A neighboring success must not hide the real failure from this monitoring session.
+        try FileManager.default.removeItem(at: downloads.appendingPathComponent("Документы"))
+        try FileManager.default.createDirectory(at: downloads.appendingPathComponent("Документы"),
+                                                withIntermediateDirectories: false)
+        let neighbor = downloads.appendingPathComponent("neighbor.pdf")
+        try Data("safe neighboring success".utf8).write(to: neighbor)
+        try await waitForCompletion(watcher, count: 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: neighbor.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: downloads.appendingPathComponent("Документы/neighbor.pdf").path))
+        XCTAssertTrue(watcher.lastSortFailed)
+        XCTAssertTrue(watcher.lastSortError?.contains("Ошибка сортировки") == true)
+        XCTAssertTrue(watcher.lastSortResult.contains("Перемещено:"))
+
+        // An explicit new monitoring session clears the resolved, session-scoped error.
+        watcher.stop()
+        watcher.start()
+        XCTAssertFalse(watcher.lastSortFailed)
+        XCTAssertNil(watcher.lastSortError)
     }
     @MainActor
     func testCompletedTextPDFDoesNotLaunchEngineAgain() async throws {

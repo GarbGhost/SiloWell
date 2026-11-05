@@ -136,6 +136,67 @@ final class SortEngineClientTests: XCTestCase {
         XCTAssertEqual(configuredProcess.environment?["SMART_DOWNLOADS_DATA"], data.path)
     }
 
+    func testExistingAppBundleRequiresPreviewConsentAndUsesAtomicHistoryRoute() throws {
+        let fixtureRoot = try TestFixtureSupport.makeDirectory(for: self, prefix: "downloads-engine-app")
+        let downloads = fixtureRoot.appendingPathComponent("Downloads", isDirectory: true)
+        let data = fixtureRoot.appendingPathComponent("Data", isDirectory: true)
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+        let project = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let client = SortEngineClient(scriptURL: project.appendingPathComponent("Engine/sort.py"),
+                                      downloadsDirectory: downloads, dataDirectory: data)
+        let app = downloads.appendingPathComponent("Pretype.app", isDirectory: true)
+        let contents = app.appendingPathComponent("Contents", isDirectory: true)
+        let macOS = contents.appendingPathComponent("MacOS", isDirectory: true)
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        let info: [String: Any] = ["CFBundlePackageType": "APPL", "CFBundleExecutable": "Fixture"]
+        let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try plist.write(to: contents.appendingPathComponent("Info.plist"))
+        let executable = macOS.appendingPathComponent("Fixture")
+        try Data("synthetic executable; never launch".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        try Data("bundle payload".utf8).write(to: contents.appendingPathComponent("payload"))
+        let internalLink = contents.appendingPathComponent("Current")
+        let linkResult = "payload".withCString { target in
+            internalLink.path.withCString { path in symlink(target, path) }
+        }
+        XCTAssertEqual(linkResult, 0)
+
+        let unconfirmed = try run(client, arguments: ["--apply"])
+        XCTAssertEqual(unconfirmed.status, 0, unconfirmed.output)
+        XCTAssertTrue(try app.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: data.appendingPathComponent("sort_history.jsonl").path))
+
+        let preview = try run(client, arguments: ["--existing-preview"])
+        XCTAssertEqual(preview.status, 0, preview.output)
+        let previewObject = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(preview.output.utf8)) as? [String: Any])
+        let rows = try XCTUnwrap(previewObject["files"] as? [[String: Any]])
+        let row = try XCTUnwrap(rows.first { $0["name"] as? String == app.lastPathComponent })
+        XCTAssertEqual(row["category"] as? String, "Программы")
+        XCTAssertEqual(row["file_kind"] as? String, "app_bundle")
+        let encodedConsent = String(decoding: try JSONSerialization.data(withJSONObject: row), as: UTF8.self)
+        let applied = try run(client, arguments: ["--existing-file", encodedConsent])
+        XCTAssertEqual(applied.status, 0, applied.output)
+        let moved = downloads.appendingPathComponent("Программы/Pretype.app", isDirectory: true)
+        XCTAssertTrue(try moved.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true)
+        XCTAssertEqual(try Data(contentsOf: moved.appendingPathComponent("Contents/payload")), Data("bundle payload".utf8))
+        XCTAssertTrue(try moved.appendingPathComponent("Contents/Current")
+            .resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true)
+
+        let history = try run(client, arguments: ["--history"])
+        XCTAssertEqual(history.status, 0, history.output)
+        let rowInHistory = try XCTUnwrap(JSONDecoder().decode(SortHistoryResponse.self, from: Data(history.output.utf8)).operations.first)
+        XCTAssertTrue(try XCTUnwrap(rowInHistory.independentCard).locationActionAvailable)
+        let returned = try run(client, arguments: ["--independent-toggle", rowInHistory.id, "location"])
+        XCTAssertEqual(returned.status, 0, returned.output)
+        XCTAssertTrue(try app.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true)
+        let recategorized = try run(client, arguments: ["--independent-toggle", rowInHistory.id, "location"])
+        XCTAssertEqual(recategorized.status, 0, recategorized.output)
+        XCTAssertTrue(try moved.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true)
+    }
+
     func testMultiFileApplyHistoryReorderingKeepsUndoIDsAndActionsBoundToFiles() throws {
         let fixtureRoot = try TestFixtureSupport.makeDirectory(for: self, prefix: "history-multifile-sort")
         let downloads = fixtureRoot.appendingPathComponent("Downloads", isDirectory: true)

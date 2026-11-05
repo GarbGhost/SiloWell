@@ -34,12 +34,17 @@ enum DownloadsCategoryStatistics {
         for name in entries {
             let fileURL = directory.appendingPathComponent(name, isDirectory: false)
             var metadata = stat()
-            guard lstat(fileURL.path, &metadata) == 0,
-                  (metadata.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else {
+            guard lstat(fileURL.path, &metadata) == 0 else { continue }
+            if (metadata.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) {
+                count += 1
+                bytes += Int64(metadata.st_size)
                 continue
             }
+            guard category.name == "Программы",
+                  fileURL.pathExtension.caseInsensitiveCompare("app") == .orderedSame,
+                  let package = try? AppBundleInspector.snapshot(at: fileURL) else { continue }
             count += 1
-            bytes += Int64(metadata.st_size)
+            bytes += package.byteCount
         }
         return DownloadsCategoryFileStatistics(fileCount: count, totalBytes: bytes)
     }

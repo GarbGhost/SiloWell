@@ -10,11 +10,18 @@ struct ExistingDownload: Codable, Identifiable, Equatable {
     let category: String
     let target_name: String
     let conflict: Bool
+    let file_kind: String?
     var id: String { file_id + "/" + name }
     var destination: String { category + "/" + target_name }
 }
 
 private struct ExistingDownloadsResponse: Decodable { let files: [ExistingDownload] }
+
+struct ExistingSortResult: Decodable {
+    enum Outcome: String, Decodable { case moved, alreadySorted = "already_sorted", skipped = "skipped_manually_returned", error }
+    let outcome: Outcome
+    let message: String
+}
 
 @MainActor
 final class ExistingDownloadsModel: ObservableObject {
@@ -24,13 +31,16 @@ final class ExistingDownloadsModel: ObservableObject {
     @Published private(set) var completed = 0
     @Published private(set) var total = 0
     @Published private(set) var successes = Set<String>()
+    @Published private(set) var alreadySorted = Set<String>()
+    @Published private(set) var skipped = Set<String>()
     @Published private(set) var failures: [String: String] = [:]
     @Published private(set) var error: String?
     private let client: SortEngineClient
 
     init(client: SortEngineClient) { self.client = client }
 
-    var canSort: Bool { !isBusy && files.contains { selected.contains($0.id) && !successes.contains($0.id) } }
+    var finished: Set<String> { successes.union(alreadySorted).union(skipped) }
+    var canSort: Bool { !isBusy && files.contains { selected.contains($0.id) && !finished.contains($0.id) } }
 
     private func run(_ arguments: [String]) async throws -> (Data, Int32) {
         let client = client
@@ -53,6 +63,8 @@ final class ExistingDownloadsModel: ObservableObject {
         selected.removeAll()
         files = []
         successes = []
+        alreadySorted = []
+        skipped = []
         failures = [:]
         completed = 0
         total = 0
@@ -70,7 +82,7 @@ final class ExistingDownloadsModel: ObservableObject {
     func sortSelected() async {
         guard canSort else { return }
         // Freeze explicit consent before the first asynchronous operation.
-        let batch = files.filter { selected.contains($0.id) && !successes.contains($0.id) }
+        let batch = files.filter { selected.contains($0.id) && !finished.contains($0.id) }
         isBusy = true
         total = batch.count
         completed = 0
@@ -82,12 +94,27 @@ final class ExistingDownloadsModel: ObservableObject {
             do {
                 let token = String(decoding: try JSONEncoder().encode(file), as: UTF8.self)
                 let (data, status) = try await run(["--existing-file", token])
-                if status == 0 {
-                    successes.insert(file.id)
+                let result: ExistingSortResult
+                do { result = try JSONDecoder().decode(ExistingSortResult.self, from: data) }
+                catch {
+                    let detail = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                    throw NSError(domain: "SiloWell.SortResult", code: Int(status), userInfo: [
+                        NSLocalizedDescriptionKey: detail.isEmpty ? SiloWellLocalization.text("existing.invalidResult") : detail
+                    ])
+                }
+                switch (result.outcome, status) {
+                case (.moved, 0), (.alreadySorted, 0), (.skipped, 1):
+                    switch result.outcome {
+                    case .moved: successes.insert(file.id)
+                    case .alreadySorted: alreadySorted.insert(file.id)
+                    case .skipped: skipped.insert(file.id)
+                    case .error: break
+                    }
                     failures[file.id] = nil
                     selected.remove(file.id)
-                } else {
-                    failures[file.id] = String(decoding: data, as: UTF8.self)
+                default:
+                    failures[file.id] = result.message.isEmpty
+                        ? SiloWellLocalization.text("existing.invalidResult") : result.message
                 }
             } catch { failures[file.id] = error.localizedDescription }
             completed += 1
@@ -114,10 +141,9 @@ struct ExistingDownloadsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(text("title")).font(.title2.bold())
             Text(text("explanation")).foregroundStyle(.secondary)
             HStack {
-                Button(text("selectAll")) { model.selected = Set(model.files.filter { !model.successes.contains($0.id) }.map(\.id)) }
+                Button(text("selectAll")) { model.selected = Set(model.files.filter { !model.finished.contains($0.id) }.map(\.id)) }
                 Button(text("selectNone")) { model.selected.removeAll() }
                 Spacer()
                 Button(text("refresh")) { Task { await model.refresh() } }
@@ -129,7 +155,7 @@ struct ExistingDownloadsView: View {
                         set: { if $0 { model.selected.insert(file.id) } else { model.selected.remove(file.id) } }
                     ))
                     .labelsHidden()
-                    .disabled(model.isBusy || model.successes.contains(file.id))
+                    .disabled(model.isBusy || model.finished.contains(file.id))
                     .accessibilityLabel(file.name)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(file.name).fontWeight(.medium).textSelection(.enabled)
@@ -138,9 +164,12 @@ struct ExistingDownloadsView: View {
                         Text("→ \(file.destination)").font(.caption).textSelection(.enabled)
                         if file.conflict { Label(text("conflict"), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
                         if model.successes.contains(file.id) { Label(text("success"), systemImage: "checkmark.circle").foregroundStyle(.green) }
+                        if model.alreadySorted.contains(file.id) { Label(text("alreadySorted"), systemImage: "checkmark.circle").foregroundStyle(.secondary) }
+                        if model.skipped.contains(file.id) { Label(text("skipped"), systemImage: "info.circle").foregroundStyle(.secondary) }
                         if let reason = model.failures[file.id] {
                             Text(text("failure") + " " + SiloWellLocalization.message(reason, locale: locale))
                                 .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                            Text(text("refreshRequired")).font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     Spacer(minLength: 0)
@@ -154,7 +183,7 @@ struct ExistingDownloadsView: View {
                 Text(text(model.total > 0 ? "sorting" : "loading")).font(.caption)
             }
             if model.total > 0 {
-                Text(String(format: text("report"), model.successes.count, model.failures.count)).font(.callout)
+                Text(String(format: text("reportDetailed"), model.successes.count, model.alreadySorted.count, model.skipped.count, model.failures.count)).font(.callout)
             }
             if watcher.automaticSortingSafetyIssueKey != nil {
                 Text(SiloWellLocalization.text(watcher.automaticSortingSafetyIssueKey!, locale: locale)).foregroundStyle(.orange)
@@ -168,7 +197,7 @@ struct ExistingDownloadsView: View {
             }
         }
         .padding(20)
-        .frame(minWidth: 650, minHeight: 480)
+        .frame(minWidth: 650, minHeight: 300)
         .task { await model.refresh() }
     }
 }

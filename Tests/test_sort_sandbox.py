@@ -1,5 +1,6 @@
 import os
 import json
+import plistlib
 from pathlib import Path
 import subprocess
 import sys
@@ -49,6 +50,140 @@ class SortSandboxIntegrationTests(unittest.TestCase):
         finally:
             sys.path.remove(str(PROJECT / "Engine"))
         return sorter
+
+    def make_app_bundle(self, name="Synthetic.app", root=None, *, valid=True, external_link=False):
+        bundle = (root or self.downloads) / name
+        contents = bundle / "Contents"
+        macos = contents / "MacOS"
+        macos.mkdir(parents=True)
+        info = {
+            "CFBundlePackageType": "APPL",
+            "CFBundleExecutable": "FixtureExecutable",
+            "CFBundleIdentifier": "test.silowell.fixture",
+        }
+        if not valid:
+            info["CFBundlePackageType"] = "BNDL"
+        with (contents / "Info.plist").open("wb") as stream:
+            plistlib.dump(info, stream)
+        executable = macos / "FixtureExecutable"
+        executable.write_bytes(b"synthetic executable; never launched")
+        executable.chmod(0o755)
+        resource = contents / "Resources"
+        resource.mkdir()
+        (resource / "payload.txt").write_bytes(b"bundle payload")
+        (contents / "Versions").mkdir()
+        (contents / "Versions" / "Current").symlink_to("../Resources")
+        if external_link:
+            (contents / "outside").symlink_to("../../../../outside-user-data")
+        return bundle
+
+    def test_app_bundle_validation_preview_sort_history_undo_redo_and_metadata_preservation(self):
+        sorter = self.sorter_module()
+        bundle = self.make_app_bundle()
+        before_mode = bundle.stat().st_mode
+        self.assertTrue(sorter.independent_history.is_valid_app_bundle(bundle))
+        rows = sorter.existing_preview(self.downloads, self.downloads)
+        row = next(item for item in rows if item["name"] == bundle.name)
+        self.assertEqual((row["category"], row["file_kind"]), ("Программы", "app_bundle"))
+        expected_logical_size = sum(
+            path.stat().st_size for path in bundle.rglob("*") if path.is_file() and not path.is_symlink()
+        )
+        self.assertEqual(row["size"], expected_logical_size)
+        journal = self.data / "sort_history.jsonl"
+        with patch.object(sorter, "INPUT", self.downloads), patch.object(sorter, "OUTPUT", self.downloads):
+            moved = sorter.sort_file(bundle, journal, wait_for_stability=False,
+                                     expected_file_id=row["file_id"], confirmed=row)
+        self.assertEqual(moved, self.downloads / "Программы" / bundle.name)
+        self.assertEqual((moved / "Contents" / "Resources" / "payload.txt").read_bytes(), b"bundle payload")
+        self.assertEqual((moved / "Contents" / "Versions" / "Current").readlink(), Path("../Resources"))
+        self.assertEqual(moved.stat().st_mode, before_mode)
+        operation = next(iter(__import__("rename_journal").read_operations(journal).values()))
+        self.assertEqual(operation["file_kind"], "app_bundle")
+        history = sorter.operation_history(self.downloads, self.downloads, journal)[0]
+        self.assertTrue(history["location_action_available"])
+
+        sorter.independent_history.toggle(sorter, self.downloads, journal,
+                                          set(sorter.MANAGED_CATEGORIES), operation["id"], "location")
+        returned = self.downloads / bundle.name
+        self.assertTrue(returned.is_dir())
+        self.assertEqual((returned / "Contents" / "MacOS" / "FixtureExecutable").read_bytes(),
+                         b"synthetic executable; never launched")
+        sorter.independent_history.toggle(sorter, self.downloads, journal,
+                                          set(sorter.MANAGED_CATEGORIES), operation["id"], "location")
+        self.assertTrue((self.downloads / "Программы" / bundle.name).is_dir())
+
+    def test_candidates_ignore_ordinary_directories_symlinks_and_incomplete_or_invalid_apps(self):
+        sorter = self.sorter_module()
+        ordinary = self.downloads / "ordinary.app"
+        ordinary.mkdir()
+        malformed = self.make_app_bundle("malformed.app", valid=False)
+        external = self.make_app_bundle("external.app", external_link=True)
+        incomplete = self.downloads / "unfinished.app"
+        (incomplete / "Contents" / "MacOS").mkdir(parents=True)
+        self.make_app_bundle("valid.app")
+        outside = Path(self.temp.name) / "outside.app"
+        outside.mkdir()
+        (self.downloads / "linked.app").symlink_to(outside, target_is_directory=True)
+
+        eligible = sorter.candidates(self.downloads)
+        self.assertEqual([entry.name for entry in eligible], ["valid.app"])
+        self.assertFalse(sorter.independent_history.is_valid_app_bundle(malformed))
+        self.assertFalse(sorter.independent_history.is_valid_app_bundle(external))
+        self.assertNotIn(ordinary, eligible)
+        self.assertNotIn(incomplete, eligible)
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_existing_app_preview_conflict_fails_without_overwriting_either_bundle(self):
+        sorter = self.sorter_module()
+        source = self.make_app_bundle("Collision.app")
+        rows = sorter.existing_preview(self.downloads, self.downloads)
+        snapshot = next(item for item in rows if item["name"] == source.name)
+        destination = self.downloads / "Программы" / source.name
+        existing = self.make_app_bundle(destination.name, root=destination.parent)
+        with patch.object(sorter, "INPUT", self.downloads), patch.object(sorter, "OUTPUT", self.downloads):
+            with self.assertRaisesRegex(RuntimeError, "Целевое имя занято"):
+                sorter.sort_file(source, self.data / "sort_history.jsonl", wait_for_stability=False,
+                                 expected_file_id=snapshot["file_id"], confirmed=snapshot)
+        self.assertTrue(source.is_dir())
+        self.assertTrue(existing.is_dir())
+        self.assertTrue((existing / "Contents" / "Resources" / "payload.txt").exists())
+
+    def test_app_bundle_changed_after_snapshot_is_rejected_without_losing_source(self):
+        sorter = self.sorter_module()
+        source = self.make_app_bundle("Changed.app")
+        snapshot = sorter.independent_history.app_bundle_snapshot(source)
+        (source / "Contents" / "Resources" / "payload.txt").write_bytes(b"changed after preview")
+        target = self.downloads / "Программы" / source.name
+        with self.assertRaisesRegex(RuntimeError, "изменился"):
+            sorter.move_without_overwrite(source, target, snapshot[1],
+                                          expected_file_id=snapshot[0], file_kind="app_bundle")
+        self.assertTrue(source.is_dir())
+        self.assertFalse(target.exists())
+        self.assertEqual((source / "Contents" / "Resources" / "payload.txt").read_bytes(),
+                         b"changed after preview")
+
+    def test_concurrent_app_sort_requests_move_exactly_one_bundle(self):
+        bundle = self.make_app_bundle("Concurrent.app")
+        info = bundle.lstat()
+        expected_id = f"{info.st_dev}:{info.st_ino}"
+        command = [sys.executable, str(SCRIPT), "--file", bundle.name,
+                   "--expected-file-id", expected_id]
+        first = subprocess.Popen(command, env=self.environment, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True)
+        second = subprocess.Popen(command, env=self.environment, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True)
+        first_result = first.communicate(timeout=20)
+        second_result = second.communicate(timeout=20)
+        self.assertEqual([first.returncode, second.returncode], [0, 0],
+                         msg=f"first={first_result}, second={second_result}")
+        self.assertEqual(sum("Перемещено:" in result[0] for result in [first_result, second_result]), 1)
+        self.assertEqual(sum("Файл уже отсортирован:" in result[0] for result in [first_result, second_result]), 1)
+        destination = self.downloads / "Программы" / bundle.name
+        self.assertTrue(destination.is_dir())
+        self.assertFalse(bundle.exists())
+        operations = __import__("rename_journal").read_operations(self.data / "sort_history.jsonl")
+        self.assertEqual(len(operations), 1)
+        self.assertEqual(next(iter(operations.values()))["event"], "applied")
 
     def test_filesystem_failures_preserve_source_and_target_bytes(self):
         sorter = self.sorter_module()
