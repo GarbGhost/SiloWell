@@ -64,8 +64,29 @@ struct AppsLibraryNavigationState: Equatable {
 }
 
 enum AppsBackupError: String, Error {
-    case invalid, unsupported, tooLarge, unsafePath, io, invalidArchive, invalidBrewfile
+    case invalid, unsupported, tooLarge, unsafePath, io, invalidArchive, invalidBrewfile, alreadyExists, invalidDestination
     var localizationKey: String { "apps.backup.error.\(rawValue)" }
+}
+
+struct AppsBackupFailureMessage {
+    let localizationKey: String
+    let detail: String?
+
+    init(_ error: Error) {
+        if let backupError = error as? AppsBackupError {
+            localizationKey = backupError.localizationKey
+            detail = nil
+        } else {
+            localizationKey = AppsBackupError.io.localizationKey
+            detail = error.localizedDescription
+        }
+    }
+
+    func localizedMessage(locale: Locale) -> String {
+        let message = SiloWellLocalization.text(localizationKey, locale: locale)
+        guard let detail, !detail.isEmpty else { return message }
+        return "\(message)\n\(detail)"
+    }
 }
 
 enum AppsBackupCodec {
@@ -288,10 +309,14 @@ struct AppsBackupFileStore {
         try data.write(to: url, options: .atomic)
     }
 
-    func writeArchive(items: [AppsInventoryItem], to url: URL, date: Date = Date()) throws {
+    func writeArchive(items: [AppsInventoryItem], to url: URL, date: Date = Date(),
+                      replacingExisting: Bool = false,
+                      stagedArchivePublisher: AppsBackupArchiveCodec.StagedArchivePublisher? = nil) throws {
         try validate(url)
         guard url.pathExtension.lowercased() == "zip" else { throw AppsBackupError.invalid }
-        try AppsBackupArchiveCodec.write(items: items, date: date, to: url)
+        try AppsBackupArchiveCodec.write(items: items, date: date, to: url,
+                                         replacingExisting: replacingExisting,
+                                         stagedArchivePublisher: stagedArchivePublisher)
     }
 
     func readBackup(from url: URL) throws -> AppsBackupDocument {

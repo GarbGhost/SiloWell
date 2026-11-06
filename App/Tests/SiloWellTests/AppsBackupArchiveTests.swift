@@ -102,10 +102,90 @@ final class AppsBackupArchiveTests: XCTestCase {
 
     func testAppOnlyExportWorksWithoutHomebrewInventory() throws {
         let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-backup-no-brew")
-        let archive = try writeArchive([app("Manual", id: "test.manual")], in: root)
-        let imported = try AppsBackupArchiveCodec.read(from: archive)
+        let archive = root.appendingPathComponent("new-backup.zip")
+        let store = AppsBackupFileStore(isTestMode: true, sandboxRoot: root)
+        try store.writeArchive(items: [app("Manual", id: "test.manual")], to: archive)
+        let imported = try store.readBackup(from: archive)
         XCTAssertEqual(imported.applications.map(\.name), ["Manual"])
         XCTAssertEqual(imported.applications.first?.relativePath, "Manual.app")
+    }
+
+    func testConfirmedReplacementPublishesTheValidatedNewArchive() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-backup-replace")
+        let store = AppsBackupFileStore(isTestMode: true, sandboxRoot: root)
+        let archive = root.appendingPathComponent("backup.zip")
+        try store.writeArchive(items: [app("Original", id: "test.original")], to: archive)
+        let original = try Data(contentsOf: archive)
+
+        try store.writeArchive(items: [app("Replacement", id: "test.replacement")], to: archive,
+                               replacingExisting: true)
+
+        XCTAssertNotEqual(try Data(contentsOf: archive), original)
+        XCTAssertEqual(try store.readBackup(from: archive).applications.map(\.name), ["Replacement"])
+    }
+
+    func testFailedReplacementAfterStagingLeavesOriginalArchiveReadableAndUnchanged() throws {
+        enum InjectedFailure: Error { case publish }
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-backup-replace-failure")
+        let store = AppsBackupFileStore(isTestMode: true, sandboxRoot: root)
+        let archive = root.appendingPathComponent("backup.zip")
+        try store.writeArchive(items: [app("Original", id: "test.original")], to: archive)
+        let original = try Data(contentsOf: archive)
+
+        XCTAssertThrowsError(try store.writeArchive(
+            items: [app("Replacement", id: "test.replacement")], to: archive, replacingExisting: true,
+            stagedArchivePublisher: { staged, destination, replacingExisting in
+                XCTAssertEqual(destination, archive)
+                XCTAssertTrue(replacingExisting)
+                XCTAssertEqual(try AppsBackupArchiveCodec.read(from: staged).applications.map(\.name), ["Replacement"])
+                throw InjectedFailure.publish
+            }
+        ))
+
+        XCTAssertEqual(try Data(contentsOf: archive), original)
+        XCTAssertEqual(try store.readBackup(from: archive).applications.map(\.name), ["Original"])
+    }
+
+    func testRenamedSameNamedStrataAppsStayDistinctThroughInventoryZIPAndComparison() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-strata-renamed-copies")
+        func makeStrataBundle(named fileName: String, version: String) throws {
+            let bundle = root.appendingPathComponent(fileName, isDirectory: true)
+            let contents = bundle.appendingPathComponent("Contents", isDirectory: true)
+            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+            let info: [String: Any] = [
+                "CFBundleIdentifier": "dev.strata.app",
+                "CFBundleName": "Strata",
+                "CFBundleDisplayName": "Strata",
+                "CFBundleShortVersionString": version,
+                "CFBundleVersion": version,
+                "CFBundleExecutable": "Strata"
+            ]
+            let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            try plist.write(to: contents.appendingPathComponent("Info.plist"))
+        }
+        try makeStrataBundle(named: "Strata.app", version: "0.1.0")
+        try makeStrataBundle(named: "Strata 2.app", version: "0.8.0")
+
+        let inventory = AppsInventoryScanner.scan(roots: [root])
+        XCTAssertTrue(inventory.issues.isEmpty)
+        XCTAssertEqual(inventory.items.count, 2)
+        XCTAssertEqual(Set(inventory.items.map(\.displayName)), ["Strata"])
+        XCTAssertEqual(Set(inventory.items.map(\.bundleIdentifier)), ["dev.strata.app"])
+        XCTAssertEqual(Set(inventory.items.map(\.version)), ["0.1.0", "0.8.0"])
+
+        let store = AppsBackupFileStore(isTestMode: true, sandboxRoot: root)
+        let archive = root.appendingPathComponent("strata-test.zip")
+        try store.writeArchive(items: inventory.items, to: archive)
+        let imported = try store.readBackup(from: archive)
+        let relativePaths = Dictionary(uniqueKeysWithValues: imported.applications.map { ($0.version, $0.relativePath) })
+        XCTAssertEqual(relativePaths["0.1.0"]!, "Strata.app")
+        XCTAssertEqual(relativePaths["0.8.0"]!, "Strata 2.app")
+        XCTAssertEqual(Set(imported.applications.map(\.bundleIdentifier)), ["dev.strata.app"])
+
+        let comparisons = AppsBackupMatcher.compare(imported, with: inventory.items)
+        XCTAssertEqual(comparisons.map(\.status), [.review, .review])
+        XCTAssertTrue(comparisons.allSatisfy { $0.installedCopies.count == 2 })
+        XCTAssertEqual(Set(comparisons.flatMap(\.installedCopies).map(\.path)), Set(inventory.items.map(\.path)))
     }
 
     func testRejectsUnsupportedBrewfileDirectiveAndInventoryMismatch() throws {
@@ -156,7 +236,7 @@ final class AppsBackupArchiveTests: XCTestCase {
         XCTAssertThrowsError(try AppsBackupArchiveCodec.read(from: archive))
     }
 
-    func testFileStoreImportsLegacyJSONAndNeverOverwritesAnExistingArchive() throws {
+    func testFileStoreImportsLegacyJSONAndRequiresReplacementConfirmation() throws {
         let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-backup-store")
         let store = AppsBackupFileStore(isTestMode: true, sandboxRoot: root)
         let legacyURL = root.appendingPathComponent("legacy.json")
@@ -167,7 +247,9 @@ final class AppsBackupArchiveTests: XCTestCase {
 
         let archive = try writeArchive([app("Manual", id: "test.manual")], in: root, name: "existing.zip")
         let original = try Data(contentsOf: archive)
-        XCTAssertThrowsError(try store.writeArchive(items: [app("Replacement", id: "test.replacement")], to: archive))
+        XCTAssertThrowsError(try store.writeArchive(items: [app("Replacement", id: "test.replacement")], to: archive)) {
+            XCTAssertEqual($0 as? AppsBackupError, .alreadyExists)
+        }
         XCTAssertEqual(try Data(contentsOf: archive), original)
         XCTAssertThrowsError(try store.readBackup(from: URL(fileURLWithPath: "/outside/backup.zip")))
     }

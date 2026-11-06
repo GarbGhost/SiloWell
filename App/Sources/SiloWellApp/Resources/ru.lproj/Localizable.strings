@@ -504,9 +504,11 @@
 "apps.backup.error.unsupported" = "Версия резервной копии не поддерживается. Можно импортировать ZIP версии 1 и JSON версии 1 или 2.";
 "apps.backup.error.tooLarge" = "Список слишком большой. Допускается до 8 МиБ и 10 000 записей.";
 "apps.backup.error.unsafePath" = "В тестовом режиме выбирайте файл внутри Tests/DownloadsSandbox без символических ссылок.";
-"apps.backup.error.io" = "Не удалось прочитать или сохранить файл. Проверьте доступ к выбранной папке.";
+"apps.backup.error.io" = "Не удалось прочитать или сохранить файл.";
 "apps.backup.error.invalidArchive" = "ZIP-архив повреждён или содержит недопустимую структуру.";
 "apps.backup.error.invalidBrewfile" = "Brewfile содержит неподдерживаемые или не совпадающие с manifest.json инструкции.";
+"apps.backup.error.alreadyExists" = "В выбранном месте уже есть архив.";
+"apps.backup.error.invalidDestination" = "Выберите существующий обычный ZIP-файл или укажите новое имя.";
 "apps.backup.skippedLegacyNPM" = "Пропущено устаревших записей npm: %d. Они не сравниваются и не восстанавливаются.";
 "apps.backup.status.installed" = "Установлено";
 "apps.backup.status.missing" = "Не установлено";

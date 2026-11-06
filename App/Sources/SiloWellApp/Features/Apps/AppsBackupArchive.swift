@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// Portable, data-only backup. Paths are relative labels and are never used to
 /// open, install, or execute anything.
@@ -26,6 +27,7 @@ struct AppsBackupManifest: Codable, Equatable, Sendable {
 }
 
 enum AppsBackupArchiveCodec {
+    typealias StagedArchivePublisher = (URL, URL, Bool) throws -> Void
     static let archiveLimit = 16 * 1024 * 1024
     static let manifestLimit = AppsBackupCodec.maxBytes
     static let brewfileLimit = 1024 * 1024
@@ -120,9 +122,18 @@ enum AppsBackupArchiveCodec {
                                   taps: manifest.taps)
     }
 
-    static func write(items: [AppsInventoryItem], date: Date = Date(), to destination: URL) throws {
-        guard FileManager.default.fileExists(atPath: destination.path) == false,
-              FileManager.default.fileExists(atPath: zip.path),
+    static func write(items: [AppsInventoryItem], date: Date = Date(), to destination: URL,
+                      replacingExisting: Bool = false,
+                      stagedArchivePublisher: StagedArchivePublisher? = nil) throws {
+        let destinationExists = FileManager.default.fileExists(atPath: destination.path)
+        if destinationExists {
+            guard replacingExisting else { throw AppsBackupError.alreadyExists }
+            let values = try destination.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                throw AppsBackupError.invalidDestination
+            }
+        }
+        guard FileManager.default.fileExists(atPath: zip.path),
               FileManager.default.fileExists(atPath: unzip.path) else { throw AppsBackupError.io }
         let manifest = try manifest(items: items, date: date)
         let manifestData = try encodeManifest(manifest)
@@ -143,20 +154,42 @@ enum AppsBackupArchiveCodec {
             process.standardError = FileHandle.nullDevice
             try process.run()
             process.waitUntilExit()
-            guard process.terminationStatus == 0,
-                  (try Data(contentsOf: archiveURL)).count <= archiveLimit else { throw AppsBackupError.io }
+            guard process.terminationStatus == 0 else {
+                throw AppsBackupArchiveProcessError(executable: "zip", status: process.terminationStatus)
+            }
+            guard (try Data(contentsOf: archiveURL)).count <= archiveLimit else { throw AppsBackupError.tooLarge }
             // Validate the exact staged artifact before publishing it.
             _ = try read(from: archiveURL)
-            guard !FileManager.default.fileExists(atPath: destination.path) else { throw AppsBackupError.io }
-            try FileManager.default.moveItem(at: archiveURL, to: destination)
+            if let stagedArchivePublisher {
+                try stagedArchivePublisher(archiveURL, destination, replacingExisting)
+            } else if destinationExists {
+                try atomicReplace(archiveURL, destination: destination)
+            } else {
+                guard !FileManager.default.fileExists(atPath: destination.path) else {
+                    throw AppsBackupError.alreadyExists
+                }
+                try FileManager.default.moveItem(at: archiveURL, to: destination)
+            }
         } catch let error as AppsBackupError {
             try? FileManager.default.removeItem(at: staging)
             throw error
         } catch {
             try? FileManager.default.removeItem(at: staging)
-            throw AppsBackupError.io
+            throw error
         }
         try? FileManager.default.removeItem(at: staging)
+    }
+
+    private static func atomicReplace(_ stagedArchive: URL, destination: URL) throws {
+        let result = stagedArchive.path.withCString { sourcePath in
+            destination.path.withCString { destinationPath in
+                Darwin.rename(sourcePath, destinationPath)
+            }
+        }
+        guard result == 0 else {
+            let code = POSIXErrorCode(rawValue: errno) ?? .EIO
+            throw POSIXError(code)
+        }
     }
 
     static func read(from archiveURL: URL) throws -> AppsBackupDocument {
@@ -370,4 +403,10 @@ enum AppsBackupArchiveCodec {
     private static func u32(_ data: Data, _ offset: Int) -> UInt32 {
         UInt32(data[offset]) | UInt32(data[offset + 1]) << 8 | UInt32(data[offset + 2]) << 16 | UInt32(data[offset + 3]) << 24
     }
+}
+
+private struct AppsBackupArchiveProcessError: LocalizedError {
+    let executable: String
+    let status: Int32
+    var errorDescription: String? { "\(executable) exited with status \(status)." }
 }

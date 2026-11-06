@@ -504,9 +504,11 @@
 "apps.backup.error.unsupported" = "This backup format version is not supported. ZIP version 1 and JSON versions 1 and 2 can be imported.";
 "apps.backup.error.tooLarge" = "The list is too large. The limits are 8 MiB and 10,000 entries.";
 "apps.backup.error.unsafePath" = "In test mode, select a file inside Tests/DownloadsSandbox without symbolic links.";
-"apps.backup.error.io" = "Unable to read or save the file. Check access to the selected folder.";
+"apps.backup.error.io" = "Unable to read or save the file.";
 "apps.backup.error.invalidArchive" = "The ZIP archive is damaged or has an invalid structure.";
 "apps.backup.error.invalidBrewfile" = "Brewfile contains unsupported instructions or does not match manifest.json.";
+"apps.backup.error.alreadyExists" = "An archive already exists at the selected location.";
+"apps.backup.error.invalidDestination" = "Choose an existing regular ZIP file or a new file name.";
 "apps.backup.skippedLegacyNPM" = "Skipped %d legacy npm entries. They are not compared or restored.";
 "apps.backup.status.installed" = "Installed";
 "apps.backup.status.missing" = "Not installed";

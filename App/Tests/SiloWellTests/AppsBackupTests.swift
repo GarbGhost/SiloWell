@@ -30,6 +30,14 @@ final class AppsBackupTests: XCTestCase {
         XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("Private Name"))
     }
 
+    func testBackupFailureMessageIncludesTheUnderlyingFilesystemCause() {
+        let error = POSIXError(.EACCES)
+        let message = AppsBackupFailureMessage(error).localizedMessage(locale: Locale(identifier: "ru"))
+        XCTAssertTrue(message.hasPrefix(SiloWellLocalization.text("apps.backup.error.io", locale: Locale(identifier: "ru"))))
+        XCTAssertTrue(message.contains(error.localizedDescription))
+        XCTAssertFalse(message.contains("Проверьте доступ к выбранной папке"))
+    }
+
     func testLinkedCaskProvenanceSurvivesV2ExportImportAndBuildsExactRecoveryCommand() throws {
         let linkedApp = AppsInventoryItem(path: "/Applications/Example.app", bundleIdentifier: "com.example.app",
                                           displayName: "Example", version: "2.0", sourcePath: "/Applications",

@@ -21,7 +21,7 @@ struct AppsView: View {
     @State private var recoveryLinks = AppsRecoveryLinkSession()
     @State private var presentedSheet: AppsViewSheet?
     @State private var selectedApplication: AppsInventoryItem?
-    @State private var backupError: String?
+    @State private var backupError: AppsBackupFailureMessage?
     @State private var backupResultKey: String?
     @State private var issuesPresented = false
     @State private var homebrewInstallConfirmationPresented = false
@@ -154,7 +154,7 @@ struct AppsView: View {
             get: { backupError != nil }, set: { if !$0 { backupError = nil } }
         )) {
             Button(SiloWellLocalization.text("apps.backup.ok", locale: locale)) { backupError = nil }
-        } message: { Text(SiloWellLocalization.text(backupError ?? "apps.backup.error.io", locale: locale)) }
+        } message: { Text(backupError?.localizedMessage(locale: locale) ?? SiloWellLocalization.text("apps.backup.error.io", locale: locale)) }
         .onAppear { inventory.refresh(locale: locale); refreshSortMetadata(for: inventory.items); refreshHomebrew() }
         .onChange(of: inventory.items) { items in refreshSortMetadata(for: items) }
         .onChange(of: locale.identifier) { _ in inventory.refresh(locale: locale) }
@@ -1087,7 +1087,9 @@ struct AppsView: View {
         let completion: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let url = panel.url else { return }
             do {
-                try backupStore.writeArchive(items: recoveryLinks.exportItems(inventory.items), to: url)
+                // NSSavePanel returns .OK only after the user confirms replacement of an existing file.
+                try backupStore.writeArchive(items: recoveryLinks.exportItems(inventory.items), to: url,
+                                             replacingExisting: true)
                 backupResultKey = inventory.issues.isEmpty ? "apps.backup.saved" : "apps.backup.savedPartial"
             }
             catch { showBackupError(error) }
@@ -1123,7 +1125,7 @@ struct AppsView: View {
 
     private func showBackupError(_ error: Error) {
         backupResultKey = nil
-        backupError = (error as? AppsBackupError ?? .io).localizationKey
+        backupError = AppsBackupFailureMessage(error)
     }
 }
 
