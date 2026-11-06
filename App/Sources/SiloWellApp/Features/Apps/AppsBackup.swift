@@ -9,6 +9,8 @@ struct AppsBackupEntry: Codable, Equatable, Sendable {
     var installationManager: AppsInventoryKind? = nil
     var relativePath: String? = nil
     var caskLinkEvidence: String? = nil
+    /// Untrusted user hint, never an official-source assertion.
+    var userProvidedSourceURL: String? = nil
 }
 
 struct AppsBackupDocument: Codable, Equatable, Sendable {
@@ -78,7 +80,8 @@ enum AppsBackupCodec {
         }.map {
             AppsBackupEntry(name: $0.displayName, bundleIdentifier: $0.bundleIdentifier.isEmpty ? nil : $0.bundleIdentifier,
                             version: $0.version, kind: $0.kind, managerIdentifier: $0.managerIdentifier,
-                            installationManager: $0.installationManager)
+                            installationManager: $0.installationManager,
+                            userProvidedSourceURL: $0.kind == .macOSApplication ? $0.userProvidedSourceURL : nil)
         }))
     }
 
@@ -113,7 +116,9 @@ enum AppsBackupCodec {
                             managerIdentifier: try entry.managerIdentifier.map { try string($0) },
                             installationManager: entry.installationManager,
                             relativePath: try entry.relativePath.map { try string($0) },
-                            caskLinkEvidence: try entry.caskLinkEvidence.map { try string($0) })
+                            caskLinkEvidence: try entry.caskLinkEvidence.map { try string($0) },
+                            userProvidedSourceURL: entry.kind == nil || entry.kind == .macOSApplication
+                                ? AppsUserProvidedSourceURL.validated(entry.userProvidedSourceURL) : nil)
         }.sorted {
             if $0.name != $1.name { return $0.name < $1.name }
             if $0.bundleIdentifier != $1.bundleIdentifier { return ($0.bundleIdentifier ?? "") < ($1.bundleIdentifier ?? "") }

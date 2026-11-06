@@ -40,6 +40,50 @@ final class AppsInventoryTests: XCTestCase {
         XCTAssertTrue(result.issues.isEmpty)
     }
 
+    func testHiddenSiloWellUpdateAppIsExcludedButRegularSiloWellAppIsKept() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-service-update")
+        let regular = try makeApp(in: root, directoryName: "SiloWell.app", metadata: [
+            "CFBundleIdentifier": "com.silowell.app", "CFBundleName": "SiloWell"
+        ])
+        _ = try makeApp(in: root, directoryName: ".SiloWell-update-20261102-203110.app", metadata: [
+            "CFBundleIdentifier": "com.silowell.app", "CFBundleName": "SiloWell Update"
+        ])
+
+        let result = AppsInventoryScanner.scan(roots: [root], directoryReader: { url in
+            try FileManager.default.contentsOfDirectory(
+                at: url, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: []
+            )
+        })
+
+        XCTAssertEqual(result.items.map(\.path), [regular.resolvingSymlinksInPath().path])
+        XCTAssertTrue(result.issues.isEmpty)
+        XCTAssertFalse(AppsServiceApplicationPolicy.shouldExclude(path: "/Applications/SiloWell.app"))
+    }
+
+    func testBackupAndTemporaryRootsAreNotScannedForNestedApps() throws {
+        let container = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-service-roots")
+        let backupRoot = container.appendingPathComponent(
+            ".SiloWell-build76-original-before77-83ab93bc", isDirectory: true
+        )
+        let updateRoot = container.appendingPathComponent(".SiloWell-update-staging", isDirectory: true)
+        _ = try makeApp(in: backupRoot, directoryName: "SiloWell.app", metadata: [
+            "CFBundleIdentifier": "com.silowell.app", "CFBundleName": "SiloWell"
+        ])
+        _ = try makeApp(in: updateRoot, directoryName: "SiloWell.app", metadata: [
+            "CFBundleIdentifier": "com.silowell.app", "CFBundleName": "SiloWell"
+        ])
+        var inspected: [String] = []
+
+        let result = AppsInventoryScanner.scan(roots: [backupRoot, updateRoot], directoryReader: { url in
+            inspected.append(url.path)
+            return try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+        })
+
+        XCTAssertTrue(inspected.isEmpty)
+        XCTAssertTrue(result.items.isEmpty)
+        XCTAssertTrue(result.issues.isEmpty)
+    }
+
     func testMissingAndMalformedInfoPlistsAreReportedAndSkipped() throws {
         let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "apps-bad-plist")
         let missing = root.appendingPathComponent("Missing.app", isDirectory: true)

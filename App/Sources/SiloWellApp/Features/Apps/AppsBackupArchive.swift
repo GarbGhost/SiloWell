@@ -10,6 +10,7 @@ struct AppsBackupManifest: Codable, Equatable, Sendable {
         let relativePath: String?
         let caskIdentifier: String?
         let caskLinkEvidence: String?
+        var userProvidedSourceURL: String? = nil
     }
     struct Package: Codable, Equatable, Sendable {
         let identifier: String
@@ -49,7 +50,8 @@ enum AppsBackupArchiveCodec {
                 return AppsBackupManifest.Application(
                     name: try clean(item.displayName), version: try clean(item.version),
                     bundleIdentifier: item.bundleIdentifier.isEmpty ? nil : try clean(item.bundleIdentifier),
-                    relativePath: relativePath, caskIdentifier: cask, caskLinkEvidence: evidence
+                    relativePath: relativePath, caskIdentifier: cask, caskLinkEvidence: evidence,
+                    userProvidedSourceURL: AppsUserProvidedSourceURL.validated(item.userProvidedSourceURL)
                 )
             }
         let formulae = try packages(supported.filter { $0.kind == .homebrewFormula }, cask: false)
@@ -78,7 +80,7 @@ enum AppsBackupArchiveCodec {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(manifest)
+        let data = try encoder.encode(sanitized(manifest))
         guard data.count <= manifestLimit else { throw AppsBackupError.tooLarge }
         return data
     }
@@ -102,7 +104,8 @@ enum AppsBackupArchiveCodec {
             AppsBackupEntry(name: app.name, bundleIdentifier: app.bundleIdentifier, version: app.version,
                             kind: .macOSApplication, managerIdentifier: app.caskIdentifier,
                             installationManager: app.caskIdentifier == nil ? nil : .homebrewCask,
-                            relativePath: app.relativePath, caskLinkEvidence: app.caskLinkEvidence)
+                            relativePath: app.relativePath, caskLinkEvidence: app.caskLinkEvidence,
+                            userProvidedSourceURL: app.userProvidedSourceURL)
         }
         entries += manifest.formulae.map {
             AppsBackupEntry(name: $0.name, bundleIdentifier: nil, version: $0.version,
@@ -257,7 +260,16 @@ enum AppsBackupArchiveCodec {
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
         guard let value = try? decoder.decode(AppsBackupManifest.self, from: data) else { throw AppsBackupError.invalid }
         try validate(value)
-        return value
+        return sanitized(value)
+    }
+
+    private static func sanitized(_ manifest: AppsBackupManifest) -> AppsBackupManifest {
+        var apps = manifest.applications
+        for index in apps.indices {
+            apps[index].userProvidedSourceURL = AppsUserProvidedSourceURL.validated(apps[index].userProvidedSourceURL)
+        }
+        return AppsBackupManifest(schemaVersion: manifest.schemaVersion, createdAt: manifest.createdAt,
+                                  applications: apps, formulae: manifest.formulae, casks: manifest.casks, taps: manifest.taps)
     }
 
     private static func validate(_ manifest: AppsBackupManifest) throws {

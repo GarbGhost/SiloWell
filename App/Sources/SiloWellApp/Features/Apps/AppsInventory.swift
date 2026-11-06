@@ -15,6 +15,8 @@ struct AppsInventoryItem: Identifiable, Equatable, Sendable {
     var installationManagerName: String? = nil
     var installationManagerVersion: String? = nil
     var syntheticIconName: String? = nil
+    /// Explicit per-record user hint; never inferred by the inventory scanner.
+    var userProvidedSourceURL: String? = nil
 
     var id: String { path }
 }
@@ -224,6 +226,20 @@ enum AppsSystemApplicationPolicy {
     }
 }
 
+/// Filters SiloWell's hidden staging and original-build folders from installed-app inventory.
+enum AppsServiceApplicationPolicy {
+    private static let updatePrefix = ".SiloWell-update-"
+    private static let originalBuildPrefix = ".SiloWell-build"
+    private static let originalBuildMarker = "-original-before"
+
+    static func shouldExclude(path: String) -> Bool {
+        URL(fileURLWithPath: path).standardizedFileURL.pathComponents.contains { component in
+            component.hasPrefix(updatePrefix)
+                || (component.hasPrefix(originalBuildPrefix) && component.contains(originalBuildMarker))
+        }
+    }
+}
+
 enum AppsInventoryRoots {
     static func locations(
         isTestMode: Bool,
@@ -280,7 +296,8 @@ enum AppsInventoryScanner {
 
         for root in roots {
             if isCancelled() { break }
-            if AppsSystemApplicationPolicy.shouldExclude(path: root.path, bundleIdentifier: nil) { continue }
+            if AppsSystemApplicationPolicy.shouldExclude(path: root.path, bundleIdentifier: nil)
+                || AppsServiceApplicationPolicy.shouldExclude(path: root.path) { continue }
             var rootIsDirectory: ObjCBool = false
             guard fileManager.fileExists(atPath: root.path, isDirectory: &rootIsDirectory) else {
                 issues.append(AppsInventoryIssue(path: root.path, message: "apps.error.unavailable"))
@@ -296,6 +313,7 @@ enum AppsInventoryScanner {
                 let children = try directoryReader(root)
                 for child in children {
                     if isCancelled() { break }
+                    if AppsServiceApplicationPolicy.shouldExclude(path: child.path) { continue }
                     if child.pathExtension.caseInsensitiveCompare("app") == .orderedSame {
                         addApp(child, sourceRoot: root, canonicalRoot: canonicalRoot, locale: locale,
                                fileManager: fileManager, items: &itemsByPath, issues: &issues)
@@ -342,6 +360,7 @@ enum AppsInventoryScanner {
         do {
             for child in try directoryReader(utilities) {
                 if isCancelled() { return }
+                if AppsServiceApplicationPolicy.shouldExclude(path: child.path) { continue }
                 if child.pathExtension.caseInsensitiveCompare("app") == .orderedSame {
                     addApp(child, sourceRoot: utilities, canonicalRoot: canonicalUtilities, locale: locale,
                            fileManager: fileManager, items: &items, issues: &issues)
@@ -361,6 +380,7 @@ enum AppsInventoryScanner {
         items: inout [String: AppsInventoryItem],
         issues: inout [AppsInventoryIssue]
     ) {
+        guard !AppsServiceApplicationPolicy.shouldExclude(path: appURL.path) else { return }
         guard isDirectory(appURL), !isSymbolicLink(appURL),
               let canonicalApp = canonicalDirectory(appURL), isContained(canonicalApp, by: canonicalRoot) else {
             issues.append(AppsInventoryIssue(path: appURL.path, message: "apps.error.unsafe"))

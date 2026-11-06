@@ -178,6 +178,18 @@ struct AppsBackupResultsView: View {
                 } else {
                     restoreSources(for: row.comparison)
                 }
+                ForEach(row.comparisons) { comparison in
+                    if let url = AppsSavedRecoveryLink.url(for: comparison) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(SiloWellLocalization.text("apps.userSource.backup", locale: locale)).font(.caption)
+                            Text(url.host ?? "").font(.caption).textSelection(.enabled)
+                            Text(SiloWellLocalization.text("apps.userSource.notice", locale: locale))
+                                .font(.caption2).foregroundStyle(.secondary)
+                            Link(SiloWellLocalization.text("apps.userSource.open", locale: locale), destination: url)
+                                .font(.caption).help(url.absoluteString)
+                        }
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

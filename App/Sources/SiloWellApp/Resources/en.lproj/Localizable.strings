@@ -637,3 +637,19 @@
 "apps.store.notFound" = "No results in the US store. The app may be unavailable in this region or absent from search.";
 "apps.store.mismatch" = "No unambiguous macOS result with the exact Bundle ID. No link is offered.";
 "apps.store.unavailable" = "Search could not be verified. The API may be unavailable or returned an invalid response. Try again later.";
+
+"apps.userSource.edit" = "Set recovery link";
+"apps.userSource.notice" = "Provided by the user, not verified. SiloWell does not confirm this is an official source.";
+"apps.userSource.session" = "Changes are kept only in this Apps session. Create a ZIP backup before restarting or closing this view.";
+"apps.userSource.delete" = "Delete link";
+"apps.userSource.cancel" = "Cancel";
+"apps.userSource.save" = "Save";
+"apps.userSource.backup" = "Link from backup";
+"apps.userSource.open" = "Open saved link";
+"apps.userSource.error.length" = "The address is too long (maximum 2048 UTF-8 bytes).";
+"apps.userSource.error.https" = "Enter a complete address starting with https://.";
+"apps.userSource.error.address" = "Use a public DNS hostname. Credentials, local addresses, spaces, encoded characters, query, fragment and nonstandard ports are not supported.";
+"apps.userSource.error.changed" = "The application record changed or is ambiguous. Refresh the list and select it again.";
+
+"apps.userSource.saved" = "Recovery link saved";
+"apps.userSource.change" = "Edit link";

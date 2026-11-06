@@ -14,7 +14,10 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains("libraryScope == .overview || libraryScope == .casks"))
         XCTAssertFalse(source.contains("apps.sections\""))
         XCTAssertFalse(source.contains("navigation.filter"))
-        XCTAssertTrue(source.contains(".sheet(item: $comparisonState.imported)"))
+        XCTAssertTrue(source.contains(".sheet(item: $presentedSheet)"))
+        XCTAssertEqual(source.components(separatedBy: ".sheet(item:").count - 1, 1)
+        XCTAssertTrue(source.contains("case let .recoveryLink(item):"))
+        XCTAssertTrue(source.contains("case let .comparison(imported):"))
     }
 
     func testSearchHasClearControlAndGlobalSortIsRemovedFromToolbar() throws {
@@ -41,7 +44,7 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains("backupButton(\"apps.backup.import\", symbol: \"square.and.arrow.down\", action: importBackup)"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"apps.backup.export\")"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"apps.backup.import\")"))
-        XCTAssertTrue(source.contains("backupStore.writeArchive(items: inventory.items, to: url)"))
+        XCTAssertTrue(source.contains("backupStore.writeArchive(items: recoveryLinks.exportItems(inventory.items), to: url)"))
         XCTAssertTrue(source.contains("backupStore.readBackup(from: url)"))
         XCTAssertFalse(source.contains("private var backupActions"))
         XCTAssertFalse(source.contains("Menu { backupActions }"))
@@ -291,7 +294,7 @@ final class AppsLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(source.contains("enum AppsApplicationGridPolicy"))
         XCTAssertTrue(source.contains("panel.beginSheetModal(for: window, completionHandler: completion)"))
         XCTAssertFalse(source.contains("runModal()"))
-        XCTAssertTrue(source.contains("backupStore.writeArchive(items: inventory.items, to: url)"))
+        XCTAssertTrue(source.contains("backupStore.writeArchive(items: recoveryLinks.exportItems(inventory.items), to: url)"))
         XCTAssertTrue(source.contains("backupStore.readBackup(from: url)"))
         XCTAssertTrue(source.contains("enum AppsAdaptiveGridPolicy"))
     }

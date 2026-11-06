@@ -290,7 +290,8 @@ struct AppsPackageManagerReader: Sendable {
                 managerIdentifier: managerIdentifier, installationManager: .homebrewCask,
                 caskReceiptVerification: receiptStates[managerIdentifier],
                 installationManagerName: caskItems[managerIdentifier]?.displayName,
-                installationManagerVersion: caskItems[managerIdentifier]?.version
+                installationManagerVersion: caskItems[managerIdentifier]?.version,
+                userProvidedSourceURL: app.userProvidedSourceURL
             )
             linkedCasks.insert(managerIdentifier)
         }

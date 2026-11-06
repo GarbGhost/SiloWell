@@ -18,8 +18,9 @@ struct AppsView: View {
     @State private var sortMetadataTask: Task<Void, Never>?
     @State private var hoveredMetricKey: String?
     @State private var caskFilter = AppsCaskFilter.all
+    @State private var recoveryLinks = AppsRecoveryLinkSession()
+    @State private var presentedSheet: AppsViewSheet?
     @State private var selectedApplication: AppsInventoryItem?
-    @State private var comparisonState = AppsBackupComparisonState(imported: nil)
     @State private var backupError: String?
     @State private var backupResultKey: String?
     @State private var issuesPresented = false
@@ -130,17 +131,25 @@ struct AppsView: View {
                 .disabled(inventory.isLoading)
             }
         }
-        .sheet(item: $comparisonState.imported) { imported in
-            AppsBackupResultsView(
-                document: imported.document,
-                fileName: imported.fileName,
-                items: inventory.items,
-                issues: inventory.issues,
-                homebrewCoordinator: homebrewCoordinator,
-                onClose: { comparisonState.close() }
-            )
-            .frame(minWidth: 660, minHeight: 500)
+        .sheet(item: $presentedSheet) { sheet in
+            switch sheet {
+            case let .recoveryLink(item):
+                AppsRecoveryLinkEditor(application: item.displayName, current: recoveryLinks.value(for: item), onSave: { value in
+                    recoveryLinks.save(value, for: item, in: inventory.items)
+                }, onClose: { presentedSheet = nil })
+            case let .comparison(imported):
+                AppsBackupResultsView(
+                    document: imported.document,
+                    fileName: imported.fileName,
+                    items: inventory.items,
+                    issues: inventory.issues,
+                    homebrewCoordinator: homebrewCoordinator,
+                    onClose: { presentedSheet = nil }
+                )
+                .frame(minWidth: 660, minHeight: 500)
+            }
         }
+        .onChange(of: inventory.items) { items in recoveryLinks.reconcile(with: items) }
         .alert(SiloWellLocalization.text("apps.backup.error.title", locale: locale), isPresented: Binding(
             get: { backupError != nil }, set: { if !$0 { backupError = nil } }
         )) {
@@ -801,6 +810,9 @@ struct AppsView: View {
         .accessibilityLabel("\(item.displayName), \(item.version), \(item.bundleIdentifier)")
         .accessibilityHint(SiloWellLocalization.text("apps.details.openHint", locale: locale))
         .accessibilityIdentifier("apps.application.\(ordinal)")
+        .contextMenu {
+            Button(SiloWellLocalization.text(recoveryLinks.presentation(for: item).actionKey, locale: locale)) { presentedSheet = .recoveryLink(item) }
+        }
         .popover(isPresented: detailsPresented(for: item), arrowEdge: .trailing) {
             applicationDetails(item)
         }
@@ -828,6 +840,9 @@ struct AppsView: View {
         .buttonStyle(AppsInteractiveButtonStyle())
         .accessibilityLabel("\(item.displayName), v\(item.version), \(item.bundleIdentifier), \(item.path)")
         .accessibilityIdentifier("apps.application.\(ordinal)")
+        .contextMenu {
+            Button(SiloWellLocalization.text(recoveryLinks.presentation(for: item).actionKey, locale: locale)) { presentedSheet = .recoveryLink(item) }
+        }
         .popover(isPresented: detailsPresented(for: item), arrowEdge: .trailing) {
             applicationDetails(item)
         }
@@ -923,6 +938,19 @@ struct AppsView: View {
             detailLine("apps.details.bundleID", value: item.bundleIdentifier)
             detailLine("apps.details.location", value: item.path)
             detailLine("apps.details.source", value: confirmedSourceDescription(item))
+            let linkPresentation = recoveryLinks.presentation(for: item)
+            if let statusKey = linkPresentation.statusKey, let address = linkPresentation.value {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(SiloWellLocalization.text(statusKey, locale: locale)).font(.caption)
+                    Text(address).font(.caption).foregroundStyle(.secondary)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Button(SiloWellLocalization.text(linkPresentation.actionKey, locale: locale)) {
+                selectedApplication = nil
+                presentedSheet = .recoveryLink(item)
+            }.font(.caption)
+
             if let manager = item.managerIdentifier {
                 detailLine("apps.details.managerID", value: manager)
             }
@@ -1059,7 +1087,7 @@ struct AppsView: View {
         let completion: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let url = panel.url else { return }
             do {
-                try backupStore.writeArchive(items: inventory.items, to: url)
+                try backupStore.writeArchive(items: recoveryLinks.exportItems(inventory.items), to: url)
                 backupResultKey = inventory.issues.isEmpty ? "apps.backup.saved" : "apps.backup.savedPartial"
             }
             catch { showBackupError(error) }
@@ -1081,7 +1109,7 @@ struct AppsView: View {
             guard response == .OK, let url = panel.url else { return }
             do {
                 let document = try backupStore.readBackup(from: url)
-                comparisonState.present(document: document, fileName: url.lastPathComponent)
+                presentedSheet = .comparison(AppsBackupImport(document: document, fileName: url.lastPathComponent))
                 backupResultKey = nil
             }
             catch { showBackupError(error) }
@@ -1108,6 +1136,18 @@ private enum HomebrewAction: Hashable {
     case copy
     case confirmCancel
     case confirmContinue
+}
+
+private enum AppsViewSheet: Identifiable {
+    case recoveryLink(AppsInventoryItem)
+    case comparison(AppsBackupImport)
+
+    var id: String {
+        switch self {
+        case let .recoveryLink(item): "recovery-link:\(item.id)"
+        case let .comparison(imported): "comparison:\(imported.id.uuidString)"
+        }
+    }
 }
 
 enum AppsLibraryPreviewPolicy {
@@ -1305,8 +1345,8 @@ enum AppsCaskGridPolicy {
     }
 }
 
-/// Kept for the existing comparison sheet; the new denser catalog grid uses
-/// AppsApplicationGridPolicy so the backup comparison layout does not change.
+/// The denser catalog grid uses AppsApplicationGridPolicy so the backup
+/// comparison layout does not change.
 enum AppsAdaptiveGridPolicy {
     static func columns(forContentWidth width: CGFloat) -> [GridItem] {
         if width >= 580 {
