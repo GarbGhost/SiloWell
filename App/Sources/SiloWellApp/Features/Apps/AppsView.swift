@@ -4,11 +4,12 @@ import UniformTypeIdentifiers
 
 struct AppsView: View {
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var inventory: AppsInventoryModel
     @State private var searchText = ""
     @State private var libraryScope = AppsLibraryScope.overview
-    @State private var displayMode = AppsLibraryDisplayMode.grid
+    @State private var displayMode = AppsLibraryDisplayMode.list
     @State private var applicationSort = AppsSectionSortState()
     @State private var formulaSort = AppsSectionSortState()
     @State private var caskSort = AppsSectionSortState()
@@ -27,6 +28,7 @@ struct AppsView: View {
     @State private var homebrewInstallConfirmationPresented = false
     @State private var homebrewInstallUnavailable = false
     @State private var homebrewInstallWasCancelled = false
+    @State private var homebrewStatusPopoverPresented = false
     @State private var homebrewCopied = false
     @State private var homebrewCopyFeedbackTask: Task<Void, Never>?
     @FocusState private var focusedHomebrewAction: HomebrewAction?
@@ -34,11 +36,17 @@ struct AppsView: View {
     private let syntheticHomebrewBackend: SyntheticHomebrewInstallationBackend
     private let backupStore: AppsBackupFileStore
     private let isAppsSyntheticReview: Bool
+    private let usesScreenshotLayout: Bool
+    private let initialScope: AppsLibraryScope
 
     init(inventory: AppsInventoryModel, isTestMode: Bool, sandboxRoot: URL?,
-         isAppsSyntheticReview: Bool = false) {
+         isAppsSyntheticReview: Bool = false, usesScreenshotLayout: Bool = false,
+         initialScope: AppsLibraryScope = .overview) {
         backupStore = AppsBackupFileStore(isTestMode: isTestMode, sandboxRoot: sandboxRoot)
         self.isAppsSyntheticReview = isAppsSyntheticReview
+        self.usesScreenshotLayout = usesScreenshotLayout
+        self.initialScope = initialScope
+        _libraryScope = State(initialValue: initialScope)
         let syntheticBackend = SyntheticHomebrewInstallationBackend()
         syntheticBackend.setCheckResult(.missing)
         syntheticHomebrewBackend = syntheticBackend
@@ -75,19 +83,28 @@ struct AppsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if isAppsSyntheticReview { syntheticReviewBanner }
-            pageHeader
-            if !inventory.issues.isEmpty { issuesIndicator }
+            if isAppsSyntheticReview && !usesScreenshotLayout { syntheticReviewBanner }
+            if usesScreenshotLayout {
+                screenshotInventoryHeader
+                screenshotLibraryControls
+                if initialScope != .homebrew {
+                    stickySectionBar
+                }
+            } else {
+                pageHeader
+            }
+            if !visibleIssues.isEmpty { issuesIndicator }
             GeometryReader { geometry in
                 libraryScroll(width: geometry.size.width)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
             }
         }
-        .padding(14)
+        .padding(usesScreenshotLayout ? 20 : 14)
         .navigationTitle("")
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            if !usesScreenshotLayout {
+                ToolbarItem(placement: .principal) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField(SiloWellLocalization.text("apps.search.placeholder", locale: locale), text: $searchText)
@@ -110,8 +127,10 @@ struct AppsView: View {
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1) }
                 .accessibilityIdentifier("apps.toolbar.search")
+                }
             }
-            ToolbarItemGroup(placement: .primaryAction) {
+            if !usesScreenshotLayout {
+                ToolbarItemGroup(placement: .primaryAction) {
                 Picker(SiloWellLocalization.text("apps.viewMode", locale: locale), selection: $displayMode) {
                     Image(systemName: "square.grid.2x2").tag(AppsLibraryDisplayMode.grid)
                     Image(systemName: "list.bullet").tag(AppsLibraryDisplayMode.list)
@@ -129,6 +148,7 @@ struct AppsView: View {
                 .help(SiloWellLocalization.text("apps.refresh", locale: locale))
                 .accessibilityLabel(SiloWellLocalization.text("apps.refresh", locale: locale))
                 .disabled(inventory.isLoading)
+                }
             }
         }
         .sheet(item: $presentedSheet) { sheet in
@@ -155,10 +175,304 @@ struct AppsView: View {
         )) {
             Button(SiloWellLocalization.text("apps.backup.ok", locale: locale)) { backupError = nil }
         } message: { Text(backupError?.localizedMessage(locale: locale) ?? SiloWellLocalization.text("apps.backup.error.io", locale: locale)) }
-        .onAppear { inventory.refresh(locale: locale); refreshSortMetadata(for: inventory.items); refreshHomebrew() }
+        .onAppear {
+            if usesScreenshotLayout {
+                if libraryScope == .overview { libraryScope = .applications }
+                else if libraryScope == .homebrew { libraryScope = .casks }
+                displayMode = .grid
+            }
+            inventory.refresh(locale: locale)
+            refreshSortMetadata(for: inventory.items)
+            refreshHomebrew()
+        }
         .onChange(of: inventory.items) { items in refreshSortMetadata(for: items) }
         .onChange(of: locale.identifier) { _ in inventory.refresh(locale: locale) }
         .onDisappear { sortMetadataTask?.cancel(); homebrewCoordinator.cancelPendingWork(); inventory.cancelRefresh() }
+    }
+
+    private var homebrewStatusPillLabel: String {
+        if case let .installed(version, _) = homebrewCoordinator.state {
+            return version.isEmpty ? "Homebrew" : "Homebrew \(version)"
+        }
+        return SiloWellLocalization.text(homebrewStatusKey, locale: locale)
+    }
+
+    private var homebrewStatusPill: some View {
+        Button { homebrewStatusPopoverPresented = true } label: {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(homebrewStatusColor)
+                    .frame(width: 8, height: 8)
+                Text(homebrewStatusPillLabel)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DownloadsEditorialPalette.ink)
+                Image(systemName: "info.circle")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(DownloadsEditorialPalette.muted)
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 30)
+            .background(DownloadsEditorialPalette.cardPaper.opacity(0.95), in: Capsule())
+            .overlay(Capsule().strokeBorder(DownloadsEditorialPalette.rule.opacity(0.75), lineWidth: 0.9))
+            .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.04, pressScale: 0.94, hoverOffsetY: -1.5, tiltDegrees: 0.6, focusCornerRadius: 15))
+        .popover(isPresented: $homebrewStatusPopoverPresented, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "shippingbox")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.02))
+                        .frame(width: 34, height: 34)
+                        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Homebrew")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(DownloadsEditorialPalette.ink)
+                        Text(SiloWellLocalization.text("apps.homebrew.description", locale: locale))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(DownloadsEditorialPalette.muted)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                Rectangle().fill(DownloadsEditorialPalette.rule.opacity(0.55)).frame(height: 1)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Circle().fill(homebrewStatusColor).frame(width: 8, height: 8)
+                        Text(SiloWellLocalization.text(homebrewStatusKey, locale: locale))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(DownloadsEditorialPalette.ink)
+                        Spacer(minLength: 8)
+                        if case let .installed(version, _) = homebrewCoordinator.state, !version.isEmpty {
+                            Text(version)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(DownloadsEditorialPalette.ink.opacity(0.8))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(DownloadsEditorialPalette.rule.opacity(0.22), in: Capsule())
+                        }
+                    }
+
+                    if case let .installed(_, path) = homebrewCoordinator.state, !path.isEmpty {
+                        Text(path)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(DownloadsEditorialPalette.muted)
+                            .textSelection(.enabled)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(width: 320, alignment: .leading)
+            .background(DownloadsEditorialPalette.paper)
+            .environment(\.colorScheme, .light)
+        }
+        .accessibilityLabel(SiloWellLocalization.text(homebrewStatusKey, locale: locale))
+    }
+
+    private var screenshotInventoryHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            EditorialBrandWordmark(fontSize: 44)
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    EditorialSectionSubtitle(
+                        text: SiloWellLocalization.text(
+                            initialScope == .homebrew ? "downloads.preview.nav.homebrew" : "apps.title",
+                            locale: locale
+                        ),
+                        symbol: initialScope == .homebrew ? "shippingbox.fill" : "square.grid.2x2.fill",
+                        color: initialScope == .homebrew
+                            ? Color(red: 0.85, green: 0.47, blue: 0.02)
+                            : DownloadsEditorialPalette.cobalt,
+                        useAnimatedApps: initialScope != .homebrew,
+                        useAnimatedBox: initialScope == .homebrew
+                    )
+                    .accessibilityAddTraits(.isHeader)
+                    HStack(spacing: 8) {
+                        Text(SiloWellLocalization.text(
+                            initialScope == .homebrew ? "apps.homebrew.screenSubtitle" : "apps.subtitle",
+                            locale: locale
+                        ))
+                        .font(.system(size: 12, weight: .regular, design: .default))
+                        .foregroundStyle(DownloadsEditorialPalette.ink.opacity(0.72))
+                        Text("·")
+                            .foregroundStyle(DownloadsEditorialPalette.muted)
+                        inventoryCountLine
+                    }
+                }
+                Spacer(minLength: 8)
+                if initialScope == .homebrew {
+                    homebrewStatusPill
+                } else {
+                    backupButtons
+                }
+            }
+        }
+        .padding(.bottom, 10)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(DownloadsEditorialPalette.rule.opacity(0.65)).frame(height: 1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("apps.screenshot.inventoryHeader")
+    }
+
+    private var inventoryCountLine: some View {
+        HStack(spacing: 8) {
+            if initialScope == .homebrew {
+                Text(foundPackagesCountText(formulaCount + caskCounts.installed))
+            } else {
+                Text(String(format: SiloWellLocalization.text("apps.screenshot.count.applications", locale: locale), applicationCount))
+            }
+        }
+        .font(.system(.caption, design: .serif).weight(.medium))
+        .foregroundStyle(ScreenshotDesignPalette.muted(colorScheme))
+    }
+
+    private func foundPackagesCountText(_ count: Int) -> String {
+        let isRussian = locale.language.languageCode?.identifier == "ru"
+        if isRussian {
+            let mod100 = count % 100
+            let mod10 = count % 10
+            let noun: String
+            if mod100 >= 11 && mod100 <= 14 {
+                noun = "пакетов"
+            } else if mod10 == 1 {
+                noun = "пакет"
+            } else if mod10 >= 2 && mod10 <= 4 {
+                noun = "пакета"
+            } else {
+                noun = "пакетов"
+            }
+            return "Найдено \(count) \(noun)"
+        }
+        return String(format: SiloWellLocalization.text("apps.count.foundPackages", locale: locale), count)
+    }
+
+    private var screenshotLibraryControls: some View {
+        let searchPlaceholderKey = initialScope == .homebrew
+            ? "apps.homebrew.search.placeholder"
+            : "apps.search.placeholder"
+        return VStack(alignment: .leading, spacing: 10) {
+            if initialScope == .homebrew {
+                // Row 2: Cask / Formula tabs on left + ZIP backup actions on right
+                HStack(alignment: .center, spacing: 8) {
+                    screenshotScopeButton(.casks, key: "apps.section.cask", count: caskCounts.installed)
+                    screenshotScopeButton(.formulae, key: "apps.section.formula", count: formulaCount)
+                    Spacer(minLength: 8)
+                    backupButtons
+                }
+
+                // Row 3: Compact search + Cask filters + Sort + Refresh
+                HStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(DownloadsEditorialPalette.muted)
+                        TextField(SiloWellLocalization.text(searchPlaceholderKey, locale: locale), text: $searchText)
+                            .textFieldStyle(.plain)
+                            .foregroundStyle(DownloadsEditorialPalette.ink)
+                            .accessibilityLabel(SiloWellLocalization.text(searchPlaceholderKey, locale: locale))
+                            .accessibilityIdentifier("apps.search")
+                            .keyboardShortcut("f", modifiers: [.command])
+                        if !searchText.isEmpty {
+                            Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.15, pressScale: 0.85, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 6))
+                                .accessibilityLabel(SiloWellLocalization.text("apps.search.clear", locale: locale))
+                        }
+                    }
+                    .padding(.horizontal, 11).frame(height: 34)
+                    .frame(maxWidth: libraryScope == .casks ? 240 : .infinity)
+                    .background(DownloadsEditorialPalette.cardPaper.opacity(0.92), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 1))
+
+                    if libraryScope == .casks {
+                        caskFilterButtons
+                            .accessibilityIdentifier("apps.cask.filter")
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if libraryScope == .casks {
+                        sortControls(sortState: $caskSort, scope: .casks)
+                    } else if libraryScope == .formulae {
+                        sortControls(sortState: $formulaSort, scope: .formulae)
+                    }
+
+                    Button { inventory.refresh(locale: locale) } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(DownloadsEditorialPalette.ink)
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.10, pressScale: 0.88, hoverOffsetY: -1, tiltDegrees: 8, focusCornerRadius: 8)).frame(width: 34, height: 34)
+                    .background(DownloadsEditorialPalette.cardPaper.opacity(0.92), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 1))
+                    .help(SiloWellLocalization.text("apps.refresh", locale: locale))
+                    .disabled(inventory.isLoading)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(DownloadsEditorialPalette.muted)
+                        TextField(SiloWellLocalization.text(searchPlaceholderKey, locale: locale), text: $searchText)
+                            .textFieldStyle(.plain)
+                            .foregroundStyle(DownloadsEditorialPalette.ink)
+                            .accessibilityLabel(SiloWellLocalization.text(searchPlaceholderKey, locale: locale))
+                            .accessibilityIdentifier("apps.search")
+                            .keyboardShortcut("f", modifiers: [.command])
+                        if !searchText.isEmpty {
+                            Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.15, pressScale: 0.85, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 6))
+                                .accessibilityLabel(SiloWellLocalization.text("apps.search.clear", locale: locale))
+                        }
+                    }
+                    .padding(.horizontal, 12).frame(height: 36)
+                    .frame(maxWidth: .infinity)
+                    .background(DownloadsEditorialPalette.cardPaper.opacity(0.92), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 1))
+
+                    Button { inventory.refresh(locale: locale) } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(DownloadsEditorialPalette.ink)
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.10, pressScale: 0.88, hoverOffsetY: -1, tiltDegrees: 8, focusCornerRadius: 8)).frame(width: 36, height: 36)
+                    .background(DownloadsEditorialPalette.cardPaper.opacity(0.92), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 1))
+                    .help(SiloWellLocalization.text("apps.refresh", locale: locale))
+                    .disabled(inventory.isLoading)
+                }
+            }
+        }
+        .accessibilityIdentifier("apps.screenshot.controls")
+    }
+
+    private func screenshotScopeButton(_ scope: AppsLibraryScope, key: String, count: Int) -> some View {
+        let selected = libraryScope == scope
+        return Button { libraryScope = scope } label: {
+            HStack(spacing: 6) {
+                Text(SiloWellLocalization.text(key, locale: locale))
+                    .fontWeight(selected ? .semibold : .medium)
+                Text("· \(count)")
+                    .monospacedDigit()
+                    .foregroundStyle(selected ? Color.white.opacity(0.85) : DownloadsEditorialPalette.muted)
+            }
+            .font(.system(size: 12))
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(
+                selected ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.paper.opacity(0.75),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(selected ? Color.clear : DownloadsEditorialPalette.rule.opacity(0.9), lineWidth: 0.9)
+            }
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.035, pressScale: 0.94, hoverOffsetY: -1.5, tiltDegrees: 0.6, focusCornerRadius: 8))
+        .foregroundStyle(selected ? Color.white : DownloadsEditorialPalette.ink)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("apps.screenshot.scope.\(scope.rawValue)")
     }
 
     private var pageHeader: some View {
@@ -248,19 +562,22 @@ struct AppsView: View {
     }
 
     private func backupButton(_ key: String, symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let primary = key == "apps.backup.export"
+        return Button(action: action) {
             Label(SiloWellLocalization.text(key, locale: locale), systemImage: symbol)
-                .font(.callout.weight(.medium))
+                .font(.system(size: 12, weight: .semibold))
                 .lineLimit(1).minimumScaleFactor(0.8)
-                .padding(.horizontal, 10)
-                .frame(minHeight: AppsLibraryDesignTokens.controlHeight)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous))
+                .padding(.horizontal, 13)
+                .frame(minHeight: 36)
+                .foregroundStyle(primary ? Color.white : ScreenshotDesignPalette.accent)
+                .background(primary ? ScreenshotDesignPalette.accent : .clear,
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(ScreenshotDesignPalette.accent.opacity(primary ? 0 : 0.55), lineWidth: 1)
                 }
         }
-        .buttonStyle(AppsInteractiveButtonStyle())
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.035, pressScale: 0.94, hoverOffsetY: -1.5, tiltDegrees: 0.6, focusCornerRadius: 7))
         .disabled(!inventory.hasLoaded || inventory.isLoading)
         .help(SiloWellLocalization.text(key, locale: locale))
     }
@@ -298,21 +615,74 @@ struct AppsView: View {
             .accessibilityIdentifier("apps.synthetic.banner")
     }
 
+    private var stickySectionBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if libraryScope == .applications {
+                HStack(alignment: .center) {
+                    Text(SiloWellLocalization.text("apps.section.macos", locale: locale))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    sortControls(sortState: $applicationSort, scope: .applications)
+                }
+            } else if libraryScope == .casks {
+                HStack(alignment: .center, spacing: 8) {
+                    caskFilterButtons
+                    Spacer(minLength: 6)
+                    sortControls(sortState: $caskSort, scope: .casks)
+                }
+                .accessibilityIdentifier("apps.cask.filter")
+            } else if libraryScope == .formulae {
+                HStack(alignment: .center) {
+                    Text(SiloWellLocalization.text("apps.section.formula", locale: locale))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    sortControls(sortState: $formulaSort, scope: .formulae)
+                }
+            }
+        }
+        .padding(.bottom, 6)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(DownloadsEditorialPalette.rule.opacity(0.55)).frame(height: 1)
+        }
+    }
+
     private func libraryScroll(width: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppsLibraryDesignTokens.sectionGap) {
                 if libraryScope == .overview || libraryScope == .applications {
                     applicationSection(width: width)
                 }
-                if libraryScope == .overview || libraryScope == .formulae {
+                if libraryScope == .overview || libraryScope == .formulae || libraryScope == .homebrew {
                     formulaSection(width: width)
                 }
-                if libraryScope == .overview || libraryScope == .casks {
+                if libraryScope == .overview || libraryScope == .casks || libraryScope == .homebrew {
                     caskSection(width: width)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 2)
+            .padding(.top, usesScreenshotLayout ? 6 : 0)
+            .padding(.bottom, usesScreenshotLayout ? 36 : 16)
+        }
+        .mask {
+            if usesScreenshotLayout {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .black, location: 0.03),
+                        .init(color: .black, location: 0.87),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            } else {
+                Rectangle()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityIdentifier("apps.libraryScroll")
@@ -320,16 +690,18 @@ struct AppsView: View {
 
     private func applicationSection(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(symbol: "app.fill", titleKey: "apps.section.macos", count: visibleApplications.count,
-                          total: applicationCount, tint: .blue, scope: .applications, package: false,
-                          sortState: $applicationSort)
+            if !usesScreenshotLayout {
+                sectionHeader(symbol: "app.fill", titleKey: "apps.section.macos", count: visibleApplications.count,
+                              total: applicationCount, tint: .blue, scope: .applications, package: false,
+                              sortState: $applicationSort)
+            }
             if inventory.isLoading && inventory.items.isEmpty {
                 ProgressView(SiloWellLocalization.text("apps.loading", locale: locale))
             } else if visibleApplications.isEmpty {
                 emptyState
             } else if displayMode == .grid {
                 let displayed = itemsForCurrentScope(visibleApplications, scope: .applications)
-                LazyVGrid(columns: AppsApplicationGridPolicy.columns(forContentWidth: width),
+                LazyVGrid(columns: applicationGridColumns(for: width),
                           alignment: .leading, spacing: 14) {
                     ForEach(Array(displayed.enumerated()), id: \.element.id) { index, item in
                         applicationTile(item, ordinal: index + 1)
@@ -344,14 +716,16 @@ struct AppsView: View {
                 }
             }
         }
-        .sectionPanel(tint: .blue)
+        .sectionPanel(tint: .blue, screenshotStyle: usesScreenshotLayout)
     }
 
     private func formulaSection(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(symbol: "shippingbox.fill", titleKey: "apps.section.formula", count: visibleFormulae.count,
-                          total: formulaCount, tint: .green, scope: .formulae, package: true,
-                          sortState: $formulaSort)
+            if !usesScreenshotLayout {
+                sectionHeader(symbol: "shippingbox.fill", titleKey: "apps.section.formula", count: visibleFormulae.count,
+                              total: formulaCount, tint: .green, scope: .formulae, package: true,
+                              sortState: $formulaSort)
+            }
             if let issue = inventory.issues.first(where: { $0.kind == .homebrewFormula }) {
                 Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -361,35 +735,45 @@ struct AppsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 let displayed = itemsForCurrentScope(visibleFormulae, scope: .formulae)
-                LazyVGrid(columns: AppsFormulaGridPolicy.columns(forContentWidth: width),
-                          alignment: .leading, spacing: 10) {
-                    ForEach(displayed, id: \.id) { item in
-                        formulaTile(item)
+                if displayMode == .list {
+                    LazyVStack(spacing: 0) {
+                        ForEach(displayed, id: \.id) { item in
+                            formulaListRow(item)
+                        }
+                    }
+                } else {
+                    LazyVGrid(columns: AppsFormulaGridPolicy.columns(forContentWidth: width),
+                              alignment: .leading, spacing: 10) {
+                        ForEach(displayed, id: \.id) { item in
+                            formulaTile(item)
+                        }
                     }
                 }
             }
         }
-        .sectionPanel(tint: .green)
+        .sectionPanel(tint: .green, screenshotStyle: usesScreenshotLayout)
         .accessibilityIdentifier("apps.packageGroup.homebrewFormula")
     }
 
     private func caskSection(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(symbol: "shippingbox.fill", titleKey: "apps.section.cask", count: visibleCasks.count,
-                          total: caskCounts.installed, tint: .orange, scope: .casks, package: true,
-                          sortState: $caskSort)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    caskFilterButtons
-                    Spacer(minLength: 4)
-                    caskCountsSummary
+            if !usesScreenshotLayout {
+                sectionHeader(symbol: "shippingbox.fill", titleKey: "apps.section.cask", count: visibleCasks.count,
+                              total: caskCounts.installed, tint: .orange, scope: .casks, package: true,
+                              sortState: $caskSort)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        caskFilterButtons
+                        Spacer(minLength: 4)
+                        caskCountsSummary
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 4) { caskFilterButtons }
+                        caskCountsSummary
+                    }
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    VStack(alignment: .leading, spacing: 4) { caskFilterButtons }
-                    caskCountsSummary
-                }
+                .accessibilityIdentifier("apps.cask.filter")
             }
-            .accessibilityIdentifier("apps.cask.filter")
 
             if let issue = inventory.issues.first(where: { $0.kind == .homebrewCask }) {
                 Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
@@ -399,6 +783,12 @@ struct AppsView: View {
             if visibleCasks.isEmpty {
                 Text(emptyPackageKey(for: .homebrewCask))
                     .font(.caption).foregroundStyle(.secondary)
+            } else if displayMode == .list {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(visibleCasks.enumerated()), id: \.element.id) { index, item in
+                        caskListRow(item, ordinal: index + 1)
+                    }
+                }
             } else {
                 LazyVGrid(columns: AppsCaskGridPolicy.columns(forContentWidth: width),
                           alignment: .leading, spacing: 10) {
@@ -407,9 +797,11 @@ struct AppsView: View {
                     }
                 }
             }
-            homebrewStatusCard
+            if !usesScreenshotLayout {
+                homebrewStatusCard
+            }
         }
-        .sectionPanel(tint: .orange)
+        .sectionPanel(tint: .orange, screenshotStyle: usesScreenshotLayout)
         .accessibilityIdentifier("apps.packageGroup.homebrewCask")
     }
 
@@ -757,6 +1149,16 @@ struct AppsView: View {
         libraryScope == .overview ? Array(items.prefix(AppsLibraryPreviewPolicy.previewLimit)) : items
     }
 
+    private func applicationGridColumns(for width: CGFloat) -> [GridItem] {
+        guard usesScreenshotLayout else { return AppsApplicationGridPolicy.columns(forContentWidth: width) }
+        let count: Int
+        if width >= 760 { count = 5 }
+        else if width >= 580 { count = 4 }
+        else if width >= 420 { count = 3 }
+        else { count = 2 }
+        return Array(repeating: GridItem(.flexible(minimum: 0), spacing: 14), count: count)
+    }
+
     private func countText(count: Int, total: Int, package: Bool) -> String {
         if !searchText.isEmpty, count != total {
             return String(format: SiloWellLocalization.text("apps.count.filtered", locale: locale), count, total)
@@ -786,23 +1188,46 @@ struct AppsView: View {
 
     private func applicationTile(_ item: AppsInventoryItem, ordinal: Int) -> some View {
         Button { selectedApplication = item } label: {
-            VStack(spacing: 3) {
-                appIcon(item, size: 56)
-                Text(item.displayName)
-                    .font(.callout.weight(.medium))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30, alignment: .top)
-                Text("v\(item.version)")
-                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
-                if let metadata = sortMetadataText(for: item, state: applicationSort) {
-                    Text(metadata).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary).lineLimit(1)
+            Group {
+                if usesScreenshotLayout {
+                    VStack(spacing: 6) {
+                        appIcon(item, size: 48)
+                        Text(item.displayName)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(DownloadsEditorialPalette.ink)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30, alignment: .top)
+                        Text("v\(item.version)")
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .foregroundStyle(DownloadsEditorialPalette.muted)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, minHeight: 118, maxHeight: 118, alignment: .center)
+                    .background(DownloadsEditorialPalette.cardPaper.opacity(0.96), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.65), lineWidth: 0.9))
+                    .shadow(color: Color.black.opacity(0.06), radius: 3, x: 0, y: 1.5)
+                } else {
+                    VStack(spacing: 3) {
+                        appIcon(item, size: 56)
+                        Text(item.displayName)
+                            .font(.callout.weight(.medium))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30, alignment: .top)
+                        Text("v\(item.version)")
+                            .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                        if let metadata = sortMetadataText(for: item, state: applicationSort) {
+                            Text(metadata).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary).lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: 190, minHeight: 126, maxHeight: 126, alignment: .center)
+                    .padding(8)
+                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.07), lineWidth: 1) }
                 }
             }
-            .frame(maxWidth: 190, minHeight: 126, maxHeight: 126, alignment: .center)
-            .padding(8)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.07), lineWidth: 1) }
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(AppsInteractiveButtonStyle())
@@ -821,21 +1246,19 @@ struct AppsView: View {
     private func applicationListRow(_ item: AppsInventoryItem, ordinal: Int) -> some View {
         Button { selectedApplication = item } label: {
             HStack(spacing: 10) {
-                Text("\(ordinal)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(width: 28, alignment: .trailing)
-                appIcon(item, size: 38)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.displayName).font(.body.weight(.medium)).lineLimit(1)
-                    Text("v\(item.version) · \(sourceDescription(item))")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                    if let metadata = sortMetadataText(for: item, state: applicationSort) {
-                        Text(metadata).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
+                appIcon(item, size: 32)
+                Text(item.displayName).font(.body.weight(.medium)).lineLimit(1)
+                Spacer(minLength: 12)
+                Text("v\(item.version)")
+                    .font(.caption.monospacedDigit()).foregroundStyle(ScreenshotDesignPalette.muted(colorScheme))
+                    .lineLimit(1)
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
+            .padding(.horizontal, 8).padding(.vertical, 8)
             .contentShape(Rectangle())
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(ScreenshotDesignPalette.border(colorScheme).opacity(0.7)).frame(height: 1)
+            }
         }
         .buttonStyle(AppsInteractiveButtonStyle())
         .accessibilityLabel("\(item.displayName), v\(item.version), \(item.bundleIdentifier), \(item.path)")
@@ -846,6 +1269,90 @@ struct AppsView: View {
         .popover(isPresented: detailsPresented(for: item), arrowEdge: .trailing) {
             applicationDetails(item)
         }
+    }
+
+    private func formulaListRow(_ item: AppsInventoryItem) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "shippingbox")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(DownloadsEditorialPalette.muted)
+                .frame(width: 24, height: 24)
+                .accessibilityHidden(true)
+            Text(item.displayName)
+                .font(.system(size: 13, weight: .medium))
+                .lineLimit(1)
+                .help(item.displayName)
+            Spacer(minLength: 8)
+            Text("Formula")
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundStyle(DownloadsEditorialPalette.muted)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(DownloadsEditorialPalette.rule.opacity(0.22), in: Capsule())
+            Text("v\(item.version)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 76, alignment: .trailing)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 40)
+        .background(DownloadsEditorialPalette.cardPaper.opacity(0.94))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(DownloadsEditorialPalette.rule.opacity(0.45)).frame(height: 0.7)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(item.displayName), Formula, v\(item.version)")
+    }
+
+    private func caskListRow(_ item: AppsInventoryItem, ordinal: Int) -> some View {
+        let linkedApplication = AppsLibraryPresentation.linkedApplication(for: item, in: inventory.items)
+        return HStack(spacing: 12) {
+            Group {
+                if let linkedApplication {
+                    appIcon(linkedApplication, size: 26)
+                } else {
+                    Image(systemName: "shippingbox")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                        .frame(width: 26, height: 26)
+                }
+            }
+            .accessibilityHidden(true)
+            Text(item.displayName)
+                .font(.system(size: 13, weight: .medium))
+                .lineLimit(1)
+                .help(item.displayName)
+            Spacer(minLength: 8)
+            Text("Cask")
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundStyle(DownloadsEditorialPalette.cobalt)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(DownloadsEditorialPalette.paleBlue, in: Capsule())
+            Text("v\(item.version)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 76, alignment: .trailing)
+                .lineLimit(1)
+            if let linkedApplication {
+                Button { selectedApplication = linkedApplication } label: {
+                    Image(systemName: "info.circle")
+                }
+                .buttonStyle(AppsInteractiveButtonStyle(cornerRadius: 6))
+                .help("\(linkedApplication.displayName) · \(linkedApplication.bundleIdentifier)")
+                .accessibilityLabel(SiloWellLocalization.text("apps.cask.showApplication", locale: locale))
+                .popover(isPresented: detailsPresented(for: linkedApplication), arrowEdge: .trailing) {
+                    applicationDetails(linkedApplication)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 44)
+        .background(DownloadsEditorialPalette.cardPaper.opacity(0.94))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(DownloadsEditorialPalette.rule.opacity(0.45)).frame(height: 0.7)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(item.displayName), Cask, v\(item.version)")
     }
 
     private func formulaTile(_ item: AppsInventoryItem) -> some View {
@@ -864,8 +1371,17 @@ struct AppsView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.07), lineWidth: 1) }
+        .background(
+            usesScreenshotLayout
+                ? AnyShapeStyle(DownloadsEditorialPalette.cardPaper.opacity(0.96))
+                : AnyShapeStyle(.thinMaterial),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(usesScreenshotLayout ? DownloadsEditorialPalette.rule.opacity(0.65) : Color.primary.opacity(0.07), lineWidth: 0.9)
+        }
+        .shadow(color: usesScreenshotLayout ? Color.black.opacity(0.05) : .clear, radius: 2.5, x: 0, y: 1)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.displayName), v\(item.version)")
     }
@@ -912,44 +1428,70 @@ struct AppsView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, minHeight: 82, alignment: .leading)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.07), lineWidth: 1) }
+        .background(
+            usesScreenshotLayout
+                ? AnyShapeStyle(DownloadsEditorialPalette.cardPaper.opacity(0.96))
+                : AnyShapeStyle(.thinMaterial),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(usesScreenshotLayout ? DownloadsEditorialPalette.rule.opacity(0.65) : Color.primary.opacity(0.07), lineWidth: 0.9)
+        }
+        .shadow(color: usesScreenshotLayout ? Color.black.opacity(0.05) : .clear, radius: 2.5, x: 0, y: 1)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("apps.cask.\(ordinal)")
     }
 
     private func applicationDetails(_ item: AppsInventoryItem) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                appIcon(item, size: 44)
+            HStack(spacing: 12) {
+                appIcon(item, size: 48)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.displayName).font(.title3.weight(.semibold))
-                    Text("v\(item.version)").font(.subheadline).foregroundStyle(.secondary)
+                    Text(item.displayName)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                    Text("v\(item.version)")
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
                 }
                 Spacer()
-                Button { selectedApplication = nil } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(AppsInteractiveButtonStyle(cornerRadius: 7))
-                    .help(SiloWellLocalization.text("apps.details.close", locale: locale))
-                    .accessibilityLabel(SiloWellLocalization.text("apps.details.close", locale: locale))
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("apps.applicationDetails.close")
+                Button { selectedApplication = nil } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(DownloadsEditorialPalette.muted.opacity(0.8))
+                }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.14, pressScale: 0.86, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 9))
+                .help(SiloWellLocalization.text("apps.details.close", locale: locale))
+                .accessibilityLabel(SiloWellLocalization.text("apps.details.close", locale: locale))
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("apps.applicationDetails.close")
             }
-            Divider()
+            Rectangle().fill(DownloadsEditorialPalette.rule.opacity(0.6)).frame(height: 1)
             detailLine("apps.details.bundleID", value: item.bundleIdentifier)
             detailLine("apps.details.location", value: item.path)
             detailLine("apps.details.source", value: confirmedSourceDescription(item))
             let linkPresentation = recoveryLinks.presentation(for: item)
             if let statusKey = linkPresentation.statusKey, let address = linkPresentation.value {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(SiloWellLocalization.text(statusKey, locale: locale)).font(.caption)
-                    Text(address).font(.caption).foregroundStyle(.secondary)
+                    Text(SiloWellLocalization.text(statusKey, locale: locale))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                    Text(address).font(.caption).foregroundStyle(DownloadsEditorialPalette.ink)
                         .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Button(SiloWellLocalization.text(linkPresentation.actionKey, locale: locale)) {
+            Button {
                 selectedApplication = nil
                 presentedSheet = .recoveryLink(item)
-            }.font(.caption)
+            } label: {
+                Text(SiloWellLocalization.text(linkPresentation.actionKey, locale: locale))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(DownloadsEditorialPalette.cobalt, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.035, pressScale: 0.94, hoverOffsetY: -1.5, tiltDegrees: 0.5, focusCornerRadius: 7))
 
             if let manager = item.managerIdentifier {
                 detailLine("apps.details.managerID", value: manager)
@@ -957,6 +1499,8 @@ struct AppsView: View {
         }
         .padding(16)
         .frame(width: 360, alignment: .topLeading)
+        .background(DownloadsEditorialPalette.paper)
+        .environment(\.colorScheme, .light)
         .accessibilityIdentifier("apps.applicationDetails")
     }
 
@@ -1018,30 +1562,63 @@ struct AppsView: View {
                                   : SiloWellLocalization.text("apps.noMatches", locale: locale)
     }
 
+    private var visibleIssues: [AppsInventoryIssue] {
+        if initialScope == .homebrew {
+            return inventory.issues.filter { $0.kind == .homebrewFormula || $0.kind == .homebrewCask }
+        }
+        return inventory.issues.filter { $0.kind != .homebrewFormula && $0.kind != .homebrewCask }
+    }
+
     private var issuesIndicator: some View {
         Button { issuesPresented = true } label: {
-            Label(String(format: SiloWellLocalization.text("apps.issues.summary", locale: locale), inventory.issues.count),
-                  systemImage: "exclamationmark.triangle")
-                .font(.caption).foregroundStyle(.orange)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+            Label(String(format: SiloWellLocalization.text("apps.issues.summary", locale: locale), visibleIssues.count),
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color(red: 0.78, green: 0.36, blue: 0.04))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Color.orange.opacity(0.14), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.orange.opacity(0.35), lineWidth: 0.8))
         }
-        .buttonStyle(AppsInteractiveButtonStyle(cornerRadius: 6))
-        .accessibilityLabel(String(format: SiloWellLocalization.text("apps.issues.summary", locale: locale), inventory.issues.count))
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.04, pressScale: 0.94, hoverOffsetY: -1, tiltDegrees: 0.5, focusCornerRadius: 12))
+        .accessibilityLabel(String(format: SiloWellLocalization.text("apps.issues.summary", locale: locale), visibleIssues.count))
         .accessibilityHint(SiloWellLocalization.text("apps.issues.openDetails", locale: locale))
         .accessibilityIdentifier("apps.issues.openDetails")
-        .popover(isPresented: $issuesPresented, arrowEdge: .top) {
+        .popover(isPresented: $issuesPresented, arrowEdge: .bottom) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(inventory.issues.enumerated()), id: \.offset) { _, issue in
-                        Label(loadErrorDescription(issue), systemImage: "exclamationmark.triangle")
-                            .fixedSize(horizontal: false, vertical: true)
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(visibleIssues.enumerated()), id: \.offset) { _, issue in
+                        HStack(alignment: .top, spacing: 9) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Color(red: 0.82, green: 0.38, blue: 0.05))
+                                .padding(.top, 2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(URL(fileURLWithPath: issue.path).lastPathComponent)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(DownloadsEditorialPalette.ink)
+                                Text(SiloWellLocalization.text(issue.message, locale: locale))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(DownloadsEditorialPalette.muted)
+                                Text(issue.path)
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(DownloadsEditorialPalette.muted.opacity(0.85))
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.orange.opacity(0.22), lineWidth: 0.8))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(14)
-            .frame(minWidth: 280, idealWidth: 340, maxWidth: 440, minHeight: 80, maxHeight: 340)
+            .frame(minWidth: 300, idealWidth: 360, maxWidth: 440, minHeight: 80, maxHeight: 340)
+            .background(DownloadsEditorialPalette.paper)
+            .environment(\.colorScheme, .light)
         }
     }
 
@@ -1130,7 +1707,7 @@ struct AppsView: View {
 }
 
 enum AppsLibraryScope: String {
-    case overview, applications, formulae, casks
+    case overview, applications, homebrew, formulae, casks
 }
 
 private enum HomebrewAction: Hashable {
@@ -1293,14 +1870,20 @@ private struct AppsSectionSortControls: View {
 }
 
 private extension View {
-    func sectionPanel(tint: Color) -> some View {
-        padding(AppsLibraryDesignTokens.sectionInset)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.sectionRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.sectionRadius, style: .continuous)
-                    .strokeBorder(tint.opacity(0.12), lineWidth: 1)
+    func sectionPanel(tint: Color, screenshotStyle: Bool = false) -> some View {
+        Group {
+            if screenshotStyle {
+                self.padding(.vertical, 4)
+            } else {
+                self.padding(AppsLibraryDesignTokens.sectionInset)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.sectionRadius, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.sectionRadius, style: .continuous)
+                            .strokeBorder(tint.opacity(0.12), lineWidth: 1)
+                    }
             }
+        }
     }
 }
 

@@ -38,6 +38,7 @@ final class SiloWellTests: XCTestCase {
             downloadsDirectory: downloads,
             sorterScript: script,
             dataDirectory: data,
+            projectRoot: script.deletingLastPathComponent().deletingLastPathComponent(),
             allowsIsolatedTestPaths: true,
             preferences: preferences
         )
@@ -171,6 +172,7 @@ final class SiloWellTests: XCTestCase {
             downloadsDirectory: downloads,
             sorterScript: script,
             dataDirectory: data,
+            projectRoot: script.deletingLastPathComponent().deletingLastPathComponent(),
             allowsIsolatedTestPaths: true,
             preferences: preferences
         )

@@ -33,6 +33,23 @@ final class LocalizationTests: XCTestCase {
 
     func testSystemDefaultUsesCurrentSystemLocale() {
         XCTAssertEqual(InterfaceLanguage.system.resolvedLocale.identifier, Locale.autoupdatingCurrent.identifier)
+        XCTAssertEqual(InterfaceLanguage.selectableLanguages, [.russian, .english])
+    }
+
+    func testDownloadsPreviewOverviewAndOtherExtensionsResolveInBothLanguages() {
+        let keys = ["downloads.preview.sandboxTitle", "downloads.preview.folderTitle",
+                    "downloads.preview.sandboxSortHint", "downloads.preview.sortHint",
+                    "downloads.preview.otherExtensions"]
+        XCTAssertEqual(keys.map { SiloWellLocalization.text($0, locale: Locale(identifier: "en")) }, [
+            "Downloads · test sandbox", "Downloads",
+            "Only files in DownloadsSandbox are organized. You can select files before moving them.",
+            "Preview and select files before moving them.", "Other extensions"
+        ])
+        XCTAssertEqual(keys.map { SiloWellLocalization.text($0, locale: Locale(identifier: "ru")) }, [
+            "Загрузки · тестовая песочница", "Загрузки",
+            "Разбор выполняется только в папке DownloadsSandbox. Перед перемещением можно выбрать файлы.",
+            "Перед перемещением можно просмотреть и выбрать файлы.", "Другие расширения"
+        ])
     }
 
     func testCompactMenuAndAppearanceLabelsResolveForEnglishAndRussian() {
@@ -41,17 +58,17 @@ final class LocalizationTests: XCTestCase {
         let keys = [
             "compact.openApp", "compact.settings", "compact.openDownloads", "compact.quit",
             "compact.settingsTitle", "compact.settingsSubtitle", "compact.openFullSettings", "compact.back", "compact.backToMenu", "language.title",
-            "appearance.palette", "appearance.background", "appearance.material", "appearance.mode"
+            "appearance.title"
         ]
         let expectedEnglish = [
             "Open SiloWell", "Settings", "Open Downloads", "Quit SiloWell",
             "Settings", "Changes apply immediately", "Open full settings", "Back", "Back to menu", "Interface language",
-            "Color Palette", "Background", "Material", "Appearance Mode"
+            "Settings"
         ]
         let expectedRussian = [
             "Открыть SiloWell", "Настройки", "Открыть Загрузки", "Выйти из SiloWell",
             "Настройки", "Изменения применяются сразу", "Открыть все настройки", "Назад", "Назад в меню", "Язык интерфейса",
-            "Цветовая палитра", "Фон", "Материал", "Режим оформления"
+            "Настройки"
         ]
         XCTAssertEqual(keys.map { SiloWellLocalization.text($0, locale: en) }, expectedEnglish)
         XCTAssertEqual(keys.map { SiloWellLocalization.text($0, locale: ru) }, expectedRussian)
@@ -68,7 +85,7 @@ final class LocalizationTests: XCTestCase {
         let en = Locale(identifier: "en")
         let ru = Locale(identifier: "ru")
         XCTAssertEqual(SiloWellLocalization.text("apps.title", locale: en), "Apps")
-        XCTAssertEqual(SiloWellLocalization.text("apps.title", locale: ru), "Программы")
+        XCTAssertEqual(SiloWellLocalization.text("apps.title", locale: ru), "Приложения")
         XCTAssertEqual(SiloWellLocalization.text("apps.search", locale: en), "Search installed software")
         XCTAssertEqual(SiloWellLocalization.text("apps.search", locale: ru), "Поиск программ")
         XCTAssertEqual(SiloWellLocalization.text("apps.section.formula", locale: en), "Homebrew Formula")

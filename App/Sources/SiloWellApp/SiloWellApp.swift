@@ -100,8 +100,7 @@ final class SiloWellAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
                 .environmentObject(languageSettings)
                 .environmentObject(loginItemSettings)
                 .environment(\.locale, languageSettings.locale)
-                .tint(appearanceSettings.palette.primary)
-                .preferredColorScheme(appearanceSettings.appearanceMode.colorScheme)
+                .tint(ScreenshotDesignPalette.accent)
         )
         hostingController.sizingOptions = [.preferredContentSize]
         menuPopover.contentViewController = hostingController
@@ -248,6 +247,7 @@ struct SiloWellApp: App {
 
     init() {
         let configuration = try? SiloWellLaunchConfiguration.current.get()
+        let isLiveDesignReview = Bundle.main.bundleIdentifier == "com.silowell.app.live-design-review"
         let isTestMode = configuration?.isIsolatedTest ?? true
         let mode: SiloWellInstanceMode = isTestMode
             ? .isolatedTest
@@ -262,38 +262,49 @@ struct SiloWellApp: App {
         var selectedRegularDataDirectory: URL?
         if let configuration, !configuration.isIsolatedTest,
            case .acquired(let instanceLease) = admission {
-            let support = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Application Support", isDirectory: true)
-            let roots = DownloadsStorageBootstrap.storageRoots(applicationSupport: support)
-            let backupRoot = roots.silowell.deletingLastPathComponent()
-                .appendingPathComponent("DownloadsAutomation-PreCutoverBackup", isDirectory: true)
-            let preparationRecordURL = roots.silowell.deletingLastPathComponent()
-                .appendingPathComponent("DownloadsMigrationCutover/Prepared.json")
-            let safetyGate = ProductionDownloadsMigrationSafetyGate(instanceLease: instanceLease)
-            let bootstrap = DownloadsStorageBootstrap(instanceLease: instanceLease)
-            switch bootstrap.resolve(
-                legacyRoot: roots.legacy,
-                silowellRoot: roots.silowell,
-                intent: configuration.requestsDownloadsStorageCutover ? .controlledCutover : .ordinaryLaunch,
-                safetyGate: safetyGate,
-                sourceComparison: {
-                    guard let bootSession = try? OfflineDownloadsCutoverCommand.systemBootSession() else {
-                        return .strict
-                    }
-                    return OfflineDownloadsCutoverCoordinator.sourceComparisonForOrdinaryLaunch(
-                        roots: roots,
-                        backupRoot: backupRoot,
-                        preparationRecordURL: preparationRecordURL,
-                        currentBootSession: bootSession
-                    )
+            if isLiveDesignReview {
+                let data = Bundle.main.bundleURL.deletingLastPathComponent()
+                    .appendingPathComponent("Data", isDirectory: true)
+                do {
+                    try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+                    selectedRegularDataDirectory = data
+                } catch {
+                    admission = .failed(error.localizedDescription)
                 }
-            ) {
-            case .selected(let directory):
-                selectedRegularDataDirectory = directory
-            case .blocked(let messageKey):
-                // A denied or ambiguous cutover must be admitted as a failed
-                // launch so appState receives no context and cannot make watchers.
-                admission = .failed(messageKey)
+            } else {
+                let support = FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent("Library/Application Support", isDirectory: true)
+                let roots = DownloadsStorageBootstrap.storageRoots(applicationSupport: support)
+                let backupRoot = roots.silowell.deletingLastPathComponent()
+                    .appendingPathComponent("DownloadsAutomation-PreCutoverBackup", isDirectory: true)
+                let preparationRecordURL = roots.silowell.deletingLastPathComponent()
+                    .appendingPathComponent("DownloadsMigrationCutover/Prepared.json")
+                let safetyGate = ProductionDownloadsMigrationSafetyGate(instanceLease: instanceLease)
+                let bootstrap = DownloadsStorageBootstrap(instanceLease: instanceLease)
+                switch bootstrap.resolve(
+                    legacyRoot: roots.legacy,
+                    silowellRoot: roots.silowell,
+                    intent: configuration.requestsDownloadsStorageCutover ? .controlledCutover : .ordinaryLaunch,
+                    safetyGate: safetyGate,
+                    sourceComparison: {
+                        guard let bootSession = try? OfflineDownloadsCutoverCommand.systemBootSession() else {
+                            return .strict
+                        }
+                        return OfflineDownloadsCutoverCoordinator.sourceComparisonForOrdinaryLaunch(
+                            roots: roots,
+                            backupRoot: backupRoot,
+                            preparationRecordURL: preparationRecordURL,
+                            currentBootSession: bootSession
+                        )
+                    }
+                ) {
+                case .selected(let directory):
+                    selectedRegularDataDirectory = directory
+                case .blocked(let messageKey):
+                    // A denied or ambiguous cutover must be admitted as a failed
+                    // launch so appState receives no context and cannot make watchers.
+                    admission = .failed(messageKey)
+                }
             }
         }
 
@@ -341,12 +352,13 @@ struct SiloWellApp: App {
             context: context,
             appsRealInventoryReview: configuration?.isAppsRealInventoryReview ?? false,
             appsSyntheticReview: configuration?.isAppsSyntheticReview ?? false,
-            allowsLiveAutomaticSorting: migrationOutcome.allowsLiveAutomaticSorting
+            isUIDesignPreview: configuration?.isUIDesignPreview ?? false,
+            allowsLiveAutomaticSorting: !isLiveDesignReview && migrationOutcome.allowsLiveAutomaticSorting
         )
         let settings = AppearanceSettings(isIsolatedTest: mode == .isolatedTest || !admission.permitsLaunch)
         let language = LanguageSettings(isIsolatedTest: mode == .isolatedTest || !admission.permitsLaunch)
         let loginSettings = LoginItemSettingsModel(
-            isTestMode: isTestMode || context == nil,
+            isTestMode: isTestMode || isLiveDesignReview || context == nil,
             bundleURL: Bundle.main.bundleURL,
             bundleIdentifier: Bundle.main.bundleIdentifier
         )
@@ -362,17 +374,18 @@ struct SiloWellApp: App {
             ContentView(appState: appState)
                 .environmentObject(appearanceSettings)
                 .environmentObject(languageSettings)
+                .environmentObject(loginItemSettings)
                 .environment(\.locale, languageSettings.locale)
-                .tint(appearanceSettings.palette.primary)
-                .preferredColorScheme(appearanceSettings.appearanceMode.colorScheme)
+                .tint(ScreenshotDesignPalette.accent)
         }
-        .defaultSize(width: 920, height: 700)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: SiloWellMainWindowPolicy.contentSize.width,
+                     height: SiloWellMainWindowPolicy.contentSize.height)
         Window(SiloWellLocalization.text("existing.title", locale: languageSettings.locale), id: "existing-downloads") {
             if let context = appState.context, let watcher = appState.activeWatcher {
                 ExistingDownloadsView(context: context, watcher: watcher)
                     .environment(\.locale, languageSettings.locale)
-                    .tint(appearanceSettings.palette.primary)
-                    .preferredColorScheme(appearanceSettings.appearanceMode.colorScheme)
+                    .tint(ScreenshotDesignPalette.accent)
             }
         }
         .defaultSize(width: 760, height: 580)
@@ -382,20 +395,13 @@ struct SiloWellApp: App {
 
 struct SiloWellMenuContent: View {
     @ObservedObject var appState: DownloadsApplicationState
-    @EnvironmentObject private var appearanceSettings: AppearanceSettings
     @EnvironmentObject private var languageSettings: LanguageSettings
     @EnvironmentObject private var loginItemSettings: LoginItemSettingsModel
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var watcher: SandboxWatcher? { appState.activeWatcher }
     private var status: DownloadsMenuStatus { appState.menuStatus }
-    private var menuBackground: SiloWellMenuBackground { appearanceSettings.menuBackground }
-    private var menuColorScheme: ColorScheme {
-        menuBackground.colorScheme(matching: colorScheme, mode: appearanceSettings.appearanceMode)
-    }
-    private var menuAccent: Color { menuBackground.accent(for: menuColorScheme, palette: appearanceSettings.palette) }
+    private var menuAccent: Color { ScreenshotDesignPalette.accent }
     private var statusColor: Color {
         switch status {
         case .unavailable, .failed: .red
@@ -417,23 +423,36 @@ struct SiloWellMenuContent: View {
                 compactSettingsScreen
             }
         }
-        .padding(18)
-        .frame(width: 360, alignment: .leading)
+        .padding(16)
+        .frame(width: 312, alignment: .leading)
         .modifier(OptionalExistingDownloadsOffer(watcher: watcher))
-        .environment(\.colorScheme, menuColorScheme)
         .environment(\.locale, languageSettings.locale)
-        .tint(menuAccent)
+        .environment(\.colorScheme, .light)
+        .tint(DownloadsEditorialPalette.cobalt)
         .background {
-            SiloWellMenuMaterialSurface(
-                material: appearanceSettings.menuMaterial,
-                backgroundColor: menuBackground.background(for: menuColorScheme, palette: appearanceSettings.palette),
-                styleTint: appearanceSettings.menuMaterial.tint(for: menuColorScheme, palette: appearanceSettings.palette),
-                colorScheme: menuColorScheme,
-                appearanceMode: appearanceSettings.appearanceMode,
-                transparency: appearanceSettings.menuTransparency,
-                reduceTransparency: reduceTransparency
-            )
+            GeometryReader { geo in
+                ZStack {
+                    if let paperCollage = Bundle.module
+                        .url(forResource: "DownloadsPaperCollage", withExtension: "png")
+                        .flatMap(NSImage.init(contentsOf:)) {
+                        Image(nsImage: paperCollage)
+                            .resizable()
+                            .scaledToFill()
+                            .scaleEffect(1.65)
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .clipped()
+                    } else {
+                        DownloadsEditorialPalette.paper
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+            }
             .clipShape(RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
+                    .strokeBorder(DownloadsEditorialPalette.rule.opacity(0.65), lineWidth: 1)
+            }
         }
     }
 
@@ -454,87 +473,6 @@ struct SiloWellMenuContent: View {
                     loginItemControl
                     languageSettingsRow
 
-                    Text(SiloWellLocalization.text("appearance.title", locale: languageSettings.locale))
-                        .font(.system(.headline, design: .rounded, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 8)
-
-                    VStack(spacing: 2) {
-                        appearancePickerRow("appearance.palette") {
-                            Picker(SiloWellLocalization.text("appearance.palette", locale: languageSettings.locale), selection: $appearanceSettings.palette) {
-                                ForEach(SiloWellPalette.allCases) { palette in
-                                    Text(palette.name(locale: languageSettings.locale)).tag(palette)
-                                }
-                            }
-                            .labelsHidden()
-                        }
-                        appearancePickerRow("appearance.background") {
-                            Picker(SiloWellLocalization.text("appearance.background", locale: languageSettings.locale), selection: $appearanceSettings.menuBackground) {
-                                ForEach(SiloWellMenuBackground.allCases) { background in
-                                    Text(background.name(locale: languageSettings.locale)).tag(background)
-                                }
-                            }
-                            .labelsHidden()
-                        }
-                        appearancePickerRow("appearance.material") {
-                            Picker(SiloWellLocalization.text("appearance.material", locale: languageSettings.locale), selection: $appearanceSettings.menuMaterial) {
-                                ForEach(SiloWellMenuMaterial.allCases) { material in
-                                    Text(material.name(locale: languageSettings.locale)).tag(material)
-                                }
-                            }
-                            .labelsHidden()
-                        }
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text(SiloWellLocalization.text("appearance.mode", locale: languageSettings.locale))
-                                .font(.system(.subheadline, design: .rounded))
-                                .foregroundStyle(.primary)
-                            Picker(SiloWellLocalization.text("appearance.mode", locale: languageSettings.locale), selection: $appearanceSettings.appearanceMode) {
-                                ForEach(SiloWellAppearanceMode.allCases) { mode in
-                                    Text(mode.name(locale: languageSettings.locale)).tag(mode)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .controlSize(.small)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 7)
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack {
-                                Text(SiloWellLocalization.text("appearance.glassTransparency", locale: languageSettings.locale))
-                                    .font(.system(.subheadline, design: .rounded))
-                                Spacer()
-                                Text("\(Int(appearanceSettings.menuTransparency.rounded()))%")
-                                    .font(.system(.caption, design: .rounded, weight: .medium).monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            Slider(value: $appearanceSettings.menuTransparency, in: 0...AppearanceSettings.maximumMenuTransparency)
-                                .accessibilityLabel(SiloWellLocalization.text("appearance.glassTransparency", locale: languageSettings.locale))
-                                .accessibilityValue(String(format: SiloWellLocalization.text("menu.opacity.value", locale: languageSettings.locale), locale: languageSettings.locale, Int(appearanceSettings.menuTransparency.rounded())))
-                                .accessibilityHint(SiloWellLocalization.text("appearance.glassHint", locale: languageSettings.locale))
-                            HStack {
-                                Text(SiloWellLocalization.text("appearance.glassOpaque", locale: languageSettings.locale))
-                                Spacer()
-                                Text(SiloWellLocalization.text("appearance.glassTransparent", locale: languageSettings.locale))
-                            }
-                            .font(.system(.caption2, design: .rounded))
-                            .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 7)
-                    }
-                    .pickerStyle(.menu)
-                    .controlSize(.small)
-                    .padding(8)
-                    .background(
-                        menuBackground.surface(for: menuColorScheme, palette: appearanceSettings.palette).opacity(0.42),
-                        in: RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
-                    )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
-                            .strokeBorder(panelBorder, lineWidth: 1)
-                    }
-
                     Divider().padding(.vertical, 5)
                     quitMenuAction
                 }
@@ -553,7 +491,7 @@ struct SiloWellMenuContent: View {
                     .foregroundStyle(menuAccent)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.04, pressScale: 0.94, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 6))
             .accessibilityLabel(SiloWellLocalization.text("compact.backToMenu", locale: languageSettings.locale))
             Spacer(minLength: 0)
         }
@@ -562,8 +500,8 @@ struct SiloWellMenuContent: View {
     private var languageSettingsRow: some View {
         VStack(spacing: 2) {
             compactPickerRow("language.title") {
-                Picker(SiloWellLocalization.text("language.title", locale: languageSettings.locale), selection: $languageSettings.language) {
-                    ForEach(InterfaceLanguage.allCases) { language in
+                Picker(SiloWellLocalization.text("language.title", locale: languageSettings.locale), selection: selectedLanguage) {
+                    ForEach(InterfaceLanguage.selectableLanguages) { language in
                         Text(language.displayName(locale: languageSettings.locale)).tag(language)
                     }
                 }
@@ -575,13 +513,20 @@ struct SiloWellMenuContent: View {
         .controlSize(.small)
         .padding(8)
         .background(
-            menuBackground.surface(for: menuColorScheme, palette: appearanceSettings.palette).opacity(0.42),
+            Color(nsColor: .controlBackgroundColor).opacity(0.42),
             in: RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
         )
         .overlay {
             RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
                 .strokeBorder(panelBorder, lineWidth: 1)
         }
+    }
+
+    private var selectedLanguage: Binding<InterfaceLanguage> {
+        Binding(
+            get: { languageSettings.language.resolvedLanguage },
+            set: { languageSettings.language = $0 }
+        )
     }
 
     private var loginItemControl: some View {
@@ -619,27 +564,7 @@ struct SiloWellMenuContent: View {
     }
 
     private var panelBorder: Color {
-        appearanceSettings.menuMaterial.border(
-            for: menuColorScheme,
-            increaseContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        )
-    }
-
-    private func appearancePickerRow<PickerContent: View>(
-        _ titleKey: String,
-        @ViewBuilder picker: () -> PickerContent
-    ) -> some View {
-        HStack(spacing: 8) {
-            Text(SiloWellLocalization.text(titleKey, locale: languageSettings.locale))
-                .font(.system(.subheadline, design: .rounded))
-                .foregroundStyle(.primary)
-            Spacer(minLength: 4)
-            picker()
-                .fixedSize()
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 7)
-        .accessibilityElement(children: .contain)
+        Color(nsColor: .separatorColor)
     }
 
     private func compactPickerRow<PickerContent: View>(
@@ -677,13 +602,11 @@ struct SiloWellMenuContent: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text("SiloWell")
-                    .font(.system(.title3, design: .rounded, weight: .semibold))
-                    .foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: 2) {
+                EditorialBrandWordmark(fontSize: 22)
                 Text("Автоматическая сортировка загрузок")
-                    .font(.system(.caption, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(DownloadsEditorialPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -723,13 +646,14 @@ struct SiloWellMenuContent: View {
                 .accessibilityLabel("Состояние: \(status.title(locale: languageSettings.locale))")
                 .accessibilityAddTraits(.updatesFrequently)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(menuBackground.surface(for: menuColorScheme, palette: appearanceSettings.palette).opacity(0.42), in: RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(DownloadsEditorialPalette.cardPaper.opacity(0.94), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
-                .strokeBorder(panelBorder, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(DownloadsEditorialPalette.rule.opacity(0.65), lineWidth: 0.9)
         }
+        .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
         .accessibilityElement(children: .contain)
     }
 
@@ -747,13 +671,13 @@ struct SiloWellMenuContent: View {
                     }
                 )
             }
-            MenuActionButton(title: SiloWellLocalization.text("compact.settings", locale: languageSettings.locale), systemImage: "gearshape", accent: menuAccent) {
-                appState.showMenuSettings()
-            }
             if let context = appState.context {
                 MenuActionButton(title: SiloWellLocalization.text("compact.openDownloads", locale: languageSettings.locale), systemImage: "folder", accent: menuAccent) {
                     NSWorkspace.shared.open(context.downloadsDirectory)
                 }
+            }
+            MenuActionButton(title: SiloWellLocalization.text("compact.settings", locale: languageSettings.locale), systemImage: "gearshape", accent: menuAccent) {
+                appState.showMenuSettings()
             }
             Divider().padding(.vertical, 5)
             quitMenuAction
@@ -804,16 +728,27 @@ struct SiloWellMainWindowBackdrop: View {
     }
 }
 
+struct MainWindowWindowConfigurator: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { MainWindowConfigurationView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
 private struct MainWindowTransparencyConfigurator: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { MainWindowConfigurationView() }
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 enum SiloWellMainWindowPolicy {
+    static let contentSize = NSSize(width: 1120, height: 760)
+
     static func configure(_ window: NSWindow) {
         window.styleMask.insert(.fullSizeContentView)
         window.titlebarAppearsTransparent = true
-        window.toolbarStyle = .unified
+        window.toolbarStyle = .unifiedCompact
+        window.titleVisibility = .hidden
+        window.setContentSize(contentSize)
+        window.contentMinSize = contentSize
+        window.contentMaxSize = contentSize
         window.isOpaque = false
         window.backgroundColor = .clear
         window.contentView?.wantsLayer = true

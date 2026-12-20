@@ -36,6 +36,63 @@ final class LaunchSafetyTests: XCTestCase {
             arguments: ["SiloWell", "--downloads-test-mode=false"], bundleURL: bundle, info: [:]))
     }
 
+    func testUIDesignPreviewIsAvailableOnlyInMarkedSandboxReviewBuild() throws {
+        let project = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-ui-preview")
+        let bundle = project.appendingPathComponent("Tests/DownloadsSandbox/UIDesign/SiloWell.app")
+        let configuration = try SiloWellLaunchConfiguration.resolve(
+            arguments: ["SiloWell", "--downloads-test-mode", SiloWellLaunchConfiguration.uiDesignPreviewArgument],
+            bundleURL: bundle,
+            info: [SiloWellLaunchConfiguration.reviewKey: true]
+        )
+        XCTAssertTrue(configuration.isUIDesignPreview)
+        XCTAssertTrue(configuration.isIsolatedTest)
+        XCTAssertTrue(configuration.isReviewBuild)
+        XCTAssertEqual(configuration.projectRoot.path, project.path)
+
+        let realAppsConfiguration = try SiloWellLaunchConfiguration.resolve(
+            arguments: ["SiloWell", SiloWellLaunchConfiguration.realAppsInventoryReviewArgument,
+                        SiloWellLaunchConfiguration.uiDesignPreviewArgument],
+            bundleURL: bundle,
+            info: [SiloWellLaunchConfiguration.reviewKey: true]
+        )
+        XCTAssertTrue(realAppsConfiguration.isUIDesignPreview)
+        XCTAssertTrue(realAppsConfiguration.isAppsRealInventoryReview)
+        XCTAssertTrue(realAppsConfiguration.isIsolatedTest)
+        XCTAssertEqual(realAppsConfiguration.projectRoot.path, project.path)
+
+        XCTAssertThrowsError(try SiloWellLaunchConfiguration.resolve(
+            arguments: ["SiloWell", SiloWellLaunchConfiguration.uiDesignPreviewArgument],
+            bundleURL: bundle,
+            info: [SiloWellLaunchConfiguration.reviewKey: true]
+        ))
+        XCTAssertThrowsError(try SiloWellLaunchConfiguration.resolve(
+            arguments: ["SiloWell", SiloWellLaunchConfiguration.uiDesignPreviewArgument],
+            bundleURL: URL(fileURLWithPath: "/Applications/SiloWell.app"),
+            info: [:]
+        ))
+        XCTAssertThrowsError(try SiloWellLaunchConfiguration.resolve(
+            arguments: ["SiloWell", "--ui-design-preview=true"],
+            bundleURL: bundle,
+            info: [SiloWellLaunchConfiguration.reviewKey: true]
+        ))
+    }
+
+    func testUIDesignPreviewCanRunFromXcodeDebugOnlyWithExplicitTestIsolation() throws {
+        let home = try TestFixtureSupport.makeDirectory(for: self, prefix: "xcode-ui-preview-home")
+        let xcodeExecutable = URL(fileURLWithPath: "/SyntheticXcode/DerivedData/App/Build/Products/Debug/SiloWell")
+        let configuration = try SiloWellLaunchConfiguration.resolve(
+            arguments: ["SiloWell", "--downloads-test-mode", SiloWellLaunchConfiguration.uiDesignPreviewArgument],
+            bundleURL: xcodeExecutable,
+            info: [:],
+            homeDirectory: home
+        )
+
+        XCTAssertTrue(configuration.isUIDesignPreview)
+        XCTAssertTrue(configuration.isIsolatedTest)
+        XCTAssertFalse(configuration.isReviewBuild)
+        XCTAssertEqual(configuration.projectRoot, home.appendingPathComponent("Developer/SiloWell", isDirectory: true))
+    }
+
     func testReviewRuntimeUsesSameSandboxForDownloadsAppsAndEngineProcess() throws {
         let project = try TestFixtureSupport.makeDirectory(for: self, prefix: "launch-integrated")
         let bundle = project.appendingPathComponent("Tests/DownloadsSandbox/Review/SiloWell.app")

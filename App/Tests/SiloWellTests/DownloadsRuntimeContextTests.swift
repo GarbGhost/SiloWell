@@ -56,6 +56,82 @@ final class DownloadsRuntimeContextTests: XCTestCase {
         XCTAssertEqual(DownloadsRuntimeContext.bundledSorter(in: resources), sorter)
     }
 
+    func testIsolatedXcodeRunFallsBackToCompleteSourceTreeEngine() throws {
+        let home = try TestFixtureSupport.makeDirectory(for: self, prefix: "xcode-engine-fallback")
+        let project = home.appendingPathComponent("Developer/SiloWell", isDirectory: true)
+        let engine = project.appendingPathComponent("Engine", isDirectory: true)
+        let resources = home.appendingPathComponent("XcodeResources", isDirectory: true)
+        try FileManager.default.createDirectory(at: engine, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        for name in ["sort.py", "rename_journal.py", "safe_rename.py", "independent_history.py", "operation_lock.py",
+                     "metadata_reader.py", "download_origin.py", "filename_analyzer.py", "name_generator.py", "rename_policy.py"] {
+            try Data().write(to: engine.appendingPathComponent(name))
+        }
+        let configuration = try SiloWellLaunchConfiguration.resolve(
+            arguments: ["SiloWell", DownloadsRuntimeContext.testModeArgument],
+            // Metadata-only URL outside DownloadsSandbox, matching an Xcode executable.
+            // All resources and writable paths still belong to the synthetic home.
+            bundleURL: URL(fileURLWithPath: "/SyntheticXcode/DerivedData/Build/Products/Debug"),
+            info: [:],
+            homeDirectory: home
+        )
+
+        let context = try DownloadsRuntimeContext.launch(configuration: configuration, resourcesDirectory: resources)
+
+        XCTAssertTrue(context.isIsolatedTest)
+        XCTAssertFalse(configuration.isReviewBuild)
+        XCTAssertEqual(context.projectRoot, project.standardizedFileURL)
+        XCTAssertEqual(context.sorterScript, engine.appendingPathComponent("sort.py"))
+        XCTAssertEqual(context.downloadsDirectory, project.appendingPathComponent("Tests/DownloadsSandbox/Downloads"))
+    }
+
+    func testSourceTreeEngineFallbackRejectsSymlinkedEngineDirectory() throws {
+        let root = try TestFixtureSupport.makeDirectory(for: self, prefix: "xcode-engine-symlink")
+        let project = root.appendingPathComponent("Developer/SiloWell", isDirectory: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let target = root.appendingPathComponent("EngineTarget", isDirectory: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        for name in ["sort.py", "rename_journal.py", "safe_rename.py", "independent_history.py", "operation_lock.py",
+                     "metadata_reader.py", "download_origin.py", "filename_analyzer.py", "name_generator.py", "rename_policy.py"] {
+            try Data().write(to: target.appendingPathComponent(name))
+        }
+        try FileManager.default.createSymbolicLink(
+            at: project.appendingPathComponent("Engine", isDirectory: true),
+            withDestinationURL: target
+        )
+
+        XCTAssertNil(DownloadsRuntimeContext.sourceTreeSorter(in: project))
+    }
+
+    func testRegularLaunchNeverUsesSourceTreeEngineFallback() throws {
+        let home = try TestFixtureSupport.makeDirectory(for: self, prefix: "regular-no-source-engine-fallback")
+        let project = home.appendingPathComponent("Developer/SiloWell", isDirectory: true)
+        let engine = project.appendingPathComponent("Engine", isDirectory: true)
+        let resources = home.appendingPathComponent("EmptyAppResources", isDirectory: true)
+        try FileManager.default.createDirectory(at: engine, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        for name in ["sort.py", "rename_journal.py", "safe_rename.py", "independent_history.py", "operation_lock.py",
+                     "metadata_reader.py", "download_origin.py", "filename_analyzer.py", "name_generator.py", "rename_policy.py"] {
+            try Data().write(to: engine.appendingPathComponent(name))
+        }
+        let configuration = try SiloWellLaunchConfiguration.resolve(
+            arguments: ["SiloWell"],
+            // Do not let the fixture's sandbox ancestor implicitly select test mode.
+            bundleURL: URL(fileURLWithPath: "/SyntheticLaunchHome/Applications/SiloWell.app"),
+            info: [:],
+            homeDirectory: home
+        )
+
+        XCTAssertFalse(configuration.isIsolatedTest)
+        XCTAssertThrowsError(try DownloadsRuntimeContext.launch(
+            configuration: configuration,
+            resourcesDirectory: resources,
+            regularDataDirectory: home.appendingPathComponent("ApplicationSupport/SiloWell")
+        )) { error in
+            XCTAssertEqual(error.localizedDescription, DownloadsRuntimeContext.ContextError.engineUnavailable.localizedDescription)
+        }
+    }
+
     func testInstallableReviewAppIdentityAndResources() throws {
         let project = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

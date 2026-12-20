@@ -31,8 +31,14 @@ struct DownloadsRuntimeContext {
     ) throws -> DownloadsRuntimeContext {
         let configuration = try configuration ?? SiloWellLaunchConfiguration.resolve(
             arguments: arguments, bundleURL: Bundle.main.bundleURL, info: Bundle.main.infoDictionary ?? [:])
-        guard let resources = resourcesDirectory,
-              let script = bundledSorter(in: resources) else {
+        let bundledScript = resourcesDirectory.flatMap(bundledSorter(in:))
+        // Xcode's standalone Swift package executable does not embed the repository-level
+        // Engine directory. Permit a source-tree fallback only in explicitly isolated mode;
+        // installed and ordinary launches must always use the Engine bundled in the app.
+        let sourceTreeScript = configuration.isIsolatedTest
+            ? sourceTreeSorter(in: configuration.projectRoot)
+            : nil
+        guard let script = bundledScript ?? sourceTreeScript else {
             throw ContextError.engineUnavailable
         }
         if configuration.isIsolatedTest {
@@ -48,18 +54,43 @@ struct DownloadsRuntimeContext {
     static func bundledSorter(in resourcesDirectory: URL) -> URL? {
         let engine = resourcesDirectory.appendingPathComponent("Engine", isDirectory: true)
         let script = engine.appendingPathComponent("sort.py")
-        let requiredScripts = [
-            "sort.py", "rename_journal.py", "safe_rename.py", "independent_history.py", "operation_lock.py",
-            "metadata_reader.py", "download_origin.py", "filename_analyzer.py",
-            "name_generator.py", "rename_policy.py"
-        ]
-        guard requiredScripts.allSatisfy({
+        guard requiredEngineScripts.allSatisfy({
             FileManager.default.isReadableFile(atPath: engine.appendingPathComponent($0).path)
         }) else {
             return nil
         }
         return script
     }
+
+    static func sourceTreeSorter(in projectRoot: URL) -> URL? {
+        let project = projectRoot.standardizedFileURL
+        guard project.resolvingSymlinksInPath().standardizedFileURL == project else { return nil }
+        var projectInfo = stat()
+        guard lstat(project.path, &projectInfo) == 0,
+              (projectInfo.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR) else { return nil }
+
+        let engine = project.appendingPathComponent("Engine", isDirectory: true)
+        guard engine.resolvingSymlinksInPath().standardizedFileURL == engine else { return nil }
+        var engineInfo = stat()
+        guard lstat(engine.path, &engineInfo) == 0,
+              (engineInfo.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR) else { return nil }
+
+        for name in requiredEngineScripts {
+            let script = engine.appendingPathComponent(name)
+            guard script.resolvingSymlinksInPath().standardizedFileURL == script else { return nil }
+            var fileInfo = stat()
+            guard lstat(script.path, &fileInfo) == 0,
+                  (fileInfo.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
+                  FileManager.default.isReadableFile(atPath: script.path) else { return nil }
+        }
+        return engine.appendingPathComponent("sort.py")
+    }
+
+    private static let requiredEngineScripts = [
+        "sort.py", "rename_journal.py", "safe_rename.py", "independent_history.py", "operation_lock.py",
+        "metadata_reader.py", "download_origin.py", "filename_analyzer.py",
+        "name_generator.py", "rename_policy.py"
+    ]
 
     static func regular(
         projectRoot: URL,

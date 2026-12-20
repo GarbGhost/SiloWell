@@ -16,6 +16,15 @@ enum SiloWellBranding {
     }
 
     static func statusItemImage() -> NSImage? {
-        image(size: menuBarIconSize)
+        guard let source = image(size: menuBarIconSize) else { return nil }
+        let targetSize = menuBarIconSize
+        let rounded = NSImage(size: targetSize, flipped: false) { rect in
+            let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 4.2, yRadius: 4.2)
+            path.addClip()
+            source.draw(in: rect)
+            return true
+        }
+        rounded.isTemplate = false
+        return rounded
     }
 }

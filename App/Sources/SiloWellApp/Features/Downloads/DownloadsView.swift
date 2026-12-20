@@ -556,6 +556,11 @@ final class SandboxWatcher: ObservableObject {
                     }
                 } else {
                     self.lastSortResult = text.isEmpty ? "Файл обработан." : text
+                    SortNotifications.postFileSorted(
+                        fileName: filename,
+                        summary: text,
+                        isTestMode: !self.realDownloadsMode
+                    )
                 }
                 // Drain other downloads, including a replacement at the same path.
                 if self.isMonitoring && self.automaticSortingEnabled { self.checkCandidates() }
@@ -661,6 +666,20 @@ struct DownloadsCategory: Decodable, Identifiable {
     let name: String
 
     var id: String { name }
+
+    var extensionSummary: String {
+        switch name {
+        case "Документы": "pdf · docx · xlsx · txt"
+        case "Изображения": "png · jpg · webp · svg · heic"
+        case "Видео": "mp4 · mov · mkv · webm"
+        case "Аудио": "mp3 · wav · flac · m4a"
+        case "Архивы": "zip · rar · 7z · tar.gz"
+        case "Программы": "dmg · pkg · app"
+        case "Торренты": "torrent"
+        case "Код": "swift · ts · json · py · sh"
+        default: "Другие расширения"
+        }
+    }
 
     static let managed: [DownloadsCategory] = {
         guard let url = Bundle.module.url(forResource: "managed_categories", withExtension: "json"),
@@ -980,9 +999,10 @@ private struct IndependentHistoryCard: View {
 struct DownloadsView: View {
     @Environment(\.openWindow) private var openWindow
     let context: DownloadsRuntimeContext
+    private let usesScreenshotLayout: Bool
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @EnvironmentObject private var appearanceSettings: AppearanceSettings
     @State private var categoryStatistics: [String: DownloadsCategoryFileStatistics] = [:]
     @State private var isRefreshingCategoryStatistics = false
     @State private var categoryStatisticsRefreshID = UUID()
@@ -1008,10 +1028,23 @@ struct DownloadsView: View {
     @State private var operationInProgress = false
     @State private var categoryPulse: CategoryPulse?
     @State private var categoryPulseArrived = false
+    @State private var editorialSearchText = ""
+    @State private var editorialCategoryFilter: String? = nil
+    @State private var editorialDownloadsTab: EditorialDownloadsTab = .files
     @State private var showingClearHistoryConfirmation = false
     @State private var historyOrder: SortHistoryOrder = .newestFirst
+    @State private var screenshotShowsDuplicates = false
+    @State private var screenshotSortButtonHovered = false
+    @State private var screenshotAutomaticSortingHovered = false
+    @StateObject private var existingDownloadsModel: ExistingDownloadsModel
 
-    private let categories = DownloadsCategory.managed
+    private var categories: [DownloadsCategory] {
+        guard usesScreenshotLayout else { return DownloadsCategory.managed }
+        let order = ["Программы", "Документы", "Изображения", "Код", "Архивы", "Видео", "Аудио", "Торренты", "Остальное"]
+        return DownloadsCategory.managed.sorted { lhs, rhs in
+            (order.firstIndex(of: lhs.name) ?? order.endIndex) < (order.firstIndex(of: rhs.name) ?? order.endIndex)
+        }
+    }
     private var sortHistorySource: SortHistorySource {
         DownloadsPrimarySection.sortHistorySource(isTestMode: context.isIsolatedTest)
     }
@@ -1019,14 +1052,18 @@ struct DownloadsView: View {
     @ObservedObject private var sandboxWatcher: SandboxWatcher
     @ObservedObject private var liveDownloadsWatcher: SandboxWatcher
 
-    init(context: DownloadsRuntimeContext, appState: DownloadsApplicationState) {
+    init(context: DownloadsRuntimeContext, appState: DownloadsApplicationState, usesScreenshotLayout: Bool = false) {
         self.context = context
+        self.usesScreenshotLayout = usesScreenshotLayout
         guard let sandboxWatcher = appState.sandboxWatcher,
               let liveDownloadsWatcher = appState.liveDownloadsWatcher else {
             preconditionFailure("A valid app state must provide Downloads watchers")
         }
         _sandboxWatcher = ObservedObject(wrappedValue: sandboxWatcher)
         _liveDownloadsWatcher = ObservedObject(wrappedValue: liveDownloadsWatcher)
+        _existingDownloadsModel = StateObject(
+            wrappedValue: ExistingDownloadsModel(client: SortEngineClient(context: context))
+        )
     }
 
     static func engineContext(for context: DownloadsRuntimeContext, realMode: Bool) -> DownloadsRuntimeContext? {
@@ -1045,60 +1082,68 @@ struct DownloadsView: View {
         let bodySignpost = OSSignpostID(log: DownloadsUISignposts.log)
         os_signpost(.begin, log: DownloadsUISignposts.log, name: "Downloads body", signpostID: bodySignpost)
         defer { os_signpost(.end, log: DownloadsUISignposts.log, name: "Downloads body", signpostID: bodySignpost) }
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
-                if context.isIsolatedTest { testModeBanner }
-                overviewHeader
-                ForEach(DownloadsPrimarySection.allCases, id: \.self) { section in
-                    switch section {
-                    case .automation:
-                        automationCard
-                    case .categories:
-                        categoriesSection
-                    case .duplicates:
-                        duplicatesSection
-                    case .history:
-                        if DownloadsPrimarySection.historyContent(isTestMode: context.isIsolatedTest) == .independentUndoRedo {
-                            independentUndoRedoSection
+        return Group {
+            if usesScreenshotLayout {
+                editorialDownloadsPage
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 20) {
+                    if context.isIsolatedTest { testModeBanner }
+                    overviewHeader
+                    ForEach(DownloadsPrimarySection.allCases, id: \.self) { section in
+                        switch section {
+                        case .automation:
+                            automationCard
+                        case .categories:
+                            categoriesSection
+                        case .duplicates:
+                            duplicatesSection
+                        case .history:
+                            if DownloadsPrimarySection.historyContent(isTestMode: context.isIsolatedTest) == .independentUndoRedo {
+                                independentUndoRedoSection
+                            }
+                            historySection(
+                                title: "История сортировки",
+                                entries: sortHistorySource == .sandbox ? sandboxSortHistory : liveSortHistory,
+                                fileSizes: sortHistorySource == .sandbox ? sandboxSortHistorySizes : liveSortHistorySizes,
+                                realMode: sortHistorySource == .live
+                            )
                         }
-                        historySection(
-                            title: "История сортировки",
-                            entries: sortHistorySource == .sandbox ? sandboxSortHistory : liveSortHistory,
-                            fileSizes: sortHistorySource == .sandbox ? sandboxSortHistorySizes : liveSortHistorySizes,
-                            realMode: sortHistorySource == .live
-                        )
                     }
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 18)
+                    .frame(maxWidth: 900, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                 }
-
-                testToolsSection
-                diagnosticsSection
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 18)
-            .frame(maxWidth: 900, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
         .background(Color.clear)
-        .navigationTitle("Downloads")
+        .navigationTitle(usesScreenshotLayout ? "" : "Downloads")
         .modifier(ExistingDownloadsOffer(watcher: activeWatcher))
         .onReceive(NotificationCenter.default.publisher(for: .existingDownloadsFinished)) { _ in
             refreshCategoryStatistics()
             refreshHistory(realMode: !context.isIsolatedTest)
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    refreshCategoryStatistics()
-                    duplicateGroups = []
-                    duplicateScanSummary = nil
-                    refreshHistory(realMode: context.isIsolatedTest ? false : true)
-                } label: {
-                    Label("Обновить", systemImage: "arrow.clockwise")
+            if !usesScreenshotLayout {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        refreshCategoryStatistics()
+                        duplicateGroups = []
+                        duplicateScanSummary = nil
+                        refreshHistory(realMode: context.isIsolatedTest ? false : true)
+                    } label: {
+                        Label("Обновить", systemImage: "arrow.clockwise")
+                    }
+                    .help("Обновить список и историю")
                 }
-                .help("Обновить список и историю")
             }
         }
         .onAppear {
+            if usesScreenshotLayout {
+                Task { await existingDownloadsModel.refresh() }
+            }
             refreshCategoryStatistics()
             if context.isIsolatedTest {
                 if sandboxWatcher.automaticSortingEnabled { sandboxWatcher.start() }
@@ -1144,6 +1189,635 @@ struct DownloadsView: View {
         }
     }
 
+    private var editorialDownloadsPage: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            editorialMasthead
+                .padding(.bottom, 16)
+            HStack(alignment: .top, spacing: 20) {
+                editorialFileList
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                editorialDestinations
+                    .frame(width: 248, alignment: .topLeading)
+            }
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+        }
+        .padding(.horizontal, 26)
+        .padding(.top, 2)
+        .padding(.bottom, 18)
+        .foregroundStyle(DownloadsEditorialPalette.ink)
+        .background(Color.clear)
+        .accessibilityIdentifier("downloads.editorial.page")
+    }
+
+    private var editorialMasthead: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            EditorialBrandWordmark(
+                fontSize: 44,
+                text: SiloWellLocalization.text("downloads.editorial.titleLine1", locale: locale)
+            )
+            EditorialSectionSubtitle(
+                text: SiloWellLocalization.text("downloads.editorial.titleLine2", locale: locale),
+                symbol: "arrow.down.circle.fill",
+                color: DownloadsEditorialPalette.coral,
+                useAnimatedFolder: true
+            )
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 14)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("downloads.editorial.masthead")
+    }
+
+    private var filteredEditorialFiles: [ExistingDownload] {
+        let query = editorialSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return existingDownloadsModel.files.filter { file in
+            if let filter = editorialCategoryFilter, file.category != filter { return false }
+            if !query.isEmpty {
+                return file.name.lowercased().contains(query)
+                    || SiloWellLocalization.categoryName(for: file.category, locale: locale).lowercased().contains(query)
+            }
+            return true
+        }
+    }
+
+    private func editorialFileCountText(_ count: Int) -> String {
+        let isRussian = locale.language.languageCode?.identifier == "ru"
+        if isRussian {
+            let mod100 = count % 100
+            let mod10 = count % 10
+            let noun: String
+            if mod100 >= 11 && mod100 <= 14 { noun = "файлов" }
+            else if mod10 == 1 { noun = "файл" }
+            else if mod10 >= 2 && mod10 <= 4 { noun = "файла" }
+            else { noun = "файлов" }
+            return "\(count) \(noun)"
+        }
+        return count == 1 ? "1 file" : "\(count) files"
+    }
+
+    private var editorialFileList: some View {
+        let allFiles = existingDownloadsModel.files
+        let totalSize = allFiles.reduce(Int64(0)) { $0 + $1.size }
+        let displayedFiles = filteredEditorialFiles
+        let countsByCategory = Dictionary(grouping: allFiles, by: { $0.category }).mapValues { $0.count }
+        let activeFilterCategories = categories.filter { (countsByCategory[$0.name] ?? 0) > 0 }
+        let historySource = DownloadsPrimarySection.sortHistorySource(isTestMode: context.isIsolatedTest)
+        let historyEntries = historySource == .sandbox ? sandboxSortHistory : liveSortHistory
+        let historySizes = historySource == .sandbox ? sandboxSortHistorySizes : liveSortHistorySizes
+        let duplicateFileCount = duplicateGroups.reduce(0) { $0 + $1.files.count }
+        let isRussian = locale.language.languageCode?.identifier == "ru"
+
+        return VStack(alignment: .leading, spacing: 11) {
+            // Compact tabs + Auto-sort toggle
+            HStack(alignment: .center, spacing: 6) {
+                editorialTabPill(
+                    title: isRussian ? "Файлы" : "Files",
+                    count: allFiles.count,
+                    isSelected: editorialDownloadsTab == .files
+                ) { editorialDownloadsTab = .files }
+                editorialTabPill(
+                    title: isRussian ? "История" : "History",
+                    count: historyEntries.count,
+                    isSelected: editorialDownloadsTab == .history
+                ) {
+                    editorialDownloadsTab = .history
+                    refreshHistory(realMode: !context.isIsolatedTest)
+                }
+                editorialTabPill(
+                    title: isRussian ? "Дубликаты" : "Duplicates",
+                    count: duplicateFileCount,
+                    isSelected: editorialDownloadsTab == .duplicates
+                ) { editorialDownloadsTab = .duplicates }
+
+                Spacer(minLength: 4)
+                Toggle(isOn: Binding(
+                    get: { activeWatcher.automaticSortingEnabled },
+                    set: { setAutomaticSorting($0) }
+                )) {
+                    Text(SiloWellLocalization.text("downloads.preview.automaticSorting", locale: locale))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                }
+                .toggleStyle(.switch)
+                .tint(DownloadsEditorialPalette.cobalt)
+                .fixedSize()
+                .disabled(activeWatcher.automaticSortingSafetyIssueKey != nil)
+                .accessibilityIdentifier("downloads.editorial.automaticSorting")
+            }
+
+            if editorialDownloadsTab == .history {
+                editorialHistoryContent(entries: historyEntries, fileSizes: historySizes, realMode: !context.isIsolatedTest)
+            } else if editorialDownloadsTab == .duplicates {
+                editorialDuplicatesContent
+            } else {
+                Text("\(editorialFileCountText(allFiles.count)) · \(SiloWellLocalization.bytes(totalSize, locale: locale))")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(DownloadsEditorialPalette.muted)
+                    .monospacedDigit()
+
+            // Minimal search bar
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(DownloadsEditorialPalette.muted)
+                TextField(
+                    locale.language.languageCode?.identifier == "ru" ? "Поиск файлов…" : "Search files…",
+                    text: $editorialSearchText
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+                .foregroundStyle(DownloadsEditorialPalette.ink)
+                if !editorialSearchText.isEmpty {
+                    Button { editorialSearchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(DownloadsEditorialPalette.muted)
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.15, pressScale: 0.85, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 6))
+                }
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 34)
+            .background(DownloadsEditorialPalette.cardPaper.opacity(0.88), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.75), lineWidth: 0.9))
+
+            // Quick-filter category chips for effortless sorting at scale
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    editorialFilterChip(
+                        title: locale.language.languageCode?.identifier == "ru" ? "Все" : "All",
+                        count: allFiles.count,
+                        isSelected: editorialCategoryFilter == nil
+                    ) {
+                        editorialCategoryFilter = nil
+                    }
+                    ForEach(activeFilterCategories) { category in
+                        editorialFilterChip(
+                            title: SiloWellLocalization.categoryName(for: category.name, locale: locale),
+                            count: countsByCategory[category.name] ?? 0,
+                            isSelected: editorialCategoryFilter == category.name
+                        ) {
+                            editorialCategoryFilter = (editorialCategoryFilter == category.name) ? nil : category.name
+                        }
+                    }
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 6)
+            }
+            .padding(.horizontal, -6)
+            .padding(.vertical, -4)
+
+            if existingDownloadsModel.isBusy && allFiles.isEmpty {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if displayedFiles.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(SiloWellLocalization.text("downloads.editorial.emptyTitle", locale: locale))
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(SiloWellLocalization.text("downloads.editorial.emptyHint", locale: locale))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(displayedFiles) { file in
+                            editorialFileRow(file)
+                        }
+                    }
+                    .padding(.bottom, 28)
+                }
+                .mask {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0.0),
+                            .init(color: .black, location: 0.86),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+                .accessibilityIdentifier("downloads.editorial.fileRows")
+            }
+
+            if let error = existingDownloadsModel.error {
+                Label(SiloWellLocalization.message(error, locale: locale), systemImage: "exclamationmark.triangle")
+                    .font(.system(size: 10))
+                    .foregroundStyle(DownloadsEditorialPalette.coral)
+                    .lineLimit(2)
+                    .help(error)
+            }
+            } // end files tab
+        }
+        .padding(.trailing, 2)
+    }
+
+    private func editorialTabPill(title: String, count: Int, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title)
+                    .fontWeight(isSelected ? .bold : .medium)
+                if count > 0 {
+                    Text("· \(count)")
+                        .monospacedDigit()
+                        .opacity(isSelected ? 0.88 : 0.68)
+                }
+            }
+            .font(.system(size: 12))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .foregroundStyle(isSelected ? Color.white : DownloadsEditorialPalette.ink)
+            .background(
+                isSelected ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.cardPaper.opacity(0.88),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(isSelected ? Color.clear : DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 0.9)
+            )
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.94, hoverOffsetY: -1, tiltDegrees: 0.4, focusCornerRadius: 8))
+    }
+
+    private func editorialHistoryContent(entries: [SortHistoryItem], fileSizes: [String: Int64], realMode: Bool) -> some View {
+        let isRussian = locale.language.languageCode?.identifier == "ru"
+        let sorted = sortedHistoryEntries(entries, fileSizes: fileSizes)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(isRussian ? "Сортировка и переименование" : "Sort & rename history")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(DownloadsEditorialPalette.muted)
+                Spacer()
+                sortHistoryPresetMenu
+                Button { refreshHistory(realMode: realMode) } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                        .frame(width: 28, height: 28)
+                        .background(DownloadsEditorialPalette.cardPaper.opacity(0.92), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 0.9))
+                }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.08, pressScale: 0.88, hoverOffsetY: -1, tiltDegrees: 6, focusCornerRadius: 7))
+                .disabled(operationInProgress)
+            }
+
+            if sorted.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(isRussian ? "История пока пуста" : "No history yet")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(isRussian ? "Здесь появятся отсортированные и переименованные файлы с возможностью отката." : "Sorted and renamed files will appear here with undo controls.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(DownloadsEditorialPalette.cardPaper.opacity(0.85), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.55), lineWidth: 0.8))
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        historyEntries(entries: sorted, fileSizes: fileSizes, realMode: realMode)
+                    }
+                    .padding(.bottom, 28)
+                    .padding(.horizontal, 2)
+                }
+                .mask {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0.0),
+                            .init(color: .black, location: 0.86),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+            }
+        }
+    }
+
+    private var editorialDuplicatesContent: some View {
+        let isRussian = locale.language.languageCode?.identifier == "ru"
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isRussian ? "Поиск совпадающих файлов" : "Matching file scan")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                    Text(isRussian ? "Только чтение · ничего не удаляет и не перемещает" : "Read-only · never deletes or moves files")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                }
+                Spacer()
+                Button { scanForDuplicates() } label: {
+                    HStack(spacing: 6) {
+                        if isScanningForDuplicates {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "doc.on.doc.magnifyingglass")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        Text(isRussian ? "Проверить" : "Scan")
+                            .font(.system(size: 12.5, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 13)
+                    .frame(height: 32)
+                    .background(DownloadsEditorialPalette.cobalt, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.94, hoverOffsetY: -1.5, tiltDegrees: 0.5, focusCornerRadius: 8))
+                .disabled(isScanningForDuplicates)
+            }
+
+            if let duplicateScanSummary {
+                Text(SiloWellLocalization.message(duplicateScanSummary, locale: locale))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(DownloadsEditorialPalette.muted)
+            }
+
+            if duplicateGroups.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(isRussian ? "Дубликаты не найдены" : "No duplicates found")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(isRussian ? "Нажмите «Проверить», чтобы безопасно сравнить содержимое файлов." : "Click Scan to safely compare file contents.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(DownloadsEditorialPalette.cardPaper.opacity(0.85), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.55), lineWidth: 0.8))
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 9) {
+                        ForEach(Array(duplicateGroups.enumerated()), id: \.element.id) { index, group in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(String(format: SiloWellLocalization.text("duplicates.group", locale: locale), locale: locale, index + 1, SiloWellLocalization.bytes(group.size, locale: locale)))
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundStyle(DownloadsEditorialPalette.ink)
+                                ForEach(group.files, id: \.self) { file in
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(file.lastPathComponent)
+                                            .font(.system(size: 12, weight: .medium))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Text(file.deletingLastPathComponent().path)
+                                            .font(.system(size: 10, design: .monospaced))
+                                            .foregroundStyle(DownloadsEditorialPalette.muted)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                            .textSelection(.enabled)
+                                    }
+                                }
+                            }
+                            .padding(11)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(DownloadsEditorialPalette.cardPaper.opacity(0.95), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.65), lineWidth: 0.9))
+                        }
+                    }
+                    .padding(.bottom, 28)
+                }
+            }
+        }
+    }
+
+    private func editorialFilterChip(title: String, count: Int, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title)
+                    .fontWeight(isSelected ? .semibold : .medium)
+                Text("· \(count)")
+                    .monospacedDigit()
+                    .opacity(isSelected ? 0.88 : 0.72)
+            }
+            .font(.system(size: 11.5))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .foregroundStyle(isSelected ? Color.white : DownloadsEditorialPalette.ink)
+            .background(
+                isSelected ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.cardPaper.opacity(0.82),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(isSelected ? Color.clear : DownloadsEditorialPalette.rule.opacity(0.75), lineWidth: 0.8)
+            )
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.045, pressScale: 0.93, hoverOffsetY: -1.5, tiltDegrees: 0.8, focusCornerRadius: 14))
+    }
+
+    private func editorialFileRow(_ file: ExistingDownload) -> some View {
+        let selected = existingDownloadsModel.selected.contains(file.id)
+        let finished = existingDownloadsModel.finished.contains(file.id)
+        let iconURL = context.downloadsDirectory.appendingPathComponent(file.name)
+        return HStack(spacing: 11) {
+            Button {
+                if selected { existingDownloadsModel.selected.remove(file.id) }
+                else if !finished { existingDownloadsModel.selected.insert(file.id) }
+            } label: {
+                Image(systemName: selected ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(selected ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.muted.opacity(0.75))
+                    .frame(width: 18)
+            }
+            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.16, pressScale: 0.84, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 5))
+            .disabled(finished || existingDownloadsModel.isBusy)
+            .accessibilityLabel(String(
+                format: SiloWellLocalization.text(
+                    selected ? "downloads.editorial.selection.remove" : "downloads.editorial.selection.add",
+                    locale: locale
+                ),
+                locale: locale,
+                file.name
+            ))
+
+            Image(nsImage: NSWorkspace.shared.icon(forFile: iconURL.path))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 26, height: 26)
+                .accessibilityHidden(true)
+
+            Text(file.name)
+                .font(.system(size: 12.5, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(file.name)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Text(SiloWellLocalization.bytes(file.size, locale: locale))
+                .font(.system(size: 11.5))
+                .monospacedDigit()
+                .foregroundStyle(DownloadsEditorialPalette.muted)
+                .lineLimit(1)
+
+            HStack(spacing: 4) {
+                Text(SiloWellLocalization.categoryName(for: file.category, locale: locale))
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                if file.conflict {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(DownloadsEditorialPalette.coral)
+                        .help(SiloWellLocalization.text("existing.conflict", locale: locale))
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(DownloadsEditorialPalette.cardPaper.opacity(0.75), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 0.8))
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 46)
+        .background(selected ? DownloadsEditorialPalette.paleBlue.opacity(0.68) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(alignment: .bottom) { Rectangle().fill(DownloadsEditorialPalette.rule.opacity(0.45)).frame(height: 0.7) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("downloads.editorial.fileRow.\(file.id)")
+    }
+
+    private var editorialDestinations: some View {
+        let countsByCategory = Dictionary(grouping: existingDownloadsModel.files, by: { $0.category }).mapValues { $0.count }
+        let selectedCategory = existingDownloadsModel.files
+            .first(where: { existingDownloadsModel.selected.contains($0.id) })?.category
+
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(SiloWellLocalization.text("downloads.editorial.destinationsTitle", locale: locale))
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 6)
+
+            ForEach(categories) { category in
+                let count = countsByCategory[category.name] ?? 0
+                let isHighlighted = editorialCategoryFilter == category.name || (editorialCategoryFilter == nil && selectedCategory == category.name)
+                let isEnabled = count > 0 || DownloadsCategoryStatistics.existingDirectory(root: context.downloadsDirectory, category: category) != nil
+                Button {
+                    if count > 0 {
+                        editorialCategoryFilter = (editorialCategoryFilter == category.name) ? nil : category.name
+                    } else {
+                        openCategory(category)
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: category.symbol)
+                            .font(.system(size: 13, weight: .medium))
+                            .frame(width: 17)
+                        Text(SiloWellLocalization.categoryName(for: category.name, locale: locale))
+                            .font(.system(size: 12.5, weight: isHighlighted ? .bold : .medium))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("\(count)")
+                            .font(.system(size: 12, weight: isHighlighted ? .bold : .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.white.opacity(count > 0 ? 0.96 : 0.62))
+                    }
+                    .padding(.horizontal, 9)
+                    .frame(height: 33)
+                    .background(
+                        isHighlighted ? Color.white.opacity(0.22) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.025, pressScale: 0.955, hoverOffsetY: -1, tiltDegrees: 0.3, focusCornerRadius: 8))
+                .foregroundStyle(Color.white.opacity(isEnabled ? 0.98 : 0.62))
+                .accessibilityIdentifier("downloads.editorial.destination.\(category.id)")
+            }
+
+            Spacer(minLength: 10)
+
+            Button {
+                if existingDownloadsModel.canSort {
+                    Task {
+                        await existingDownloadsModel.sortSelected()
+                        await existingDownloadsModel.refresh()
+                        refreshCategoryStatistics()
+                        refreshHistory(realMode: !context.isIsolatedTest)
+                    }
+                } else {
+                    openWindow(id: "existing-downloads")
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    Text(SiloWellLocalization.text("downloads.editorial.organize", locale: locale))
+                        .font(.system(size: 14, weight: .bold))
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 14, weight: .semibold))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color.white.opacity(existingDownloadsModel.isBusy || activeWatcher.automaticSortingSafetyIssueKey != nil ? 0.85 : 1.0))
+                .frame(height: 44)
+                .background(
+                    existingDownloadsModel.isBusy || activeWatcher.automaticSortingSafetyIssueKey != nil
+                        ? Color(red: 0.14, green: 0.22, blue: 0.54)
+                        : DownloadsEditorialPalette.cobalt,
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                )
+            }
+            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.035, pressScale: 0.94, hoverOffsetY: -2, tiltDegrees: 0.6, focusCornerRadius: 9))
+            .disabled(existingDownloadsModel.isBusy || activeWatcher.automaticSortingSafetyIssueKey != nil)
+            .accessibilityHint(SiloWellLocalization.text(context.isIsolatedTest ? "downloads.preview.sandboxSortHint" : "downloads.preview.sortHint", locale: locale))
+            .accessibilityIdentifier("downloads.editorial.organize")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background {
+            GeometryReader { geo in
+                ZStack {
+                    if let texture = Bundle.module
+                        .url(forResource: "CoralPaperTexture", withExtension: "png")
+                        .flatMap(NSImage.init(contentsOf:)) {
+                        Image(nsImage: texture)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geo.size.width, height: geo.size.height)
+                    } else {
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.941, green: 0.322, blue: 0.220),
+                                Color(red: 0.882, green: 0.263, blue: 0.165)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color(red: 0.72, green: 0.18, blue: 0.10).opacity(0.45), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.12), radius: 6, x: 0, y: 2.5)
+        .accessibilityIdentifier("downloads.editorial.destinations")
+    }
+
+    private func setAutomaticSorting(_ enabled: Bool) {
+        guard !enabled || activeWatcher.automaticSortingSafetyIssueKey == nil else { return }
+        activeWatcher.automaticSortingEnabled = enabled
+        if enabled { activeWatcher.start() } else { activeWatcher.stop() }
+    }
+
+    private struct ParallelogramShape: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                path.move(to: CGPoint(x: rect.width * 0.12, y: 0))
+                path.addLine(to: CGPoint(x: rect.width, y: 0))
+                path.addLine(to: CGPoint(x: rect.width * 0.88, y: rect.height))
+                path.addLine(to: CGPoint(x: 0, y: rect.height))
+                path.closeSubpath()
+            }
+        }
+    }
+
     private var testModeBanner: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "checkmark.shield.fill")
@@ -1178,7 +1852,7 @@ struct DownloadsView: View {
                 Text(context.isIsolatedTest ? "Загрузки в песочнице" : "Ваши загрузки")
                     .font(.system(.largeTitle, design: .rounded).weight(.semibold))
                 Circle()
-                    .fill(appearanceSettings.palette.secondary)
+                    .fill(ScreenshotDesignPalette.accent)
                     .frame(width: 8, height: 8)
                     .accessibilityHidden(true)
             }
@@ -1189,6 +1863,296 @@ struct DownloadsView: View {
                 .accessibilityAddTraits(.updatesFrequently)
         }
         .padding(.top, 2)
+    }
+
+    private var screenshotOverview: some View {
+        let totalFiles = categoryStatistics.values.reduce(0) { $0 + $1.fileCount }
+        let totalBytes = categoryStatistics.values.reduce(Int64(0)) { $0 + $1.totalBytes }
+        return VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 16) {
+                Image(systemName: "arrow.down.to.line")
+                    .font(.system(size: 23, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .background(
+                        LinearGradient(
+                            colors: [ScreenshotDesignPalette.navigationTint(for: .downloads), ScreenshotDesignPalette.accent],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    )
+                    .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(.white.opacity(0.22), lineWidth: 1))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(SiloWellLocalization.text("downloads.preview.folderTitle", locale: locale))
+                        .font(.system(.title2, design: .rounded, weight: .semibold))
+                    Label(screenshotDownloadsPath, systemImage: "folder")
+                        .font(.system(.subheadline, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(context.downloadsDirectory.path)
+                        .accessibilityIdentifier("downloads.design.folderPath")
+                }
+
+                Spacer(minLength: 16)
+
+                HStack(spacing: 10) {
+                    screenshotMetric("doc", value: SiloWellLocalization.fileCount(totalFiles, locale: locale))
+                    screenshotMetric("externaldrive", value: SiloWellLocalization.bytes(totalBytes, locale: locale))
+                }
+            }
+
+            Rectangle()
+                .fill(ScreenshotDesignPalette.border(colorScheme))
+                .frame(height: 1)
+                .accessibilityHidden(true)
+
+            ViewThatFits(in: .horizontal) {
+                screenshotOverviewActions
+                VStack(alignment: .leading, spacing: 10) {
+                    screenshotSortExistingButton
+                    screenshotAutomaticSortingButton
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ScreenshotDesignPalette.surface(colorScheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(ScreenshotDesignPalette.navigationPanelBorder(colorScheme), lineWidth: 1.25)
+        }
+        .accessibilityIdentifier("downloads.design.overview")
+    }
+
+    private var screenshotDownloadsPath: String {
+        guard context.isIsolatedTest else { return "~/Downloads" }
+        let projectPath = context.projectRoot.standardizedFileURL.path
+        let downloadsPath = context.downloadsDirectory.standardizedFileURL.path
+        guard downloadsPath.hasPrefix(projectPath + "/") else {
+            return context.downloadsDirectory.lastPathComponent
+        }
+        return String(downloadsPath.dropFirst(projectPath.count + 1))
+    }
+
+    private func screenshotMetric(_ symbol: String, value: String) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(ScreenshotDesignPalette.accent)
+                .accessibilityHidden(true)
+            Text(value)
+                .font(.system(.subheadline, design: .monospaced, weight: .medium))
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .padding(.horizontal, 13)
+        .frame(height: 42)
+        .background(ScreenshotDesignPalette.raised(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(ScreenshotDesignPalette.border(colorScheme), lineWidth: 1))
+    }
+
+    private var screenshotOverviewActions: some View {
+        HStack(spacing: 12) {
+            screenshotSortExistingButton
+            Spacer(minLength: 12)
+            screenshotAutomaticSortingButton
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var screenshotSortExistingButton: some View {
+        Button {
+            openWindow(id: "existing-downloads")
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "folder.badge.gearshape")
+                    .font(.system(size: 11, weight: .bold))
+                    .frame(width: 25, height: 25)
+                    .accessibilityHidden(true)
+                Text(SiloWellLocalization.text("downloads.preview.sortExisting", locale: locale))
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 35)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(DownloadsPrimaryActionButtonStyle(isHovered: screenshotSortButtonHovered, reduceMotion: reduceMotion))
+        .onHover { screenshotSortButtonHovered = $0 }
+        .disabled(operationInProgress || activeWatcher.automaticSortingSafetyIssueKey != nil)
+        .accessibilityHint(SiloWellLocalization.text(context.isIsolatedTest
+            ? "downloads.preview.sandboxSortHint" : "downloads.preview.sortHint", locale: locale))
+        .accessibilityIdentifier("downloads.sort.existing")
+    }
+
+    private var screenshotAutomaticSortingButton: some View {
+        let isEnabled = activeWatcher.automaticSortingEnabled
+        let isBlocked = activeWatcher.automaticSortingSafetyIssueKey != nil
+        let statusKey = isBlocked
+            ? "downloads.preview.sorting.blocked"
+            : isEnabled ? "downloads.preview.sorting.active" : "downloads.preview.sorting.inactive"
+        let tint: Color = isBlocked ? .orange : isEnabled ? .green : .secondary
+
+        return Button {
+            setAutomaticSorting(!isEnabled)
+        } label: {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(tint)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                Text(SiloWellLocalization.text(statusKey, locale: locale))
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .frame(height: 35)
+            .background(ScreenshotDesignPalette.raised(colorScheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(ScreenshotDesignPalette.navigationPanelBorder(colorScheme), lineWidth: 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(ScreenshotNavigationButtonStyle(
+            tint: tint,
+            isSelected: isEnabled,
+            isHovered: screenshotAutomaticSortingHovered,
+            reduceMotion: reduceMotion
+        ))
+        .onHover { screenshotAutomaticSortingHovered = $0 }
+        .disabled(isBlocked)
+        .help(activeWatcher.automaticSortingSafetyIssueKey.map { SiloWellLocalization.text($0, locale: locale) }
+              ?? SiloWellLocalization.text("downloads.automation.toggle.hint", locale: locale))
+        .accessibilityIdentifier("downloads.automation.toggle")
+    }
+
+    private var screenshotCategories: some View {
+        let populated = categories.filter { (categoryStatistics[$0.name]?.fileCount ?? 0) > 0 }.count
+        let empty = max(0, categories.count - populated)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(String(format: SiloWellLocalization.text("downloads.preview.categoriesCount", locale: locale), locale: locale, categories.count))
+                        .font(.title3.weight(.semibold))
+                    Text(SiloWellLocalization.text("downloads.preview.categoriesHint", locale: locale))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 10)
+                Text(String(format: SiloWellLocalization.text("downloads.preview.activeEmpty", locale: locale), locale: locale, populated, empty))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 128), spacing: 12), count: 3), spacing: 12) {
+                ForEach(categories) { category in
+                    categoryCard(category)
+                }
+            }
+        }
+        .accessibilityIdentifier("downloads.design.categories")
+    }
+
+    private var screenshotActivity: some View {
+        let entries = sortHistorySource == .sandbox ? sandboxSortHistory : liveSortHistory
+        let sizes = sortHistorySource == .sandbox ? sandboxSortHistorySizes : liveSortHistorySizes
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 4) {
+                screenshotActivityTab("downloads.preview.history", count: entries.count, selected: !screenshotShowsDuplicates) {
+                    screenshotShowsDuplicates = false
+                }
+                screenshotActivityTab("downloads.preview.duplicates", count: duplicateGroups.reduce(0) { $0 + $1.files.count }, selected: screenshotShowsDuplicates) {
+                    screenshotShowsDuplicates = true
+                }
+            }
+            .padding(4)
+            .background(ScreenshotDesignPalette.canvas(colorScheme), in: RoundedRectangle(cornerRadius: 11))
+
+            if screenshotShowsDuplicates {
+                screenshotDuplicates
+            } else {
+                Text(SiloWellLocalization.text("downloads.preview.historyHint", locale: locale))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                historyEntries(entries: sortedHistoryEntries(entries, fileSizes: sizes), fileSizes: sizes,
+                               realMode: sortHistorySource == .live)
+                if let error = historyErrors[sortHistorySource == .live ? "real" : "sandbox"] {
+                    Label(SiloWellLocalization.message(error, locale: locale), systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                }
+                if context.isIsolatedTest {
+                    DisclosureGroup("Независимые действия Undo/Redo") {
+                        independentUndoRedoSection
+                    }
+                    .padding(.top, 4)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ScreenshotDesignPalette.surface(colorScheme), in: RoundedRectangle(cornerRadius: 15))
+        .overlay(RoundedRectangle(cornerRadius: 15).stroke(ScreenshotDesignPalette.border(colorScheme), lineWidth: 1))
+        .accessibilityIdentifier("downloads.design.activity")
+    }
+
+    private func screenshotActivityTab(_ key: String, count: Int, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text("\(SiloWellLocalization.text(key, locale: locale)) · \(count)")
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(selected ? ScreenshotDesignPalette.raised(colorScheme) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(selected ? Color.primary : Color.secondary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var screenshotDuplicates: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text(SiloWellLocalization.text("downloads.preview.duplicatesHint", locale: locale))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Button {
+                    scanForDuplicates()
+                } label: {
+                    if isScanningForDuplicates { ProgressView().controlSize(.small) }
+                    else { Label("Проверить дубликаты", systemImage: "doc.on.doc.magnifyingglass") }
+                }
+                .disabled(isScanningForDuplicates)
+                Spacer(minLength: 0)
+            }
+            if let duplicateScanSummary {
+                Text(SiloWellLocalization.message(duplicateScanSummary, locale: locale))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+            ForEach(Array(duplicateGroups.enumerated()), id: \.element.id) { index, group in
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(String(format: SiloWellLocalization.text("duplicates.group", locale: locale), locale: locale, index + 1,
+                                SiloWellLocalization.bytes(group.size, locale: locale)))
+                        .font(.subheadline.weight(.semibold))
+                    ForEach(group.files, id: \.self) { file in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(file.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                            Text(file.deletingLastPathComponent().path).font(.caption2).foregroundStyle(.secondary)
+                                .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                        }
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+            }
+        }
     }
 
     private var statusSummary: String {
@@ -1301,6 +2265,12 @@ struct DownloadsView: View {
         return DownloadsCategoryCard(
             category: category,
             statistics: statistics.summary(locale: locale),
+            fileCountSummary: SiloWellLocalization.fileCount(statistics.fileCount, locale: locale),
+            sizeSummary: SiloWellLocalization.bytes(statistics.totalBytes, locale: locale),
+            extensionSummary: category.name == "Остальное"
+                ? SiloWellLocalization.text("downloads.preview.otherExtensions", locale: locale)
+                : category.extensionSummary,
+            screenshotStyle: usesScreenshotLayout,
             isCelebrating: categoryPulse?.category == category.name,
             pulseSymbol: categoryPulse?.symbol ?? "doc",
             pulseArrived: categoryPulseArrived,
@@ -2157,6 +3127,10 @@ private struct DownloadsCategoryCard: View {
 
     let category: DownloadsCategory
     let statistics: String
+    let fileCountSummary: String
+    let sizeSummary: String
+    let extensionSummary: String
+    let screenshotStyle: Bool
     let isCelebrating: Bool
     let pulseSymbol: String
     let pulseArrived: Bool
@@ -2167,58 +3141,13 @@ private struct DownloadsCategoryCard: View {
 
     var body: some View {
         Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    ZStack(alignment: .leading) {
-                        Image(systemName: category.symbol)
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(category.tint)
-                            .frame(width: 27, height: 27)
-                        if isCelebrating && !reduceMotion {
-                            Image(systemName: pulseSymbol)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(category.tint)
-                                .offset(x: pulseArrived ? 18 : -11)
-                                .opacity(pulseArrived ? 0 : 0.95)
-                            Capsule().fill(category.tint.opacity(pulseArrived ? 0 : 0.45))
-                                .frame(width: 13, height: 2)
-                                .offset(x: pulseArrived ? 8 : -17, y: 9)
-                        }
-                        if isCelebrating && reduceMotion {
-                            Circle().stroke(category.tint.opacity(0.65), lineWidth: 1.5)
-                                .frame(width: 25, height: 25)
-                                .transition(.opacity)
-                        }
-                    }
-                    Text(SiloWellLocalization.categoryName(for: category.name, locale: locale))
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+            Group {
+                if screenshotStyle {
+                    screenshotCard
+                } else {
+                    standardCard
                 }
-                Text(statistics)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                category.tint.opacity((colorScheme == .dark ? 0.12 : 0.07) + (isHovered ? 0.055 : 0)),
-                in: RoundedRectangle(cornerRadius: 12)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(
-                        category.tint.opacity(isFocusedOrVoiceOverFocused ? 0.72 : (isHovered ? 0.42 : 0.10)),
-                        lineWidth: isFocusedOrVoiceOverFocused ? 2 : 1
-                    )
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 12))
-            .scaleEffect(isHovered && !reduceMotion ? 1.01 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.7), value: pulseArrived)
         }
         .buttonStyle(DownloadsCategoryCardButtonStyle())
         .focused($isFocused)
@@ -2236,6 +3165,129 @@ private struct DownloadsCategoryCard: View {
         ))
         .accessibilityLabel("\(SiloWellLocalization.categoryName(for: category.name, locale: locale)), \(statistics)")
         .accessibilityHint("Открывает существующую папку. Если папки нет, она не создаётся.")
+    }
+
+    private var standardCard: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                categoryIcon(size: 27)
+                Text(SiloWellLocalization.categoryName(for: category.name, locale: locale))
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            Text(statistics)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(category.tint.opacity((colorScheme == .dark ? 0.12 : 0.07) + (isHovered ? 0.055 : 0)), in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).stroke(category.tint.opacity(isFocusedOrVoiceOverFocused ? 0.72 : (isHovered ? 0.42 : 0.10)), lineWidth: isFocusedOrVoiceOverFocused ? 2 : 1) }
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .scaleEffect(isHovered && !reduceMotion ? 1.01 : 1)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.7), value: pulseArrived)
+    }
+
+    private var screenshotCard: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .top, spacing: 9) {
+                categoryIcon(size: 28)
+                    .frame(width: 38, height: 38)
+                    .background(category.tint.opacity(colorScheme == .dark ? 0.14 : 0.09), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(category.tint.opacity(0.14), lineWidth: 1))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(SiloWellLocalization.categoryName(for: category.name, locale: locale))
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Text(extensionSummary)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            Spacer(minLength: 4)
+            Rectangle().fill(ScreenshotDesignPalette.border(colorScheme)).frame(height: 1)
+            HStack {
+                Text(fileCountSummary)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.primary.opacity(0.82))
+                Spacer(minLength: 6)
+                Text(sizeSummary)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(category.tint)
+                    .lineLimit(1)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 94, maxHeight: 94, alignment: .leading)
+        .background(isHovered ? ScreenshotDesignPalette.raised(colorScheme) : ScreenshotDesignPalette.surface(colorScheme), in: RoundedRectangle(cornerRadius: 13))
+        .overlay(RoundedRectangle(cornerRadius: 13).stroke(isFocusedOrVoiceOverFocused ? ScreenshotDesignPalette.accent : ScreenshotDesignPalette.border(colorScheme).opacity(isHovered ? 1 : 0.8), lineWidth: isFocusedOrVoiceOverFocused ? 2 : 1))
+        .contentShape(RoundedRectangle(cornerRadius: 13))
+        .scaleEffect(isHovered && !reduceMotion ? 1.01 : 1)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
+    }
+
+    private func categoryIcon(size: CGFloat) -> some View {
+        ZStack(alignment: .leading) {
+            Image(systemName: category.symbol)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(category.tint)
+                .frame(width: size, height: size)
+            if isCelebrating && !reduceMotion {
+                Image(systemName: pulseSymbol)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(category.tint)
+                    .offset(x: pulseArrived ? 18 : -11)
+                    .opacity(pulseArrived ? 0 : 0.95)
+                Capsule().fill(category.tint.opacity(pulseArrived ? 0 : 0.45))
+                    .frame(width: 13, height: 2)
+                    .offset(x: pulseArrived ? 8 : -17, y: 9)
+            }
+            if isCelebrating && reduceMotion {
+                Circle().stroke(category.tint.opacity(0.65), lineWidth: 1.5)
+                    .frame(width: 25, height: 25)
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
+private struct DownloadsPrimaryActionButtonStyle: ButtonStyle {
+    let isHovered: Bool
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let accent = ScreenshotDesignPalette.navigationTint(for: .downloads)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return configuration.label
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .frame(height: 35)
+            .background {
+                shape.fill(
+                    LinearGradient(
+                        colors: [accent, accent.opacity(0.82)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            }
+            .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 1))
+            .shadow(color: accent.opacity(isHovered ? 0.24 : 0.14), radius: isHovered ? 7 : 4, x: 0, y: 2)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.975 : (isHovered && !reduceMotion ? 1.01 : 1))
+            .offset(y: configuration.isPressed && !reduceMotion ? 1 : 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -2268,6 +3320,12 @@ enum DownloadsPrimarySection: CaseIterable, Hashable {
     static func sortHistorySource(isTestMode: Bool) -> SortHistorySource {
         isTestMode ? .sandbox : .live
     }
+}
+
+private enum EditorialDownloadsTab {
+    case files
+    case history
+    case duplicates
 }
 
 enum SortHistorySource: Equatable { case live, sandbox }

@@ -4,6 +4,7 @@ import Foundation
 enum SiloWellMainSection: Hashable {
     case downloads
     case apps
+    case homebrew
     case appearance
 }
 
@@ -54,6 +55,7 @@ final class DownloadsApplicationState: ObservableObject {
     let sandboxWatcher: SandboxWatcher?
     let liveDownloadsWatcher: SandboxWatcher?
     let appsInventory: AppsInventoryModel?
+    let isUIDesignPreview: Bool
     private let allowsLiveAutomaticSorting: Bool
 
     private var watcherSubscription: AnyCancellable?
@@ -91,8 +93,10 @@ final class DownloadsApplicationState: ObservableObject {
 
     init(context: DownloadsRuntimeContext?, appsRealInventoryReview: Bool = false,
          appsSyntheticReview: Bool = false,
+         isUIDesignPreview: Bool = false,
          allowsLiveAutomaticSorting: Bool? = nil) {
         self.context = context
+        self.isUIDesignPreview = isUIDesignPreview
         self.allowsLiveAutomaticSorting = allowsLiveAutomaticSorting ?? (context?.isIsolatedTest == true)
         guard let context else {
             sandboxWatcher = nil

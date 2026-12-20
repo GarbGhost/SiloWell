@@ -386,9 +386,8 @@ enum AppsInventoryScanner {
             issues.append(AppsInventoryIssue(path: appURL.path, message: "apps.error.unsafe"))
             return
         }
-        let infoURL = appURL.appendingPathComponent("Contents/Info.plist")
-        guard !isSymbolicLink(infoURL),
-              isContained(infoURL.resolvingSymlinksInPath().standardizedFileURL, by: canonicalApp),
+        let infoURL = resolveInfoPlistURL(in: appURL, canonicalApp: canonicalApp)
+        guard let infoURL,
               let data = try? Data(contentsOf: infoURL),
               let plist = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any],
               let identifier = nonEmptyString(plist["CFBundleIdentifier"]) else {
@@ -411,6 +410,29 @@ enum AppsInventoryScanner {
         guard items[path] == nil else { return }
         items[path] = AppsInventoryItem(path: path, bundleIdentifier: identifier, displayName: name,
                                         version: version, sourcePath: sourceRoot.path)
+    }
+
+    private static func resolveInfoPlistURL(in appURL: URL, canonicalApp: URL) -> URL? {
+        let macOSInfoURL = appURL.appendingPathComponent("Contents/Info.plist")
+        if !isSymbolicLink(macOSInfoURL),
+           isContained(macOSInfoURL.resolvingSymlinksInPath().standardizedFileURL, by: canonicalApp),
+           FileManager.default.fileExists(atPath: macOSInfoURL.path) {
+            return macOSInfoURL
+        }
+        // Support wrapped iOS/iPadOS apps installed on Apple Silicon Mac (Wrapper/<Name>.app/Info.plist).
+        let wrappedURL = appURL.appendingPathComponent("WrappedBundle")
+        if isSymbolicLink(wrappedURL) {
+            let resolvedBundle = wrappedURL.resolvingSymlinksInPath().standardizedFileURL
+            if isContained(resolvedBundle, by: canonicalApp) {
+                let iosInfoURL = resolvedBundle.appendingPathComponent("Info.plist")
+                if !isSymbolicLink(iosInfoURL),
+                   isContained(iosInfoURL.resolvingSymlinksInPath().standardizedFileURL, by: canonicalApp),
+                   FileManager.default.fileExists(atPath: iosInfoURL.path) {
+                    return iosInfoURL
+                }
+            }
+        }
+        return nil
     }
 
     private static func localizedInfoPlist(in appURL: URL, locale: Locale) -> [String: Any] {

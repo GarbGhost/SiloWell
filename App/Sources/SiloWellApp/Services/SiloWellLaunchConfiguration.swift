@@ -10,6 +10,7 @@ struct SiloWellLaunchConfiguration {
     static let offlineCutoverConfirmationArgument = OfflineDownloadsCutoverCommand.confirmationArgument
     static let realAppsInventoryReviewArgument = "--apps-real-inventory-review"
     static let syntheticAppsReviewArgument = "--apps-synthetic-review"
+    static let uiDesignPreviewArgument = "--ui-design-preview"
     static let current = Result {
         try resolve(arguments: CommandLine.arguments, bundleURL: Bundle.main.bundleURL,
                     info: Bundle.main.infoDictionary ?? [:])
@@ -19,6 +20,7 @@ struct SiloWellLaunchConfiguration {
     let isReviewBuild: Bool
     let isAppsRealInventoryReview: Bool
     let isAppsSyntheticReview: Bool
+    let isUIDesignPreview: Bool
     let requestsDownloadsStorageCutover: Bool
     let offlineDownloadsCutoverMode: OfflineDownloadsCutoverCommand.Mode?
     let confirmsOfflineDownloadsCutover: Bool
@@ -38,6 +40,9 @@ struct SiloWellLaunchConfiguration {
         guard !arguments.contains(where: {
             $0.hasPrefix(syntheticAppsReviewArgument) && $0 != syntheticAppsReviewArgument
         }) else { throw LaunchError.invalidSyntheticAppsArgument }
+        guard !arguments.contains(where: {
+            $0.hasPrefix(uiDesignPreviewArgument) && $0 != uiDesignPreviewArgument
+        }) else { throw LaunchError.invalidUIDesignPreviewArgument }
         guard !arguments.contains(where: {
             $0.hasPrefix(downloadsStorageCutoverArgument)
                 && $0 != downloadsStorageCutoverArgument
@@ -76,8 +81,21 @@ struct SiloWellLaunchConfiguration {
                 && components[$0 + 1] == "DownloadsSandbox"
         }
         let markedReview = info[reviewKey] as? Bool == true
+        let requestsUIDesignPreview = arguments.contains(uiDesignPreviewArgument)
+        #if DEBUG
+        let requestsIsolatedDebugPreview = arguments.contains(DownloadsRuntimeContext.testModeArgument)
+            && !requestsRealAppsReview && !requestsSyntheticAppsReview
+        #else
+        let requestsIsolatedDebugPreview = false
+        #endif
         // A marked review copied outside the sandbox must fail closed.
         guard !markedReview || sandboxIndex != nil else { throw LaunchError.reviewOutsideSandbox }
+        guard !requestsUIDesignPreview
+                || requestsIsolatedDebugPreview
+                || (markedReview && sandboxIndex != nil
+                    && (arguments.contains(DownloadsRuntimeContext.testModeArgument) || requestsRealAppsReview)) else {
+            throw LaunchError.uiDesignPreviewRequiresIsolatedReview
+        }
         guard !requestsRealAppsReview || sandboxIndex != nil else { throw LaunchError.realAppsReviewOutsideSandbox }
         guard !requestsSyntheticAppsReview
                 || (sandboxIndex != nil && markedReview && info["SiloWellAppsSyntheticReview"] as? Bool == true) else {
@@ -104,6 +122,7 @@ struct SiloWellLaunchConfiguration {
         return Self(isIsolatedTest: isolated, isReviewBuild: markedReview || sandboxIndex != nil,
                     isAppsRealInventoryReview: requestsRealAppsReview,
                     isAppsSyntheticReview: requestsSyntheticAppsReview,
+                    isUIDesignPreview: requestsUIDesignPreview,
                     requestsDownloadsStorageCutover: requestsStorageCutover,
                     offlineDownloadsCutoverMode: offlineCutoverMode,
                     confirmsOfflineDownloadsCutover: confirmsOfflineCutover,
@@ -111,14 +130,17 @@ struct SiloWellLaunchConfiguration {
     }
 
     enum LaunchError: LocalizedError {
-        case invalidTestArgument, invalidRealAppsArgument, invalidSyntheticAppsArgument, invalidStorageCutoverArgument
+        case invalidTestArgument, invalidRealAppsArgument, invalidSyntheticAppsArgument, invalidUIDesignPreviewArgument
+        case invalidStorageCutoverArgument
         case storageCutoverUnavailableInIsolatedMode, conflictingModes, conflictingDownloadsCutoverModes
         case reviewOutsideSandbox, realAppsReviewOutsideSandbox, syntheticAppsReviewOutsideSandbox
+        case uiDesignPreviewRequiresIsolatedReview
         var errorDescription: String? {
             switch self {
             case .invalidTestArgument: "Некорректный аргумент --downloads-test-mode. Запуск отменён."
             case .invalidRealAppsArgument: "Некорректный аргумент --apps-real-inventory-review. Запуск отменён."
             case .invalidSyntheticAppsArgument: "Некорректный аргумент --apps-synthetic-review. Запуск отменён."
+            case .invalidUIDesignPreviewArgument: "Некорректный аргумент --ui-design-preview. Запуск отменён."
             case .invalidStorageCutoverArgument: "Некорректный аргумент --downloads-storage-cutover. Запуск отменён."
             case .storageCutoverUnavailableInIsolatedMode: "Контролируемый перенос хранилища недоступен в review- и тестовом режиме."
             case .conflictingModes: "Выберите только один режим Apps: синтетический или обзор реального инвентаря."
@@ -126,6 +148,7 @@ struct SiloWellLaunchConfiguration {
             case .reviewOutsideSandbox: "Review-сборку можно запускать только внутри Tests/DownloadsSandbox."
             case .realAppsReviewOutsideSandbox: "Обзор реальных Apps доступен только в review-сборке из Tests/DownloadsSandbox."
             case .syntheticAppsReviewOutsideSandbox: "Синтетический Apps-каталог доступен только в review-сборке внутри Tests/DownloadsSandbox."
+            case .uiDesignPreviewRequiresIsolatedReview: "Предпросмотр нового интерфейса доступен только в изолированном Debug или review-запуске с --downloads-test-mode."
             }
         }
     }
@@ -134,10 +157,16 @@ struct SiloWellLaunchConfiguration {
 enum SiloWellLaunchDiagnostics {
     /// Reads bundle metadata only; never creates NSApplication, a lock, a watcher or preferences.
     static func report(configuration: SiloWellLaunchConfiguration, bundle: Bundle) throws -> Data {
-        guard let resources = bundle.resourceURL,
-              let engine = DownloadsRuntimeContext.bundledSorter(in: resources) else {
+        guard let resources = bundle.resourceURL else {
             throw DownloadsRuntimeContext.ContextError.engineUnavailable
         }
+        // Xcode's standalone package executable has no bundled Engine directory.
+        // Diagnostics may use the validated source tree only when launch isolation is explicit.
+        let engine = DownloadsRuntimeContext.bundledSorter(in: resources)
+            ?? (configuration.isIsolatedTest
+                ? DownloadsRuntimeContext.sourceTreeSorter(in: configuration.projectRoot)
+                : nil)
+        guard let engine else { throw DownloadsRuntimeContext.ContextError.engineUnavailable }
         let categoriesURL = resources.appendingPathComponent(
             "SiloWell_SiloWellApp.bundle/Contents/Resources/managed_categories.json")
         let categories = try JSONDecoder().decode([String].self, from: Data(contentsOf: categoriesURL))

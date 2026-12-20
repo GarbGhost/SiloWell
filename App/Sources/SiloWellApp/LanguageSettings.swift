@@ -18,6 +18,10 @@ enum InterfaceLanguage: String, CaseIterable, Identifiable {
     case russian
     case english
 
+    /// Languages shown to users. `.system` remains available for reading older
+    /// preferences and resolving them to the current macOS language.
+    static let selectableLanguages: [InterfaceLanguage] = [.russian, .english]
+
     var id: String { rawValue }
 
     func displayName(locale: Locale) -> String {
