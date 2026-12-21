@@ -28,6 +28,8 @@ final class ExistingDownloadsModel: ObservableObject {
     @Published private(set) var files: [ExistingDownload] = []
     @Published var selected = Set<String>()
     @Published private(set) var isBusy = false
+    @Published private(set) var isRefreshing = false
+    @Published private(set) var isSorting = false
     @Published private(set) var completed = 0
     @Published private(set) var total = 0
     @Published private(set) var successes = Set<String>()
@@ -36,6 +38,7 @@ final class ExistingDownloadsModel: ObservableObject {
     @Published private(set) var failures: [String: String] = [:]
     @Published private(set) var error: String?
     private let client: SortEngineClient
+    private var needsRefreshAfterCurrent = false
 
     init(client: SortEngineClient) { self.client = client }
 
@@ -57,25 +60,37 @@ final class ExistingDownloadsModel: ObservableObject {
     }
 
     func refresh() async {
-        guard !isBusy else { return }
+        if isBusy {
+            needsRefreshAfterCurrent = true
+            return
+        }
         isBusy = true
-        defer { isBusy = false }
-        selected.removeAll()
-        files = []
-        successes = []
-        alreadySorted = []
-        skipped = []
-        failures = [:]
-        completed = 0
-        total = 0
+        isRefreshing = true
         error = nil
+        defer {
+            isRefreshing = false
+            isBusy = false
+            if needsRefreshAfterCurrent {
+                needsRefreshAfterCurrent = false
+                Task { await self.refresh() }
+            }
+        }
         do {
             let (data, status) = try await run(["--existing-preview"])
             guard status == 0 else {
                 error = String(decoding: data, as: UTF8.self)
                 return
             }
-            files = try JSONDecoder().decode(ExistingDownloadsResponse.self, from: data).files
+            let updatedFiles = try JSONDecoder().decode(ExistingDownloadsResponse.self, from: data).files
+            let validIDs = Set(updatedFiles.map(\.id))
+            files = updatedFiles
+            selected = selected.intersection(validIDs)
+            successes = successes.intersection(validIDs)
+            alreadySorted = alreadySorted.intersection(validIDs)
+            skipped = skipped.intersection(validIDs)
+            failures = failures.filter { validIDs.contains($0.key) }
+            completed = 0
+            total = 0
         } catch { self.error = error.localizedDescription }
     }
 
@@ -84,11 +99,17 @@ final class ExistingDownloadsModel: ObservableObject {
         // Freeze explicit consent before the first asynchronous operation.
         let batch = files.filter { selected.contains($0.id) && !finished.contains($0.id) }
         isBusy = true
+        isSorting = true
         total = batch.count
         completed = 0
         defer {
+            isSorting = false
             isBusy = false
             NotificationCenter.default.post(name: .existingDownloadsFinished, object: nil)
+            if needsRefreshAfterCurrent {
+                needsRefreshAfterCurrent = false
+                Task { await self.refresh() }
+            }
         }
         for file in batch {
             do {
@@ -105,9 +126,14 @@ final class ExistingDownloadsModel: ObservableObject {
                 switch (result.outcome, status) {
                 case (.moved, 0), (.alreadySorted, 0), (.skipped, 1):
                     switch result.outcome {
-                    case .moved: successes.insert(file.id)
-                    case .alreadySorted: alreadySorted.insert(file.id)
-                    case .skipped: skipped.insert(file.id)
+                    case .moved:
+                        successes.insert(file.id)
+                        files.removeAll { $0.id == file.id }
+                    case .alreadySorted:
+                        alreadySorted.insert(file.id)
+                        files.removeAll { $0.id == file.id }
+                    case .skipped:
+                        skipped.insert(file.id)
                     case .error: break
                     }
                     failures[file.id] = nil

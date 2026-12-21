@@ -795,42 +795,66 @@ private struct IndependentHistoryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
                 fileIcon
                 VStack(alignment: .leading, spacing: 3) {
                     fileName
                     locationLabel
                     if let reasonKey = item.classificationReasonKey {
                         Text(SiloWellLocalization.text(reasonKey, locale: locale))
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(DownloadsEditorialPalette.muted.opacity(0.9))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 expandButton
             }
-            .padding(.horizontal, 9)
-            .padding(.top, 7)
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
             HStack(spacing: 6) { Spacer(minLength: 0); actionButtons }
-                .padding(.horizontal, 9)
-                .padding(.top, 3)
-                .padding(.bottom, 7)
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
             if activeAxis == nil, let status, statusIsError {
-                statusLine(status).padding(.horizontal, 12).padding(.bottom, 7)
+                statusLine(status).padding(.horizontal, 12).padding(.bottom, 10)
             }
             if isExpanded {
-                Divider().padding(.horizontal, 10)
-                expandedDetails.padding(.horizontal, 12).padding(.vertical, 8)
+                Rectangle()
+                    .fill(DownloadsEditorialPalette.rule.opacity(0.35))
+                    .frame(height: 0.75)
+                    .padding(.horizontal, 12)
+                expandedDetails
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(DownloadsEditorialPalette.paper.opacity(0.55))
                     .transition(.opacity)
             }
         }
-        .background(isHovered ? Color.accentColor.opacity(0.075) : Color.primary.opacity(0.025),
-                    in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.accentColor.opacity(isHovered ? 0.38 : 0.12), lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: 9))
+        .background(
+            DownloadsEditorialPalette.cardPaper.opacity(isHovered || isExpanded ? 0.96 : 0.84),
+            in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(
+                    isHovered || isExpanded
+                        ? DownloadsEditorialPalette.cobalt.opacity(0.36)
+                        : DownloadsEditorialPalette.rule.opacity(0.52),
+                    lineWidth: isHovered || isExpanded ? 1.0 : 0.8
+                )
+        )
+        .shadow(
+            color: Color.black.opacity(isHovered ? 0.065 : 0.025),
+            radius: isHovered ? 6 : 2,
+            x: 0,
+            y: isHovered ? 2.5 : 1
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         .onHover { isHovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isExpanded)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isExpanded)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(format: SiloWellLocalization.text("file.location.accessibility", locale: locale), locale: locale, item.name, SiloWellLocalization.categoryName(for: item.currentLocationTitle, locale: locale)))
         .alert("Переименовать файл", isPresented: $isShowingManualRename) {
@@ -843,13 +867,25 @@ private struct IndependentHistoryCard: View {
     }
 
     private var fileIcon: some View {
-        Image(systemName: Self.symbol(for: item.name))
-            .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.accentColor)
-            .frame(width: 18).accessibilityHidden(true)
+        let tint = Self.badgeTint(for: item.name)
+        return ZStack {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(tint.opacity(0.13))
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(tint.opacity(0.24), lineWidth: 0.7)
+            Image(systemName: Self.symbol(for: item.name))
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(tint)
+        }
+        .frame(width: 28, height: 28)
+        .padding(.top, 1)
+        .accessibilityHidden(true)
     }
 
     private var fileName: some View {
-        Text(item.name).font(.system(.subheadline, weight: .medium))
+        Text(item.name)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(DownloadsEditorialPalette.ink)
             .lineLimit(SortHistoryFilenameLayout.maximumLines)
             .truncationMode(.middle)
             .fixedSize(horizontal: false, vertical: true)
@@ -861,15 +897,22 @@ private struct IndependentHistoryCard: View {
     }
 
     private var locationLabel: some View {
-        Label(SiloWellLocalization.categoryName(for: item.currentLocationTitle, locale: locale), systemImage: item.isCategorized ? "folder" : "arrow.down.to.line")
-            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .help("Текущий путь: \(item.currentPath)")
-            .accessibilityLabel(String(format: SiloWellLocalization.text("folder.path.accessibility", locale: locale), locale: locale, SiloWellLocalization.categoryName(for: item.currentLocationTitle, locale: locale), item.currentPath))
+        HStack(spacing: 4) {
+            Image(systemName: item.isCategorized ? "folder.fill" : "arrow.down.to.line")
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(DownloadsEditorialPalette.muted.opacity(0.8))
+            Text(SiloWellLocalization.categoryName(for: item.currentLocationTitle, locale: locale))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(DownloadsEditorialPalette.muted)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help("Текущий путь: \(item.currentPath)")
+        .accessibilityLabel(String(format: SiloWellLocalization.text("folder.path.accessibility", locale: locale), locale: locale, SiloWellLocalization.categoryName(for: item.currentLocationTitle, locale: locale), item.currentPath))
     }
 
     private var actionButtons: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             actionButton(title: item.nameActionTitle,
                          accessibilityTitle: item.nameActionAccessibilityTitle, reason: item.nameUnavailableMessage,
                          available: item.nameActionVisible, axis: "name")
@@ -882,9 +925,20 @@ private struct IndependentHistoryCard: View {
     private var expandButton: some View {
         Button { isExpanded.toggle() } label: {
             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                .font(.caption.weight(.semibold)).frame(width: 24, height: 24).contentShape(Rectangle())
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(isHovered || isExpanded ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.muted)
+                .frame(width: 24, height: 24)
+                .background(
+                    DownloadsEditorialPalette.paper.opacity(isHovered || isExpanded ? 0.95 : 0.65),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(DownloadsEditorialPalette.rule.opacity(isHovered || isExpanded ? 0.65 : 0.35), lineWidth: 0.7)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
-        .buttonStyle(.plain).focusable()
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.07, pressScale: 0.9, hoverOffsetY: -0.5, tiltDegrees: 0, focusCornerRadius: 6))
         .help(isExpanded ? "Скрыть подробности" : "Показать подробности файла")
         .accessibilityLabel(isExpanded ? "Скрыть подробности файла" : "Показать подробности файла")
         .accessibilityHint("Показывает исходное и предложенное имя и состояние действий")
@@ -914,18 +968,22 @@ private struct IndependentHistoryCard: View {
 
     private func detailLine(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(SiloWellLocalization.message(label, locale: locale) + ":").foregroundStyle(.secondary)
-            Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Text(SiloWellLocalization.message(label, locale: locale) + ":")
+                .foregroundStyle(DownloadsEditorialPalette.muted)
+            Text(value)
+                .foregroundStyle(DownloadsEditorialPalette.ink)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.caption).accessibilityElement(children: .combine)
+        .font(.system(size: 11)).accessibilityElement(children: .combine)
     }
 
     private func unavailableLine(_ reason: String, axis: String) -> some View {
         Label(SiloWellLocalization.message(reason.isEmpty ? (axis == "name" ? "Имя не менялось" : "Расположение не менялось") : reason, locale: locale),
               systemImage: reason.hasPrefix("Целевой путь занят") || reason.contains("изменились")
                 ? "exclamationmark.circle" : "minus.circle")
-            .font(.caption)
-            .foregroundStyle(reason.hasPrefix("Целевой путь занят") || reason.contains("изменились") ? Color.orange : Color.secondary)
+            .font(.system(size: 11))
+            .foregroundStyle(reason.hasPrefix("Целевой путь занят") || reason.contains("изменились") ? DownloadsEditorialPalette.coral : DownloadsEditorialPalette.muted)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -934,19 +992,21 @@ private struct IndependentHistoryCard: View {
             if activeAxis != nil {
                 ProgressView().controlSize(.small).accessibilityHidden(true)
             } else if statusIsError {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).accessibilityHidden(true)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(DownloadsEditorialPalette.coral).accessibilityHidden(true)
             } else {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).accessibilityHidden(true)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(DownloadsEditorialPalette.cobalt).accessibilityHidden(true)
             }
-            Text(SiloWellLocalization.message(value, locale: locale)).foregroundStyle(statusIsError ? Color.red : Color.secondary)
+            Text(SiloWellLocalization.message(value, locale: locale))
+                .foregroundStyle(statusIsError ? DownloadsEditorialPalette.coral : DownloadsEditorialPalette.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.caption).accessibilityElement(children: .combine).accessibilityAddTraits(.updatesFrequently)
+        .font(.system(size: 11)).accessibilityElement(children: .combine).accessibilityAddTraits(.updatesFrequently)
     }
 
     @ViewBuilder
     private func actionButton(title: String, accessibilityTitle: String, reason: String, available: Bool, axis: String) -> some View {
         if available {
+            let isLocation = axis == "location"
             Button {
                 if axis == "name", item.needsManualName {
                     manualNameInput = ""
@@ -955,31 +1015,82 @@ private struct IndependentHistoryCard: View {
                     onAction(axis)
                 }
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     if activeAxis == (axis == "name" ? .name : .location) {
                         ProgressView().controlSize(.mini).accessibilityHidden(true)
                     } else {
-                        Image(systemName: axis == "name" ? "textformat" : "folder").accessibilityHidden(true)
+                        Image(systemName: axis == "name" ? "textformat" : "folder.badge.minus")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(isLocation ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.ink.opacity(0.78))
+                            .accessibilityHidden(true)
                     }
-                    Text(SiloWellLocalization.message(title, locale: locale)).lineLimit(1)
+                    Text(SiloWellLocalization.message(title, locale: locale))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(isLocation ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.ink)
+                        .lineLimit(1)
                 }
-                .padding(.horizontal, 7).frame(minHeight: 25).contentShape(Rectangle())
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .background(
+                    isLocation
+                        ? DownloadsEditorialPalette.paleBlue.opacity(0.65)
+                        : DownloadsEditorialPalette.paper.opacity(0.95),
+                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(
+                            isLocation
+                                ? DownloadsEditorialPalette.cobalt.opacity(0.32)
+                                : DownloadsEditorialPalette.rule.opacity(0.68),
+                            lineWidth: 0.85
+                        )
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
-            .buttonStyle(.bordered).controlSize(.small).disabled(actionInProgress).focusable()
+            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.94, hoverOffsetY: -1, tiltDegrees: 0.4, focusCornerRadius: 7))
+            .disabled(actionInProgress)
             .help(String(format: SiloWellLocalization.text("action.help.path", locale: locale), locale: locale, SiloWellLocalization.message(accessibilityTitle, locale: locale), item.currentPath))
             .accessibilityLabel(SiloWellLocalization.message(accessibilityTitle, locale: locale))
             .accessibilityHint("Выполняет действие только для файла \(item.name)")
         } else {
-            Button {} label: {
-                HStack(spacing: 4) {
-                    Image(systemName: axis == "name" ? "textformat" : "folder").accessibilityHidden(true)
-                    Text(axis == "name" ? item.nameActionInactiveTitle : item.locationActionInactiveTitle).lineLimit(1)
-                }
-                .padding(.horizontal, 7).frame(minHeight: 25).contentShape(Rectangle())
+            HStack(spacing: 4) {
+                Image(systemName: axis == "name" ? "textformat" : "folder")
+                    .font(.system(size: 10, weight: .medium))
+                    .accessibilityHidden(true)
+                Text(axis == "name" ? item.nameActionInactiveTitle : item.locationActionInactiveTitle)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
             }
-            .buttonStyle(.bordered).controlSize(.small).disabled(true).focusable()
+            .foregroundStyle(DownloadsEditorialPalette.muted.opacity(0.62))
+            .padding(.horizontal, 9)
+            .frame(height: 26)
+            .background(Color.black.opacity(0.025), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(DownloadsEditorialPalette.rule.opacity(0.32), lineWidth: 0.7)
+            )
             .help("\(reason) · \(item.currentPath)")
             .accessibilityLabel(SiloWellLocalization.message(reason.isEmpty ? title : reason, locale: locale))
+        }
+    }
+
+    private static func badgeTint(for name: String) -> Color {
+        switch URL(fileURLWithPath: name).pathExtension.lowercased() {
+        case "pdf", "doc", "docx", "txt", "md", "rtf":
+            DownloadsEditorialPalette.cobalt
+        case "png", "jpg", "jpeg", "gif", "heic", "webp", "svg":
+            Color(red: 0.14, green: 0.56, blue: 0.44)
+        case "mp4", "mov", "m4v", "mkv":
+            Color(red: 0.80, green: 0.36, blue: 0.18)
+        case "zip", "7z", "rar", "tar", "gz":
+            Color(red: 0.56, green: 0.38, blue: 0.22)
+        case "app", "dmg", "pkg":
+            Color(red: 0.36, green: 0.34, blue: 0.72)
+        case "swift", "py", "js", "ts", "json", "html", "css":
+            Color(red: 0.18, green: 0.44, blue: 0.68)
+        default:
+            DownloadsEditorialPalette.muted
         }
     }
 
@@ -1124,6 +1235,7 @@ struct DownloadsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .existingDownloadsFinished)) { _ in
             refreshCategoryStatistics()
             refreshHistory(realMode: !context.isIsolatedTest)
+            if usesScreenshotLayout { Task { await existingDownloadsModel.refresh() } }
         }
         .toolbar {
             if !usesScreenshotLayout {
@@ -1155,13 +1267,18 @@ struct DownloadsView: View {
             if context.isIsolatedTest { refreshIndependentSandboxHistory() }
         }
         .onChange(of: liveDownloadsWatcher.sortingInProgress) { inProgress in
-            if !inProgress { refreshHistory(realMode: true); refreshCategoryStatistics() }
+            if !inProgress {
+                refreshHistory(realMode: true)
+                refreshCategoryStatistics()
+                if usesScreenshotLayout { Task { await existingDownloadsModel.refresh() } }
+            }
         }
         .onChange(of: sandboxWatcher.sortingInProgress) { inProgress in
             if !inProgress {
                 refreshHistory(realMode: false)
                 refreshIndependentSandboxHistory()
                 refreshCategoryStatistics()
+                if usesScreenshotLayout { Task { await existingDownloadsModel.refresh() } }
             }
         }
         .onChange(of: liveDownloadsWatcher.lastSortResult) { value in
@@ -1192,12 +1309,18 @@ struct DownloadsView: View {
     private var editorialDownloadsPage: some View {
         VStack(alignment: .leading, spacing: 0) {
             editorialMasthead
-                .padding(.bottom, 16)
+                .padding(.bottom, 14)
+            editorialTopControlsBar
+                .padding(.trailing, 268)
+                .padding(.bottom, 10)
+                .zIndex(20)
             HStack(alignment: .top, spacing: 20) {
                 editorialFileList
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .zIndex(5)
                 editorialDestinations
                     .frame(width: 248, alignment: .topLeading)
+                    .zIndex(0)
             }
             .frame(maxHeight: .infinity, alignment: .topLeading)
         }
@@ -1207,6 +1330,41 @@ struct DownloadsView: View {
         .foregroundStyle(DownloadsEditorialPalette.ink)
         .background(Color.clear)
         .accessibilityIdentifier("downloads.editorial.page")
+    }
+
+    private var editorialTopControlsBar: some View {
+        let allFiles = existingDownloadsModel.files
+        let historySource = DownloadsPrimarySection.sortHistorySource(isTestMode: context.isIsolatedTest)
+        let historyEntries = historySource == .sandbox ? sandboxSortHistory : liveSortHistory
+        let duplicateFileCount = duplicateGroups.reduce(0) { $0 + $1.files.count }
+        let isRussian = locale.language.languageCode?.identifier == "ru"
+
+        return HStack(alignment: .center, spacing: 6) {
+            editorialTabPill(
+                title: isRussian ? "Файлы" : "Files",
+                count: allFiles.count,
+                isSelected: editorialDownloadsTab == .files
+            ) {
+                editorialDownloadsTab = .files
+                Task { await existingDownloadsModel.refresh() }
+            }
+            editorialTabPill(
+                title: isRussian ? "История" : "History",
+                count: historyEntries.count,
+                isSelected: editorialDownloadsTab == .history
+            ) {
+                editorialDownloadsTab = .history
+                refreshHistory(realMode: !context.isIsolatedTest)
+            }
+            editorialTabPill(
+                title: isRussian ? "Дубликаты" : "Duplicates",
+                count: duplicateFileCount,
+                isSelected: editorialDownloadsTab == .duplicates
+            ) { editorialDownloadsTab = .duplicates }
+
+            Spacer(minLength: 4)
+            editorialAutoSortSwitch
+        }
     }
 
     private var editorialMasthead: some View {
@@ -1264,56 +1422,23 @@ struct DownloadsView: View {
         let historySource = DownloadsPrimarySection.sortHistorySource(isTestMode: context.isIsolatedTest)
         let historyEntries = historySource == .sandbox ? sandboxSortHistory : liveSortHistory
         let historySizes = historySource == .sandbox ? sandboxSortHistorySizes : liveSortHistorySizes
-        let duplicateFileCount = duplicateGroups.reduce(0) { $0 + $1.files.count }
-        let isRussian = locale.language.languageCode?.identifier == "ru"
 
         return VStack(alignment: .leading, spacing: 11) {
-            // Compact tabs + Auto-sort toggle
-            HStack(alignment: .center, spacing: 6) {
-                editorialTabPill(
-                    title: isRussian ? "Файлы" : "Files",
-                    count: allFiles.count,
-                    isSelected: editorialDownloadsTab == .files
-                ) { editorialDownloadsTab = .files }
-                editorialTabPill(
-                    title: isRussian ? "История" : "History",
-                    count: historyEntries.count,
-                    isSelected: editorialDownloadsTab == .history
-                ) {
-                    editorialDownloadsTab = .history
-                    refreshHistory(realMode: !context.isIsolatedTest)
-                }
-                editorialTabPill(
-                    title: isRussian ? "Дубликаты" : "Duplicates",
-                    count: duplicateFileCount,
-                    isSelected: editorialDownloadsTab == .duplicates
-                ) { editorialDownloadsTab = .duplicates }
-
-                Spacer(minLength: 4)
-                Toggle(isOn: Binding(
-                    get: { activeWatcher.automaticSortingEnabled },
-                    set: { setAutomaticSorting($0) }
-                )) {
-                    Text(SiloWellLocalization.text("downloads.preview.automaticSorting", locale: locale))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(DownloadsEditorialPalette.ink)
-                }
-                .toggleStyle(.switch)
-                .tint(DownloadsEditorialPalette.cobalt)
-                .fixedSize()
-                .disabled(activeWatcher.automaticSortingSafetyIssueKey != nil)
-                .accessibilityIdentifier("downloads.editorial.automaticSorting")
-            }
-
             if editorialDownloadsTab == .history {
                 editorialHistoryContent(entries: historyEntries, fileSizes: historySizes, realMode: !context.isIsolatedTest)
             } else if editorialDownloadsTab == .duplicates {
                 editorialDuplicatesContent
             } else {
-                Text("\(editorialFileCountText(allFiles.count)) · \(SiloWellLocalization.bytes(totalSize, locale: locale))")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(DownloadsEditorialPalette.muted)
-                    .monospacedDigit()
+                HStack(spacing: 6) {
+                    Text("\(editorialFileCountText(allFiles.count)) · \(SiloWellLocalization.bytes(totalSize, locale: locale))")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                        .monospacedDigit()
+                    if existingDownloadsModel.isRefreshing {
+                        ProgressView()
+                            .controlSize(.mini)
+                    }
+                }
 
             // Minimal search bar
             HStack(spacing: 8) {
@@ -1416,6 +1541,48 @@ struct DownloadsView: View {
         .padding(.trailing, 2)
     }
 
+    private var editorialAutoSortSwitch: some View {
+        let isOn = activeWatcher.automaticSortingEnabled
+        let isDisabled = activeWatcher.automaticSortingSafetyIssueKey != nil
+        return Button {
+            guard !isDisabled else { return }
+            setAutomaticSorting(!isOn)
+        } label: {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(isOn ? Color(red: 0.16, green: 0.68, blue: 0.34) : DownloadsEditorialPalette.muted.opacity(0.45))
+                    .frame(width: 7, height: 7)
+                Text(SiloWellLocalization.text("downloads.preview.automaticSorting", locale: locale))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(DownloadsEditorialPalette.ink)
+                    .lineLimit(1)
+                ZStack(alignment: isOn ? .trailing : .leading) {
+                    Capsule()
+                        .fill(isOn ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.rule.opacity(0.55))
+                        .frame(width: 36, height: 20)
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 16, height: 16)
+                        .shadow(color: Color.black.opacity(0.18), radius: 1.5, x: 0, y: 1)
+                        .padding(2)
+                }
+                .animation(.spring(response: 0.22, dampingFraction: 0.72), value: isOn)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(DownloadsEditorialPalette.cardPaper.opacity(0.95), in: Capsule())
+            .overlay(Capsule().strokeBorder(DownloadsEditorialPalette.rule.opacity(0.75), lineWidth: 0.9))
+            .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: -1, tiltDegrees: 0, focusCornerRadius: 16))
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.55 : 1.0)
+        .accessibilityLabel(SiloWellLocalization.text("downloads.preview.automaticSorting", locale: locale))
+        .accessibilityValue(isOn ? "ON" : "OFF")
+        .accessibilityIdentifier("downloads.editorial.automaticSorting")
+    }
+
     private func editorialTabPill(title: String, count: Int, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
@@ -1427,8 +1594,8 @@ struct DownloadsView: View {
                         .opacity(isSelected ? 0.88 : 0.68)
                 }
             }
-            .font(.system(size: 12))
-            .padding(.horizontal, 11)
+            .font(.system(size: 11.5))
+            .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .foregroundStyle(isSelected ? Color.white : DownloadsEditorialPalette.ink)
             .background(
@@ -1452,7 +1619,7 @@ struct DownloadsView: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(DownloadsEditorialPalette.muted)
                 Spacer()
-                sortHistoryPresetMenu
+                editorialHistorySortMenu
                 Button { refreshHistory(realMode: realMode) } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 12, weight: .semibold))
@@ -1464,6 +1631,7 @@ struct DownloadsView: View {
                 .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.08, pressScale: 0.88, hoverOffsetY: -1, tiltDegrees: 6, focusCornerRadius: 7))
                 .disabled(operationInProgress)
             }
+            .zIndex(5)
 
             if sorted.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
@@ -1734,9 +1902,6 @@ struct DownloadsView: View {
                 if existingDownloadsModel.canSort {
                     Task {
                         await existingDownloadsModel.sortSelected()
-                        await existingDownloadsModel.refresh()
-                        refreshCategoryStatistics()
-                        refreshHistory(realMode: !context.isIsolatedTest)
                     }
                 } else {
                     openWindow(id: "existing-downloads")
@@ -1744,10 +1909,18 @@ struct DownloadsView: View {
             } label: {
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
-                    Text(SiloWellLocalization.text("downloads.editorial.organize", locale: locale))
-                        .font(.system(size: 14, weight: .bold))
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 14, weight: .semibold))
+                    if existingDownloadsModel.isSorting {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(.white)
+                        Text(locale.language.languageCode?.identifier == "ru" ? "Перемещение…" : "Moving…")
+                            .font(.system(size: 13.5, weight: .bold))
+                    } else {
+                        Text(SiloWellLocalization.text("downloads.editorial.organize", locale: locale))
+                            .font(.system(size: 14, weight: .bold))
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(Color.white.opacity(existingDownloadsModel.isBusy || activeWatcher.automaticSortingSafetyIssueKey != nil ? 0.85 : 1.0))
@@ -1791,11 +1964,15 @@ struct DownloadsView: View {
                 .clipped()
             }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .allowsHitTesting(false)
         }
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(Color(red: 0.72, green: 0.18, blue: 0.10).opacity(0.45), lineWidth: 1)
+                .allowsHitTesting(false)
         )
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .shadow(color: Color.black.opacity(0.12), radius: 6, x: 0, y: 2.5)
         .accessibilityIdentifier("downloads.editorial.destinations")
     }
@@ -2453,6 +2630,45 @@ struct DownloadsView: View {
         }
     }
 
+    private var editorialHistorySortMenu: some View {
+        let selected = SortHistoryPreset.allCases.first { $0.order == historyOrder }
+        let selectedTitleKey = selected?.titleKey ?? "history.newest"
+        return Menu {
+            ForEach(SortHistoryPreset.allCases) { preset in
+                Button {
+                    historyOrder = preset.order
+                } label: {
+                    if selected == preset {
+                        Label(SiloWellLocalization.text(preset.titleKey, locale: locale), systemImage: "checkmark")
+                    } else {
+                        Text(SiloWellLocalization.text(preset.titleKey, locale: locale))
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(SiloWellLocalization.text(selectedTitleKey, locale: locale))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(DownloadsEditorialPalette.ink)
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(DownloadsEditorialPalette.muted)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(DownloadsEditorialPalette.cardPaper.opacity(0.92), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 0.9))
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel(SiloWellLocalization.text("history.sortBy", locale: locale))
+        .accessibilityValue(SiloWellLocalization.text(selectedTitleKey, locale: locale))
+        .accessibilityHint(SiloWellLocalization.text("history.sortMenu.hint", locale: locale))
+    }
+
     private var sortHistoryPresetMenu: some View {
         let selected = SortHistoryPreset.allCases.first { $0.order == historyOrder }
         let selectedTitleKey = selected?.titleKey ?? "history.newest"
@@ -2791,6 +3007,7 @@ struct DownloadsView: View {
                             : "Файл перемещён в \(item.category)"
                     }
                     refreshCategoryStatistics()
+                    if usesScreenshotLayout { Task { await existingDownloadsModel.refresh() } }
                 case .failure(let error):
                     independentSandboxStatuses[item.id] = "Ошибка: \(error.localizedDescription)"
                     independentSandboxHistoryError = nil
@@ -2845,6 +3062,7 @@ struct DownloadsView: View {
                     independentSandboxStatuses[item.id] = message.isEmpty ? "Операция выполнена" : message
                     refreshHistory(realMode: realMode)
                     refreshCategoryStatistics()
+                    if usesScreenshotLayout { Task { await existingDownloadsModel.refresh() } }
                 } else {
                     independentSandboxStatuses[item.id] = "Ошибка: \(message.isEmpty ? "операция не выполнена" : message)"
                     refreshHistory(realMode: realMode)
