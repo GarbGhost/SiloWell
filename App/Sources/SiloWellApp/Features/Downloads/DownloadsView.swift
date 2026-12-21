@@ -2646,21 +2646,7 @@ struct DownloadsView: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
-                Text(SiloWellLocalization.text(selectedTitleKey, locale: locale))
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(DownloadsEditorialPalette.ink)
-                    .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(DownloadsEditorialPalette.muted)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(DownloadsEditorialPalette.cardPaper.opacity(0.92), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 0.9))
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            EditorialDropdownLabel(title: SiloWellLocalization.text(selectedTitleKey, locale: locale))
         }
         .menuStyle(.borderlessButton)
         .fixedSize(horizontal: true, vertical: false)

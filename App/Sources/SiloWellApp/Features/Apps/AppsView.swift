@@ -1784,64 +1784,31 @@ private struct AppsSectionSortControls: View {
     @Binding var state: AppsSectionSortState
     let locale: Locale
     let accessibilityID: String
-    @State private var isSortOptionsPresented = false
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button { isSortOptionsPresented = true } label: {
-                HStack(spacing: 5) {
-                    Text(SiloWellLocalization.text(state.key.titleKey, locale: locale))
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+        HStack(spacing: 6) {
+            Menu {
+                ForEach(AppsSectionSortKey.allCases) { key in
+                    Button {
+                        state.select(key)
+                    } label: {
+                        if state.key == key {
+                            Label(SiloWellLocalization.text(key.titleKey, locale: locale), systemImage: "checkmark")
+                        } else {
+                            Text(SiloWellLocalization.text(key.titleKey, locale: locale))
+                        }
+                    }
+                    .accessibilityIdentifier("apps.sort.option.\(accessibilityID).\(key.rawValue)")
                 }
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 9)
-                .frame(height: AppsLibraryDesignTokens.controlHeight)
-                .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1) }
+            } label: {
+                EditorialDropdownLabel(title: SiloWellLocalization.text(state.key.titleKey, locale: locale))
             }
-            .buttonStyle(AppsInteractiveButtonStyle())
+            .menuStyle(.borderlessButton)
+            .fixedSize(horizontal: true, vertical: false)
             .help(SiloWellLocalization.text("apps.sort", locale: locale))
             .accessibilityLabel(SiloWellLocalization.text(state.key.titleKey, locale: locale))
             .accessibilityValue(SiloWellLocalization.text(state.key.titleKey, locale: locale))
             .accessibilityIdentifier("apps.sort.key.\(accessibilityID)")
-            .popover(isPresented: $isSortOptionsPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(AppsSectionSortKey.allCases) { key in
-                        Button {
-                            state.select(key)
-                            isSortOptionsPresented = false
-                        } label: {
-                            HStack(spacing: 8) {
-                                Text(SiloWellLocalization.text(key.titleKey, locale: locale))
-                                Spacer(minLength: 12)
-                                if state.key == key {
-                                    Image(systemName: "checkmark")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .font(.body)
-                            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                            .padding(.horizontal, 8)
-                            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .background(state.key == key ? Color.primary.opacity(0.07) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        }
-                        .buttonStyle(AppsInteractiveButtonStyle(cornerRadius: 7))
-                        .accessibilityIdentifier("apps.sort.option.\(accessibilityID).\(key.rawValue)")
-                    }
-                }
-                .padding(.horizontal, 15)
-                .padding(.vertical, 10)
-                .frame(width: 248)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-                }
-                .onExitCommand { isSortOptionsPresented = false }
-            }
 
             Button { state.toggleDirection() } label: {
                 Image(systemName: state.direction == .ascending ? "arrow.up" : "arrow.down")

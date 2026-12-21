@@ -85,14 +85,25 @@ struct AppearanceSettingsView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(DownloadsEditorialPalette.ink)
                 Spacer(minLength: 12)
-                Picker(t("language.title"), selection: selectedLanguage) {
+                Menu {
                     ForEach(InterfaceLanguage.selectableLanguages) { language in
-                        Text(language.displayName(locale: locale)).tag(language)
+                        Button {
+                            selectedLanguage.wrappedValue = language
+                        } label: {
+                            if selectedLanguage.wrappedValue == language {
+                                Label(language.displayName(locale: locale), systemImage: "checkmark")
+                            } else {
+                                Text(language.displayName(locale: locale))
+                            }
+                        }
                     }
+                } label: {
+                    EditorialDropdownLabel(title: selectedLanguage.wrappedValue.displayName(locale: locale))
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .frame(width: 190, alignment: .trailing)
+                .menuStyle(.borderlessButton)
+                .fixedSize(horizontal: true, vertical: false)
+                .accessibilityLabel(t("language.title"))
+                .accessibilityValue(selectedLanguage.wrappedValue.displayName(locale: locale))
                 .accessibilityIdentifier("settings.language")
             }
 

@@ -500,13 +500,25 @@ struct SiloWellMenuContent: View {
     private var languageSettingsRow: some View {
         VStack(spacing: 2) {
             compactPickerRow("language.title") {
-                Picker(SiloWellLocalization.text("language.title", locale: languageSettings.locale), selection: selectedLanguage) {
+                Menu {
                     ForEach(InterfaceLanguage.selectableLanguages) { language in
-                        Text(language.displayName(locale: languageSettings.locale)).tag(language)
+                        Button {
+                            selectedLanguage.wrappedValue = language
+                        } label: {
+                            if selectedLanguage.wrappedValue == language {
+                                Label(language.displayName(locale: languageSettings.locale), systemImage: "checkmark")
+                            } else {
+                                Text(language.displayName(locale: languageSettings.locale))
+                            }
+                        }
                     }
+                } label: {
+                    EditorialDropdownLabel(title: selectedLanguage.wrappedValue.displayName(locale: languageSettings.locale))
                 }
-                .labelsHidden()
+                .menuStyle(.borderlessButton)
+                .fixedSize(horizontal: true, vertical: false)
                 .accessibilityLabel(SiloWellLocalization.text("language.title", locale: languageSettings.locale))
+                .accessibilityValue(selectedLanguage.wrappedValue.displayName(locale: languageSettings.locale))
             }
         }
         .pickerStyle(.menu)

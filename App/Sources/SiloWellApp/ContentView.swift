@@ -476,6 +476,19 @@ enum DownloadsEditorialPalette {
     static let paleBlue = Color(red: 0.86, green: 0.88, blue: 0.98)
 }
 
+struct EditorialDropdownLabel: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(DownloadsEditorialPalette.cobalt)
+            .lineLimit(1)
+            .frame(minHeight: 28, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+}
+
 struct EditorialBrandWordmark: View {
     var fontSize: CGFloat = 44
     var text: String = "SiloWell"
