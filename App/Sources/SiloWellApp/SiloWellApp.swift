@@ -93,6 +93,7 @@ final class SiloWellAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
         let menuPopover = NSPopover()
         menuPopover.behavior = .transient
         menuPopover.animates = true
+        menuPopover.appearance = NSAppearance(named: .aqua)
         menuPopover.delegate = self
         let hostingController = NSHostingController(
             rootView: SiloWellMenuContent(appState: appState)
@@ -212,6 +213,7 @@ enum SiloWellCompactPopoverWindowPolicy {
 
     static func configure(_ window: NSWindow) {
         window.collectionBehavior.formUnion(collectionBehavior)
+        window.appearance = NSAppearance(named: .aqua)
         window.isOpaque = false
         window.backgroundColor = .clear
         if let contentView = window.contentViewController?.view {
@@ -500,23 +502,23 @@ struct SiloWellMenuContent: View {
     private var languageSettingsRow: some View {
         VStack(spacing: 2) {
             compactPickerRow("language.title") {
-                Menu {
-                    ForEach(InterfaceLanguage.selectableLanguages) { language in
-                        Button {
-                            selectedLanguage.wrappedValue = language
-                        } label: {
-                            if selectedLanguage.wrappedValue == language {
-                                Label(language.displayName(locale: languageSettings.locale), systemImage: "checkmark")
-                            } else {
-                                Text(language.displayName(locale: languageSettings.locale))
-                            }
-                        }
+                EditorialNativeMenuButton(
+                    title: selectedLanguage.wrappedValue.displayName(locale: languageSettings.locale),
+                    options: InterfaceLanguage.selectableLanguages.map { language in
+                        EditorialNativeMenuOption(
+                            id: language.rawValue,
+                            title: language.displayName(locale: languageSettings.locale),
+                            isSelected: selectedLanguage.wrappedValue == language
+                        )
+                    },
+                    height: 28,
+                    cornerRadius: 7,
+                    alignMenuTrailing: true
+                ) { chosenID in
+                    if let language = InterfaceLanguage(rawValue: chosenID) {
+                        selectedLanguage.wrappedValue = language
                     }
-                } label: {
-                    EditorialDropdownLabel(title: selectedLanguage.wrappedValue.displayName(locale: languageSettings.locale))
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize(horizontal: true, vertical: false)
                 .accessibilityLabel(SiloWellLocalization.text("language.title", locale: languageSettings.locale))
                 .accessibilityValue(selectedLanguage.wrappedValue.displayName(locale: languageSettings.locale))
             }
@@ -752,17 +754,26 @@ private struct MainWindowTransparencyConfigurator: NSViewRepresentable {
 
 enum SiloWellMainWindowPolicy {
     static let contentSize = NSSize(width: 1120, height: 760)
+    static let minContentSize = NSSize(width: 1020, height: 680)
 
     static func configure(_ window: NSWindow) {
-        window.styleMask.insert(.fullSizeContentView)
+        window.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
+        window.appearance = NSAppearance(named: .aqua)
         window.titlebarAppearsTransparent = true
-        window.toolbarStyle = .unifiedCompact
+        window.titlebarSeparatorStyle = .none
+        window.toolbarStyle = .unified
         window.titleVisibility = .hidden
-        window.setContentSize(contentSize)
-        window.contentMinSize = contentSize
-        window.contentMaxSize = contentSize
+        window.toolbar?.showsBaselineSeparator = false
+        window.minSize = minContentSize
+        window.contentMinSize = minContentSize
+        window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        if window.contentRect(forFrameRect: window.frame).width < minContentSize.width ||
+           window.contentRect(forFrameRect: window.frame).height < minContentSize.height {
+            window.setContentSize(contentSize)
+        }
         window.isOpaque = false
         window.backgroundColor = .clear
+        window.isMovableByWindowBackground = true
         window.contentView?.wantsLayer = true
         window.contentView?.layer?.backgroundColor = NSColor.clear.cgColor
     }
@@ -773,6 +784,10 @@ private final class MainWindowConfigurationView: NSView {
         super.viewDidMoveToWindow()
         guard let window, window.styleMask.contains(.titled) else { return }
         SiloWellMainWindowPolicy.configure(window)
+        DispatchQueue.main.async { [weak window] in
+            guard let window, window.styleMask.contains(.titled) else { return }
+            SiloWellMainWindowPolicy.configure(window)
+        }
     }
 }
 
@@ -867,7 +882,7 @@ private struct MenuActionButton: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.015, pressScale: 0.97, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 10))
         .focused($isFocused)
         .background(
             isHighlighted ? accent.opacity(0.16) : .clear,

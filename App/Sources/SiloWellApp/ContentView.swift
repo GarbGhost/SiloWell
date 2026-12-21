@@ -69,7 +69,12 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(
+            minWidth: SiloWellMainWindowPolicy.minContentSize.width,
+            maxWidth: .infinity,
+            minHeight: SiloWellMainWindowPolicy.minContentSize.height,
+            maxHeight: .infinity
+        )
         .ignoresSafeArea()
         .background(DownloadsEditorialPalette.paper.ignoresSafeArea())
         .tint(DownloadsEditorialPalette.cobalt)
@@ -300,25 +305,76 @@ private struct EditorialApplicationShell<Content: View>: View {
 
     private func editorialWordmark(availableHeight: CGFloat) -> some View {
         let fragment = brandFragment
-        let referenceSize = min(124, availableHeight * 0.17)
+        let referenceSize = min(132, max(108, availableHeight * 0.175))
         // Balance W width inside the 174pt sidebar so Well never clips or overlaps content.
         let largeSize = referenceSize * (fragment.large == "W" ? 0.68 : 0.86)
+        let smallSize: CGFloat = fragment.small == "ell" ? 28 : 38
 
-        return HStack(alignment: .firstTextBaseline, spacing: fragment.large == "W" ? -5 : 2) {
+        let letters = HStack(alignment: .firstTextBaseline, spacing: fragment.large == "W" ? -5 : 2) {
             Text(fragment.large)
                 .font(.system(size: largeSize, weight: .black, design: .serif))
-                .foregroundStyle(DownloadsEditorialPalette.paper.opacity(0.97))
 
             Text(fragment.small)
-                .font(.system(size: fragment.small == "ell" ? 26 : 36, weight: .black, design: .serif))
+                .font(.system(size: smallSize, weight: .black, design: .serif))
                 .tracking(0.2)
-                .foregroundStyle(DownloadsEditorialPalette.paper.opacity(0.95))
                 .offset(x: fragment.large == "W" ? -4 : 0, y: 4)
         }
-        .shadow(color: Color.black.opacity(0.16), radius: 2, x: 0, y: 1)
+
+        let coralFace: some View = Group {
+            if let texture = Bundle.module
+                .url(forResource: "CoralPaperTexture", withExtension: "png")
+                .flatMap(NSImage.init(contentsOf:)) {
+                letters
+                    .foregroundStyle(Color.clear)
+                    .overlay {
+                        Image(nsImage: texture)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                    .mask(letters)
+            } else {
+                letters.foregroundStyle(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.941, green: 0.322, blue: 0.220),
+                            Color(red: 0.882, green: 0.263, blue: 0.165)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            }
+        }
+
+        return ZStack {
+            // Layered paper-cut 3D extrusion matching the coral handmade paper texture
+            letters
+                .foregroundStyle(Color(red: 0.42, green: 0.10, blue: 0.05).opacity(0.26))
+                .offset(x: 4.5, y: 5.5)
+            letters
+                .foregroundStyle(Color(red: 0.54, green: 0.14, blue: 0.07).opacity(0.52))
+                .offset(x: 3.0, y: 3.5)
+            letters
+                .foregroundStyle(Color(red: 0.68, green: 0.20, blue: 0.11).opacity(0.82))
+                .offset(x: 1.5, y: 1.8)
+            // Front coral paper texture face clipped strictly to letter shapes
+            coralFace
+                .overlay(
+                    letters
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.14), Color.clear, Color.black.opacity(0.10)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .allowsHitTesting(false)
+                )
+        }
+        .shadow(color: Color(red: 0.32, green: 0.08, blue: 0.04).opacity(0.24), radius: 6, x: 3, y: 6)
         .fixedSize()
         .padding(.leading, 14)
-        .padding(.bottom, 16)
+        .padding(.bottom, 18)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
@@ -326,12 +382,11 @@ private struct EditorialApplicationShell<Content: View>: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
-                if let paperCollage = Bundle.module
-                    .url(forResource: "DownloadsPaperCollage", withExtension: "png")
+                if let creamPaper = Bundle.module
+                    .url(forResource: "CleanCreamPaper", withExtension: "png")
                     .flatMap(NSImage.init(contentsOf:)) {
-                    Image(nsImage: paperCollage)
-                        .resizable()
-                        .scaledToFill()
+                    Image(nsImage: creamPaper)
+                        .resizable(resizingMode: .tile)
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .clipped()
                         .accessibilityHidden(true)
@@ -349,18 +404,7 @@ private struct EditorialApplicationShell<Content: View>: View {
                         }
                         .clipped()
                     Rectangle()
-                        .fill(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: DownloadsEditorialPalette.rule.opacity(0.75), location: 0.0),
-                                    .init(color: DownloadsEditorialPalette.rule.opacity(0.72), location: 0.50),
-                                    .init(color: DownloadsEditorialPalette.rule.opacity(0.28), location: 0.62),
-                                    .init(color: .clear, location: 0.72)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
+                        .fill(DownloadsEditorialPalette.rule.opacity(0.60))
                         .frame(width: 1)
                     content
                         .padding(.top, 24)
@@ -398,7 +442,7 @@ private struct EditorialApplicationShell<Content: View>: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.top, 46)
+        .padding(.top, 52)
         .padding(.bottom, 14)
         .frame(maxHeight: .infinity, alignment: .topLeading)
     }
@@ -476,16 +520,277 @@ enum DownloadsEditorialPalette {
     static let paleBlue = Color(red: 0.86, green: 0.88, blue: 0.98)
 }
 
-struct EditorialDropdownLabel: View {
+struct EditorialNativeMenuOption: Identifiable, Equatable {
+    let id: String
     let title: String
+    let isSelected: Bool
+}
+
+struct EditorialNativeMenuButton: View {
+    let title: String
+    let options: [EditorialNativeMenuOption]
+    var height: CGFloat = 32
+    var minWidth: CGFloat? = nil
+    var cornerRadius: CGFloat = 8
+    var alignMenuTrailing: Bool = false
+    let onSelect: (String) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+    @State private var isPressed = false
 
     var body: some View {
-        Text(title)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(DownloadsEditorialPalette.cobalt)
-            .lineLimit(1)
-            .frame(minHeight: 28, alignment: .leading)
-            .contentShape(Rectangle())
+        EditorialNativeMenuRepresentable(
+            options: options,
+            alignMenuTrailing: alignMenuTrailing,
+            onSelect: onSelect,
+            onHoverChange: { isHovered = $0 },
+            onPressChange: { isPressed = $0 }
+        ) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DownloadsEditorialPalette.cobalt)
+                    .lineLimit(1)
+                if minWidth != nil {
+                    Spacer(minLength: 4)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(DownloadsEditorialPalette.cobalt.opacity(0.85))
+            }
+            .padding(.horizontal, 11)
+            .frame(minWidth: minWidth, minHeight: height, maxHeight: height, alignment: .leading)
+            .background(
+                isHovered
+                    ? DownloadsEditorialPalette.paleBlue.opacity(0.65)
+                    : DownloadsEditorialPalette.cardPaper.opacity(0.92),
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        isHovered
+                            ? DownloadsEditorialPalette.cobalt.opacity(0.45)
+                            : DownloadsEditorialPalette.rule.opacity(0.7),
+                        lineWidth: isHovered ? 1.0 : 0.9
+                    )
+            )
+            .shadow(
+                color: Color.black.opacity(isHovered && !isPressed ? 0.06 : 0.0),
+                radius: isHovered ? 3 : 0,
+                x: 0,
+                y: isHovered ? 1.5 : 0
+            )
+            .scaleEffect(reduceMotion ? 1.0 : (isPressed ? 0.96 : (isHovered ? 1.02 : 1.0)))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: isPressed)
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .padding(5)
+        }
+        .fixedSize(horizontal: true, vertical: true)
+        .padding(-5)
+    }
+}
+
+private struct EditorialNativeMenuRepresentable<Content: View>: NSViewRepresentable {
+    let options: [EditorialNativeMenuOption]
+    let alignMenuTrailing: Bool
+    let onSelect: (String) -> Void
+    let onHoverChange: (Bool) -> Void
+    let onPressChange: (Bool) -> Void
+    @ViewBuilder let content: () -> Content
+
+    func makeNSView(context: Context) -> EditorialMenuHostView<Content> {
+        let view = EditorialMenuHostView(rootView: content())
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateNSView(_ nsView: EditorialMenuHostView<Content>, context: Context) {
+        context.coordinator.options = options
+        context.coordinator.alignMenuTrailing = alignMenuTrailing
+        context.coordinator.onSelect = onSelect
+        context.coordinator.onHoverChange = onHoverChange
+        context.coordinator.onPressChange = onPressChange
+        nsView.coordinator = context.coordinator
+        nsView.hostingView.rootView = content()
+        nsView.invalidateIntrinsicContentSize()
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(
+            options: options,
+            alignMenuTrailing: alignMenuTrailing,
+            onSelect: onSelect,
+            onHoverChange: onHoverChange,
+            onPressChange: onPressChange
+        )
+    }
+
+    final class Coordinator: NSObject {
+        var options: [EditorialNativeMenuOption]
+        var alignMenuTrailing: Bool
+        var onSelect: (String) -> Void
+        var onHoverChange: (Bool) -> Void
+        var onPressChange: (Bool) -> Void
+
+        init(
+            options: [EditorialNativeMenuOption],
+            alignMenuTrailing: Bool,
+            onSelect: @escaping (String) -> Void,
+            onHoverChange: @escaping (Bool) -> Void,
+            onPressChange: @escaping (Bool) -> Void
+        ) {
+            self.options = options
+            self.alignMenuTrailing = alignMenuTrailing
+            self.onSelect = onSelect
+            self.onHoverChange = onHoverChange
+            self.onPressChange = onPressChange
+        }
+
+        @objc func handleMenuItem(_ sender: NSMenuItem) {
+            guard let id = sender.representedObject as? String else { return }
+            onSelect(id)
+        }
+
+        func showMenu(from view: NSView) {
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            for option in options {
+                let item = NSMenuItem(title: option.title, action: #selector(handleMenuItem(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = option.id
+                item.state = option.isSelected ? .on : .off
+                item.isEnabled = true
+                menu.addItem(item)
+            }
+            let menuWidth = menu.size.width
+            // Open with a crisp 6 pt gap below the visible button border (accounting for 5 pt inner buffer).
+            onPressChange(true)
+            menu.popUp(positioning: nil, at: NSPoint(x: alignMenuTrailing ? max(5, view.bounds.width - menuWidth - 5) : 5, y: view.bounds.height + 1), in: view)
+            onPressChange(false)
+        }
+    }
+}
+
+private final class EditorialMenuHostView<Content: View>: NSView {
+    let hostingView: NSHostingView<Content>
+    weak var coordinator: EditorialNativeMenuRepresentable<Content>.Coordinator?
+    private var trackingArea: NSTrackingArea?
+
+    override var isFlipped: Bool { true }
+
+    override var intrinsicContentSize: NSSize {
+        hostingView.intrinsicContentSize
+    }
+
+    init(rootView: Content) {
+        self.hostingView = NSHostingView(rootView: rootView)
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        hostingView.wantsLayer = true
+        hostingView.layer?.masksToBounds = false
+        hostingView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(hostingView)
+        NSLayoutConstraint.activate([
+            hostingView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            hostingView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            hostingView.topAnchor.constraint(equalTo: topAnchor),
+            hostingView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds.insetBy(dx: 5, dy: 5),
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        coordinator?.onHoverChange(true)
+        NSCursor.pointingHand.set()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        coordinator?.onHoverChange(false)
+        NSCursor.arrow.set()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        coordinator?.showMenu(from: self)
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+}
+
+struct EditorialRefreshButton: View {
+    var size: CGFloat = 32
+    var isRefreshing: Bool = false
+    var isDisabled: Bool = false
+    var helpText: String? = nil
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var spinAngle: Double = 0
+
+    var body: some View {
+        Button {
+            if !reduceMotion {
+                withAnimation(.easeInOut(duration: 0.5)) {
+                    spinAngle += 360
+                }
+            }
+            action()
+        } label: {
+            Group {
+                if isRefreshing {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                        .rotationEffect(.degrees(spinAngle))
+                }
+            }
+            .frame(width: size, height: size)
+            .background(
+                DownloadsEditorialPalette.cardPaper.opacity(0.92),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(
+                        isRefreshing
+                            ? DownloadsEditorialPalette.cobalt.opacity(0.45)
+                            : DownloadsEditorialPalette.rule.opacity(0.7),
+                        lineWidth: 0.9
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.08, pressScale: 0.90, hoverOffsetY: -1, tiltDegrees: 8, focusCornerRadius: 8))
+        .disabled(isDisabled || isRefreshing)
+        .help(helpText ?? "")
     }
 }
 

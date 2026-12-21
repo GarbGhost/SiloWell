@@ -399,16 +399,14 @@ struct AppsView: View {
                         sortControls(sortState: $formulaSort, scope: .formulae)
                     }
 
-                    Button { inventory.refresh(locale: locale) } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(DownloadsEditorialPalette.ink)
+                    EditorialRefreshButton(
+                        size: 32,
+                        isRefreshing: inventory.isLoading,
+                        isDisabled: inventory.isLoading,
+                        helpText: SiloWellLocalization.text("apps.refresh", locale: locale)
+                    ) {
+                        inventory.refresh(locale: locale)
                     }
-                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.10, pressScale: 0.88, hoverOffsetY: -1, tiltDegrees: 8, focusCornerRadius: 8)).frame(width: 34, height: 34)
-                    .background(DownloadsEditorialPalette.cardPaper.opacity(0.92), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 1))
-                    .help(SiloWellLocalization.text("apps.refresh", locale: locale))
-                    .disabled(inventory.isLoading)
                 }
             } else {
                 HStack(spacing: 10) {
@@ -431,16 +429,14 @@ struct AppsView: View {
                     .background(DownloadsEditorialPalette.cardPaper.opacity(0.92), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 1))
 
-                    Button { inventory.refresh(locale: locale) } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(DownloadsEditorialPalette.ink)
+                    EditorialRefreshButton(
+                        size: 32,
+                        isRefreshing: inventory.isLoading,
+                        isDisabled: inventory.isLoading,
+                        helpText: SiloWellLocalization.text("apps.refresh", locale: locale)
+                    ) {
+                        inventory.refresh(locale: locale)
                     }
-                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.10, pressScale: 0.88, hoverOffsetY: -1, tiltDegrees: 8, focusCornerRadius: 8)).frame(width: 36, height: 36)
-                    .background(DownloadsEditorialPalette.cardPaper.opacity(0.92), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 1))
-                    .help(SiloWellLocalization.text("apps.refresh", locale: locale))
-                    .disabled(inventory.isLoading)
                 }
             }
         }
@@ -1768,15 +1764,40 @@ private struct AppsInteractiveButtonStyleBody: View {
     var body: some View {
         configuration.label
             .contentShape(shape)
-            .brightness(isHovered && !configuration.isPressed ? 0.025 : 0)
+            .brightness(isHovered && !configuration.isPressed ? 0.03 : 0)
             .overlay {
-                shape.strokeBorder(Color.primary.opacity(isHovered ? 0.14 : 0), lineWidth: 1)
-                    .allowsHitTesting(false)
+                shape.strokeBorder(
+                    isHovered
+                        ? DownloadsEditorialPalette.cobalt.opacity(0.30)
+                        : Color.clear,
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
             }
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: configuration.isPressed ? 0.1 : 0.16), value: isHovered)
+            .shadow(
+                color: Color.black.opacity(isHovered && !configuration.isPressed && !reduceMotion ? 0.07 : 0),
+                radius: isHovered ? 4 : 0,
+                x: 0,
+                y: isHovered ? 1.5 : 0
+            )
+            .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.945 : (isHovered ? 1.03 : 1)))
+            .offset(y: reduceMotion ? 0 : (configuration.isPressed ? 0.8 : (isHovered ? -1 : 0)))
+            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.72), value: isHovered)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: configuration.isPressed)
-            .onHover { isHovered = $0 }
+            .onHover { hovering in
+                isHovered = hovering
+                if hovering {
+                    NSCursor.pointingHand.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
+            .onDisappear {
+                if isHovered {
+                    NSCursor.pop()
+                    isHovered = false
+                }
+            }
     }
 }
 
@@ -1787,24 +1808,22 @@ private struct AppsSectionSortControls: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Menu {
-                ForEach(AppsSectionSortKey.allCases) { key in
-                    Button {
-                        state.select(key)
-                    } label: {
-                        if state.key == key {
-                            Label(SiloWellLocalization.text(key.titleKey, locale: locale), systemImage: "checkmark")
-                        } else {
-                            Text(SiloWellLocalization.text(key.titleKey, locale: locale))
-                        }
-                    }
-                    .accessibilityIdentifier("apps.sort.option.\(accessibilityID).\(key.rawValue)")
+            EditorialNativeMenuButton(
+                title: SiloWellLocalization.text(state.key.titleKey, locale: locale),
+                options: AppsSectionSortKey.allCases.map { key in
+                    EditorialNativeMenuOption(
+                        id: key.rawValue,
+                        title: SiloWellLocalization.text(key.titleKey, locale: locale),
+                        isSelected: state.key == key
+                    )
+                },
+                height: 32,
+                alignMenuTrailing: true
+            ) { chosenID in
+                if let key = AppsSectionSortKey(rawValue: chosenID) {
+                    state.select(key)
                 }
-            } label: {
-                EditorialDropdownLabel(title: SiloWellLocalization.text(state.key.titleKey, locale: locale))
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize(horizontal: true, vertical: false)
             .help(SiloWellLocalization.text("apps.sort", locale: locale))
             .accessibilityLabel(SiloWellLocalization.text(state.key.titleKey, locale: locale))
             .accessibilityValue(SiloWellLocalization.text(state.key.titleKey, locale: locale))
@@ -1812,12 +1831,20 @@ private struct AppsSectionSortControls: View {
 
             Button { state.toggleDirection() } label: {
                 Image(systemName: state.direction == .ascending ? "arrow.up" : "arrow.down")
-                    .font(.caption.weight(.semibold))
-                    .frame(width: AppsLibraryDesignTokens.controlHeight, height: AppsLibraryDesignTokens.controlHeight)
-                    .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: AppsLibraryDesignTokens.controlRadius, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1) }
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(DownloadsEditorialPalette.ink)
+                    .frame(width: 32, height: 32)
+                    .background(
+                        DownloadsEditorialPalette.cardPaper.opacity(0.92),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 0.9)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            .buttonStyle(AppsInteractiveButtonStyle())
+            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.08, pressScale: 0.90, hoverOffsetY: -1, tiltDegrees: 8, focusCornerRadius: 8))
             .help(SiloWellLocalization.text(directionTitleKey, locale: locale))
             .accessibilityLabel(SiloWellLocalization.text(directionTitleKey, locale: locale))
             .accessibilityIdentifier("apps.sort.direction.\(accessibilityID)")

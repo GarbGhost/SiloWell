@@ -140,6 +140,7 @@
 "downloads.folder" = "Загрузки";
 "app.launchFailed" = "Не удалось безопасно запустить SiloWell";
 "menu.tooltip" = "SiloWell — сортировка загрузок";
+"login.title" = "Запускать при входе";
 "login.installedOnly" = "Доступно только в установленной версии";
 "login.unavailable" = "Недоступно";
 "login.enabled" = "Запуск при входе включён";

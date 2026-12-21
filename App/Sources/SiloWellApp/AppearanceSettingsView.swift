@@ -85,23 +85,22 @@ struct AppearanceSettingsView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(DownloadsEditorialPalette.ink)
                 Spacer(minLength: 12)
-                Menu {
-                    ForEach(InterfaceLanguage.selectableLanguages) { language in
-                        Button {
-                            selectedLanguage.wrappedValue = language
-                        } label: {
-                            if selectedLanguage.wrappedValue == language {
-                                Label(language.displayName(locale: locale), systemImage: "checkmark")
-                            } else {
-                                Text(language.displayName(locale: locale))
-                            }
-                        }
+                EditorialNativeMenuButton(
+                    title: selectedLanguage.wrappedValue.displayName(locale: locale),
+                    options: InterfaceLanguage.selectableLanguages.map { language in
+                        EditorialNativeMenuOption(
+                            id: language.rawValue,
+                            title: language.displayName(locale: locale),
+                            isSelected: selectedLanguage.wrappedValue == language
+                        )
+                    },
+                    height: 32,
+                    alignMenuTrailing: true
+                ) { chosenID in
+                    if let language = InterfaceLanguage(rawValue: chosenID) {
+                        selectedLanguage.wrappedValue = language
                     }
-                } label: {
-                    EditorialDropdownLabel(title: selectedLanguage.wrappedValue.displayName(locale: locale))
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize(horizontal: true, vertical: false)
                 .accessibilityLabel(t("language.title"))
                 .accessibilityValue(selectedLanguage.wrappedValue.displayName(locale: locale))
                 .accessibilityIdentifier("settings.language")
@@ -109,30 +108,33 @@ struct AppearanceSettingsView: View {
 
             rowDivider
 
-            VStack(alignment: .leading, spacing: 5) {
-                Toggle(isOn: Binding(
-                    get: { loginItemSettings.isEnabled },
-                    set: { loginItemSettings.setEnabled($0) }
-                )) {
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(t("login.title"))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(DownloadsEditorialPalette.ink)
+
+                    Text(loginItemSettings.localizedStatusMessage(locale: locale))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(loginItemSettings.status == .requiresApproval ? Color.orange : DownloadsEditorialPalette.muted)
+
+                    if let error = loginItemSettings.localizedErrorMessage(locale: locale) {
+                        Text(error)
+                            .font(.system(size: 11))
+                            .foregroundStyle(DownloadsEditorialPalette.coral)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                Spacer(minLength: 12)
+                Toggle(t("login.title"), isOn: Binding(
+                    get: { loginItemSettings.isEnabled },
+                    set: { loginItemSettings.setEnabled($0) }
+                ))
+                .labelsHidden()
                 .toggleStyle(.switch)
                 .tint(DownloadsEditorialPalette.cobalt)
                 .disabled(!loginItemSettings.isAvailable)
                 .accessibilityIdentifier("settings.loginItem")
-
-                Text(loginItemSettings.localizedStatusMessage(locale: locale))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(loginItemSettings.status == .requiresApproval ? Color.orange : DownloadsEditorialPalette.muted)
-
-                if let error = loginItemSettings.localizedErrorMessage(locale: locale) {
-                    Text(error)
-                        .font(.system(size: 11))
-                        .foregroundStyle(DownloadsEditorialPalette.coral)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
         }
     }

@@ -138,6 +138,7 @@
 "downloads.folder" = "Downloads";
 "app.launchFailed" = "SiloWell could not start safely";
 "menu.tooltip" = "SiloWell — download sorting";
+"login.title" = "Launch at login";
 "login.installedOnly" = "Available only in the installed app";
 "login.unavailable" = "Unavailable";
 "login.enabled" = "Launch at login is on";

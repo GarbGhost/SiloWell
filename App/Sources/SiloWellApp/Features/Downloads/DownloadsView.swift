@@ -1120,6 +1120,13 @@ struct DownloadsView: View {
     @State private var duplicateGroups: [DuplicateFileGroup] = []
     @State private var duplicateScanSummary: String?
     @State private var isScanningForDuplicates = false
+    @State private var isRefreshingHistory = false
+    @State private var duplicateActionError: String?
+    @State private var duplicateToRename: URL?
+    @State private var duplicateRenameInput = ""
+    @State private var isShowingDuplicateRename = false
+    @State private var duplicateToTrash: URL?
+    @State private var isShowingDuplicateTrashConfirm = false
     @State private var liveSortHistory: [SortHistoryItem] = []
     @State private var sandboxSortHistory: [SortHistoryItem] = []
     @State private var liveSortHistorySizes: [String: Int64] = [:]
@@ -1620,16 +1627,14 @@ struct DownloadsView: View {
                     .foregroundStyle(DownloadsEditorialPalette.muted)
                 Spacer()
                 editorialHistorySortMenu
-                Button { refreshHistory(realMode: realMode) } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(DownloadsEditorialPalette.ink)
-                        .frame(width: 28, height: 28)
-                        .background(DownloadsEditorialPalette.cardPaper.opacity(0.92), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 0.9))
+                EditorialRefreshButton(
+                    size: 32,
+                    isRefreshing: isRefreshingHistory,
+                    isDisabled: operationInProgress,
+                    helpText: locale.language.languageCode?.identifier == "ru" ? "Обновить историю" : "Refresh history"
+                ) {
+                    refreshHistory(realMode: realMode)
                 }
-                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.08, pressScale: 0.88, hoverOffsetY: -1, tiltDegrees: 6, focusCornerRadius: 7))
-                .disabled(operationInProgress)
             }
             .zIndex(5)
 
@@ -1676,7 +1681,7 @@ struct DownloadsView: View {
                     Text(isRussian ? "Поиск совпадающих файлов" : "Matching file scan")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(DownloadsEditorialPalette.ink)
-                    Text(isRussian ? "Только чтение · ничего не удаляет и не перемещает" : "Read-only · never deletes or moves files")
+                    Text(isRussian ? "Сравнивает содержимое · действия выполняются только по вашему выбору" : "Compares file contents · actions run only when you choose")
                         .font(.system(size: 11))
                         .foregroundStyle(DownloadsEditorialPalette.muted)
                 }
@@ -1707,6 +1712,13 @@ struct DownloadsView: View {
                     .foregroundStyle(DownloadsEditorialPalette.muted)
             }
 
+            if let duplicateActionError {
+                Label(duplicateActionError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(DownloadsEditorialPalette.coral)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if duplicateGroups.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(isRussian ? "Дубликаты не найдены" : "No duplicates found")
@@ -1723,23 +1735,56 @@ struct DownloadsView: View {
                 ScrollView {
                     LazyVStack(spacing: 9) {
                         ForEach(Array(duplicateGroups.enumerated()), id: \.element.id) { index, group in
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 8) {
                                 Text(String(format: SiloWellLocalization.text("duplicates.group", locale: locale), locale: locale, index + 1, SiloWellLocalization.bytes(group.size, locale: locale)))
                                     .font(.system(size: 12.5, weight: .bold))
                                     .foregroundStyle(DownloadsEditorialPalette.ink)
                                 ForEach(group.files, id: \.self) { file in
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(file.lastPathComponent)
-                                            .font(.system(size: 12, weight: .medium))
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                        Text(file.deletingLastPathComponent().path)
-                                            .font(.system(size: 10, design: .monospaced))
-                                            .foregroundStyle(DownloadsEditorialPalette.muted)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                            .textSelection(.enabled)
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(file.lastPathComponent)
+                                                .font(.system(size: 12.5, weight: .semibold))
+                                                .foregroundStyle(DownloadsEditorialPalette.ink)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                            Text(file.deletingLastPathComponent().path)
+                                                .font(.system(size: 10, design: .monospaced))
+                                                .foregroundStyle(DownloadsEditorialPalette.muted)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                                .textSelection(.enabled)
+                                        }
+                                        HStack(spacing: 6) {
+                                            Spacer(minLength: 0)
+                                            duplicateActionChip(
+                                                title: isRussian ? "В Finder" : "Reveal",
+                                                symbol: "folder",
+                                                tint: DownloadsEditorialPalette.ink
+                                            ) {
+                                                NSWorkspace.shared.activateFileViewerSelecting([file])
+                                            }
+                                            duplicateActionChip(
+                                                title: isRussian ? "Переименовать…" : "Rename…",
+                                                symbol: "textformat",
+                                                tint: DownloadsEditorialPalette.ink
+                                            ) {
+                                                duplicateToRename = file
+                                                duplicateRenameInput = file.deletingPathExtension().lastPathComponent
+                                                isShowingDuplicateRename = true
+                                            }
+                                            duplicateActionChip(
+                                                title: isRussian ? "В Корзину" : "Move to Trash",
+                                                symbol: "trash",
+                                                tint: DownloadsEditorialPalette.coral
+                                            ) {
+                                                duplicateToTrash = file
+                                                isShowingDuplicateTrashConfirm = true
+                                            }
+                                        }
                                     }
+                                    .padding(9)
+                                    .background(DownloadsEditorialPalette.paper.opacity(0.65), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.45), lineWidth: 0.7))
                                 }
                             }
                             .padding(11)
@@ -1751,6 +1796,107 @@ struct DownloadsView: View {
                     .padding(.bottom, 28)
                 }
             }
+        }
+        .alert(isRussian ? "Переименовать файл" : "Rename file", isPresented: $isShowingDuplicateRename) {
+            TextField(isRussian ? "Новое имя без расширения" : "New name without extension", text: $duplicateRenameInput)
+            Button(isRussian ? "Отмена" : "Cancel", role: .cancel) { duplicateToRename = nil }
+            Button(isRussian ? "Переименовать" : "Rename") {
+                if let target = duplicateToRename {
+                    renameDuplicateFile(target, newBaseName: duplicateRenameInput)
+                }
+                duplicateToRename = nil
+            }
+        } message: {
+            Text(isRussian ? "Расширение файла будет сохранено автоматически." : "The file extension will be preserved automatically.")
+        }
+        .alert(isRussian ? "Переместить копию в Корзину?" : "Move duplicate to Trash?", isPresented: $isShowingDuplicateTrashConfirm) {
+            Button(isRussian ? "Отмена" : "Cancel", role: .cancel) { duplicateToTrash = nil }
+            Button(isRussian ? "В Корзину" : "Move to Trash", role: .destructive) {
+                if let target = duplicateToTrash {
+                    trashDuplicateFile(target)
+                }
+                duplicateToTrash = nil
+            }
+        } message: {
+            Text(duplicateToTrash?.lastPathComponent ?? "")
+        }
+    }
+
+    private func duplicateActionChip(title: String, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
+        let isCoral = tint == DownloadsEditorialPalette.coral
+        return Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                    .font(.system(size: 10, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 9)
+            .frame(height: 25)
+            .background(
+                isCoral ? DownloadsEditorialPalette.coral.opacity(0.08) : DownloadsEditorialPalette.cardPaper.opacity(0.95),
+                in: RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                    .strokeBorder(
+                        isCoral ? DownloadsEditorialPalette.coral.opacity(0.32) : DownloadsEditorialPalette.rule.opacity(0.62),
+                        lineWidth: 0.75
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.94, hoverOffsetY: -0.5, tiltDegrees: 0.3, focusCornerRadius: 6.5))
+    }
+
+    private func renameDuplicateFile(_ file: URL, newBaseName: String) {
+        let isRussian = locale.language.languageCode?.identifier == "ru"
+        let trimmed = newBaseName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("/"), !trimmed.contains(":"), trimmed != ".", trimmed != ".." else {
+            duplicateActionError = isRussian ? "Укажите корректное имя без слэшей." : "Enter a valid filename without slashes."
+            return
+        }
+        let ext = file.pathExtension
+        let newName = ext.isEmpty ? trimmed : "\(trimmed).\(ext)"
+        let destination = file.deletingLastPathComponent().appendingPathComponent(newName)
+        guard destination != file else { return }
+        guard !FileManager.default.fileExists(atPath: destination.path) else {
+            duplicateActionError = isRussian ? "Файл с именем «\(newName)» уже существует." : "A file named \"\(newName)\" already exists."
+            return
+        }
+        do {
+            try FileManager.default.moveItem(at: file, to: destination)
+            duplicateActionError = nil
+            duplicateGroups = duplicateGroups.map { group in
+                DuplicateFileGroup(
+                    digest: group.digest,
+                    files: group.files.map { $0 == file ? destination : $0 },
+                    size: group.size
+                )
+            }
+            if usesScreenshotLayout { Task { await existingDownloadsModel.refresh() } }
+            refreshCategoryStatistics()
+        } catch {
+            duplicateActionError = (isRussian ? "Не удалось переименовать: " : "Could not rename: ") + error.localizedDescription
+        }
+    }
+
+    private func trashDuplicateFile(_ file: URL) {
+        let isRussian = locale.language.languageCode?.identifier == "ru"
+        do {
+            try FileManager.default.trashItem(at: file, resultingItemURL: nil)
+            duplicateActionError = nil
+            duplicateGroups = duplicateGroups.compactMap { group in
+                let remaining = group.files.filter { $0 != file }
+                guard remaining.count >= 2 else { return nil }
+                return DuplicateFileGroup(digest: group.digest, files: remaining, size: group.size)
+            }
+            if usesScreenshotLayout { Task { await existingDownloadsModel.refresh() } }
+            refreshCategoryStatistics()
+        } catch {
+            duplicateActionError = (isRussian ? "Не удалось переместить в Корзину: " : "Could not move to Trash: ") + error.localizedDescription
         }
     }
 
@@ -2633,23 +2779,23 @@ struct DownloadsView: View {
     private var editorialHistorySortMenu: some View {
         let selected = SortHistoryPreset.allCases.first { $0.order == historyOrder }
         let selectedTitleKey = selected?.titleKey ?? "history.newest"
-        return Menu {
-            ForEach(SortHistoryPreset.allCases) { preset in
-                Button {
-                    historyOrder = preset.order
-                } label: {
-                    if selected == preset {
-                        Label(SiloWellLocalization.text(preset.titleKey, locale: locale), systemImage: "checkmark")
-                    } else {
-                        Text(SiloWellLocalization.text(preset.titleKey, locale: locale))
-                    }
-                }
-            }
-        } label: {
-            EditorialDropdownLabel(title: SiloWellLocalization.text(selectedTitleKey, locale: locale))
+        let options = SortHistoryPreset.allCases.map { preset in
+            EditorialNativeMenuOption(
+                id: preset.id,
+                title: SiloWellLocalization.text(preset.titleKey, locale: locale),
+                isSelected: selected == preset
+            )
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize(horizontal: true, vertical: false)
+        return EditorialNativeMenuButton(
+            title: SiloWellLocalization.text(selectedTitleKey, locale: locale),
+            options: options,
+            height: 32,
+            alignMenuTrailing: true
+        ) { chosenID in
+            if let preset = SortHistoryPreset.allCases.first(where: { $0.id == chosenID }) {
+                historyOrder = preset.order
+            }
+        }
         .accessibilityLabel(SiloWellLocalization.text("history.sortBy", locale: locale))
         .accessibilityValue(SiloWellLocalization.text(selectedTitleKey, locale: locale))
         .accessibilityHint(SiloWellLocalization.text("history.sortMenu.hint", locale: locale))
@@ -3113,9 +3259,12 @@ struct DownloadsView: View {
         let historyRoot = operationContext.downloadsDirectory
         let managedCategories = Set(categories.map(\.name))
 
+        let refreshStartedAt = Date()
+        isRefreshingHistory = true
         do {
             try process.run()
         } catch {
+            isRefreshingHistory = false
             historyErrors[realMode ? "real" : "sandbox"] = "Не удалось открыть историю: \(error.localizedDescription)"
             return
         }
@@ -3137,7 +3286,10 @@ struct DownloadsView: View {
                 uniquingKeysWith: { first, _ in first }
             )
             let message = String(data: bytes, encoding: .utf8) ?? ""
-            DispatchQueue.main.async {
+            let elapsed = Date().timeIntervalSince(refreshStartedAt)
+            let remaining = max(0, 0.35 - elapsed)
+            DispatchQueue.main.asyncAfter(deadline: .now() + remaining) {
+                isRefreshingHistory = false
                 let key = realMode ? "real" : "sandbox"
                 if process.terminationStatus == 0, let decoded {
                     if realMode {
