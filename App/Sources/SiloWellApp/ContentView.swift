@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreText
 import AppKit
 
 struct ContentView: View {
@@ -24,7 +25,7 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             ZStack {
-                (usesScreenshotLayout ? DownloadsEditorialPalette.paper : Color(nsColor: .windowBackgroundColor))
+                SiloWellGlassWindowBackdrop(material: .hudWindow)
                 MainWindowWindowConfigurator()
                     .frame(width: 0, height: 0)
             }
@@ -56,28 +57,21 @@ struct ContentView: View {
                                      usesScreenshotLayout: true,
                                      initialScope: .homebrew)
                         } else if appState.selectedMainSection == .appearance {
-                            EditorialSettingsPage(context: context)
+                            EditorialSettingsPage(context: context, watcher: appState.activeWatcher)
                         } else {
                             Text("Безопасная конфигурация запуска недоступна")
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .environment(\.colorScheme, .light)
                 }
             } else {
                 Text("Безопасная конфигурация запуска недоступна")
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(
-            minWidth: SiloWellMainWindowPolicy.minContentSize.width,
-            maxWidth: .infinity,
-            minHeight: SiloWellMainWindowPolicy.minContentSize.height,
-            maxHeight: .infinity
-        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
-        .background(DownloadsEditorialPalette.paper.ignoresSafeArea())
-        .tint(DownloadsEditorialPalette.cobalt)
+        .tint(Color.accentColor)
     }
 
     private var screenshotNavigation: some View {
@@ -280,6 +274,7 @@ private struct EditorialApplicationShell<Content: View>: View {
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredSection: SiloWellMainSection?
+    @State private var hoveredSubtab: DownloadsSidebarSubtab?
     @Namespace private var navigationSelection
 
     init(
@@ -379,53 +374,78 @@ private struct EditorialApplicationShell<Content: View>: View {
         .allowsHitTesting(false)
     }
 
+    @State private var isCloseHovered = false
+
     var body: some View {
         GeometryReader { geometry in
-            ZStack(alignment: .bottomLeading) {
-                if let creamPaper = Bundle.module
-                    .url(forResource: "CleanCreamPaper", withExtension: "png")
-                    .flatMap(NSImage.init(contentsOf:)) {
-                    Image(nsImage: creamPaper)
-                        .resizable(resizingMode: .tile)
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                        .clipped()
-                        .accessibilityHidden(true)
-                } else {
-                    DownloadsEditorialPalette.paper
+            ZStack(alignment: .topLeading) {
+                HStack(spacing: 12) {
+                    sidebar
+                        .frame(width: 186)
+                        .frame(maxHeight: .infinity, alignment: .topLeading)
+                        .silowellGlassCard(cornerRadius: 18, interactive: false)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .padding(.leading, 12)
+                        .padding(.top, 44)
+                        .padding(.bottom, 14)
+                    content
+                        .padding(.top, 44)
+                        .padding(.trailing, 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
-                HStack(spacing: 0) {
-                    sidebar
-                        .frame(width: 174)
-                        .overlay(alignment: .bottomLeading) {
-                            if !brandFragment.large.isEmpty {
-                                editorialWordmark(availableHeight: geometry.size.height)
+                // Custom close-only button (minimizing/maximizing disabled; app stays in menu bar)
+                Button {
+                    if let window = NSApp.keyWindow ?? SiloWellMainWindowOpening.mainWindow(in: NSApp.windows) {
+                        window.close()
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(isCloseHovered ? Color.white : Color.primary.opacity(0.75))
+                        .frame(width: 24, height: 24)
+                        .background {
+                            if isCloseHovered {
+                                Circle()
+                                    .fill(Color(nsColor: .systemRed).opacity(0.90))
+                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75))
+                            } else {
+                                Circle()
+                                    .fill(Color.clear)
+                                    .silowellGlassCapsule(interactive: false)
                             }
                         }
-                        .clipped()
-                    Rectangle()
-                        .fill(DownloadsEditorialPalette.rule.opacity(0.60))
-                        .frame(width: 1)
-                    content
-                        .padding(.top, 24)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
+                        .contentShape(Circle())
                 }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.06, pressScale: 0.92, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 12))
+                .onHover { isCloseHovered = $0 }
+                .padding(.leading, 16)
+                .padding(.top, 14)
+                .help(locale.language.languageCode?.identifier == "ru" ? "Закрыть окно (приложение останется в меню-баре)" : "Close window (app stays in menu bar)")
+                .accessibilityLabel(locale.language.languageCode?.identifier == "ru" ? "Закрыть окно" : "Close window")
+                .accessibilityIdentifier("window.customCloseButton")
             }
-        .frame(width: geometry.size.width, height: geometry.size.height)
-        .clipped()
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .ignoresSafeArea()
-        .background(DownloadsEditorialPalette.paper.ignoresSafeArea())
-        .tint(DownloadsEditorialPalette.cobalt)
+        .tint(Color.accentColor)
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            sidebarLink(.downloads, title: t("downloads.preview.folderTitle"), symbol: "arrow.down.to.line", id: "downloads")
+        let isRussian = locale.language.languageCode?.identifier == "ru"
+        return VStack(alignment: .leading, spacing: 7) {
+            downloadsSidebarLink
+                .zIndex(10)
+
+            downloadsSubmenuContainer(isRussian: isRussian)
+                .zIndex(1)
+
             sidebarLink(.apps, title: t("downloads.preview.nav.apps"), symbol: "square.grid.2x2", id: "apps")
+                .zIndex(5)
             sidebarLink(.homebrew, title: t("downloads.preview.nav.homebrew"), symbol: "shippingbox", id: "homebrew")
+                .zIndex(5)
             sidebarLink(.appearance, title: t("downloads.preview.nav.settings"), symbol: "gearshape", id: "settings")
+                .zIndex(5)
 
             Spacer(minLength: 12)
             if context.isIsolatedTest {
@@ -442,41 +462,213 @@ private struct EditorialApplicationShell<Content: View>: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.top, 52)
+        .padding(.top, 14)
         .padding(.bottom, 14)
         .frame(maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var downloadsSidebarLink: some View {
+        let isSelected = appState.selectedMainSection == .downloads
+        let isHovered = hoveredSection == .downloads
+        let isHighlighted = isSelected || isHovered
+        let title = t("downloads.preview.folderTitle")
+        return Button {
+            let spring: Animation = .interpolatingSpring(mass: 0.72, stiffness: 175, damping: 14, initialVelocity: 0)
+            withAnimation(reduceMotion ? nil : spring) {
+                if appState.selectedMainSection == .downloads {
+                    appState.isDownloadsSubmenuExpanded.toggle()
+                } else {
+                    appState.selectedMainSection = .downloads
+                    appState.isDownloadsSubmenuExpanded = true
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Label(title, systemImage: "arrow.down.to.line")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .opacity(0.85)
+                    .rotationEffect(.degrees(appState.isDownloadsSubmenuExpanded ? 90 : 0))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .foregroundStyle(isHighlighted ? Color.white : Color.primary)
+            .background {
+                if isHighlighted {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.92))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
+                        )
+                } else {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.clear)
+                        .silowellGlassCard(cornerRadius: 9, interactive: false)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: isSelected)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: isHovered)
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 9))
+        .onHover { hoveredSection = $0 ? .downloads : nil }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("downloads.editorial.sidebar.downloads")
+    }
+
+    @ViewBuilder
+    private func downloadsSubmenuContainer(isRussian: Bool) -> some View {
+        let isExpanded = appState.isDownloadsSubmenuExpanded
+        VStack(alignment: .leading, spacing: 5) {
+            downloadsSubtabLink(
+                .files,
+                title: isRussian ? "Файлы" : "Files",
+                symbol: "doc.on.doc",
+                count: 0,
+                index: 0,
+                isExpanded: isExpanded
+            )
+            downloadsSubtabLink(
+                .history,
+                title: isRussian ? "История" : "History",
+                symbol: "clock.arrow.circlepath",
+                count: 0,
+                index: 1,
+                isExpanded: isExpanded
+            )
+            downloadsSubtabLink(
+                .duplicates,
+                title: isRussian ? "Дубликаты" : "Duplicates",
+                symbol: "square.on.square",
+                count: 0,
+                index: 2,
+                isExpanded: isExpanded
+            )
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .padding(.vertical, isExpanded ? 4 : 0)
+        .scaleEffect(y: reduceMotion ? 1 : (isExpanded ? 1 : 0.72), anchor: .top)
+        .frame(height: isExpanded ? 110 : 0, alignment: .top)
+        .clipped()
+        .opacity(isExpanded ? 1 : 0)
+        .allowsHitTesting(isExpanded)
+    }
+
+    private func downloadsSubtabLink(
+        _ subtab: DownloadsSidebarSubtab,
+        title: String,
+        symbol: String,
+        count: Int,
+        index: Int,
+        isExpanded: Bool
+    ) -> some View {
+        let isSelected = appState.selectedMainSection == .downloads && appState.selectedDownloadsSubtab == subtab
+        let isHovered = hoveredSubtab == subtab
+        let isHighlighted = isSelected || isHovered
+        return Button {
+            appState.selectedMainSection = .downloads
+            appState.selectedDownloadsSubtab = subtab
+            if !appState.isDownloadsSubmenuExpanded {
+                withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.86)) {
+                    appState.isDownloadsSubmenuExpanded = true
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 14)
+                Text(title)
+                    .font(.system(size: 11.5, weight: isHighlighted ? .semibold : .medium))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(isHighlighted ? Color.white : Color.primary.opacity(0.90))
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 1.5)
+                        .background(
+                            Capsule()
+                                .fill(isHighlighted ? Color.white.opacity(0.22) : Color.white.opacity(0.12))
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(isHighlighted ? 0.28 : 0.18), lineWidth: 0.65)
+                        )
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(isHighlighted ? Color.white : Color.primary.opacity(0.90))
+            .background {
+                if isHighlighted {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.accentColor.opacity(isSelected ? 0.88 : 0.72))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.20), lineWidth: 0.7)
+                        )
+                } else {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.7)
+                        )
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isSelected)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.015, pressScale: 0.96, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
+        .onHover { hoveredSubtab = $0 ? subtab : nil }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("downloads.editorial.sidebar.subtab.\(subtab.rawValue)")
     }
 
     private func sidebarLink(_ section: SiloWellMainSection, title: String, symbol: String, id: String) -> some View {
         let isSelected = appState.selectedMainSection == section
         let isHovered = hoveredSection == section
+        let isHighlighted = isSelected || isHovered
         return Button { appState.selectedMainSection = section } label: {
             Label(title, systemImage: symbol)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 12.5, weight: .semibold))
                 .lineLimit(2)
-                .padding(.horizontal, 9)
-                .frame(height: 40)
-                .foregroundStyle(isSelected ? .white : DownloadsEditorialPalette.ink)
-                .contentShape(RoundedRectangle(cornerRadius: 8))
+                .padding(.horizontal, 12)
+                .frame(height: 36)
+                .foregroundStyle(isHighlighted ? Color.white : Color.primary)
                 .background {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(DownloadsEditorialPalette.cobalt)
-                            .matchedGeometryEffect(id: "editorial-sidebar-selection", in: navigationSelection)
-                    } else if isHovered {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(DownloadsEditorialPalette.cobalt.opacity(0.10))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(DownloadsEditorialPalette.cobalt.opacity(0.24), lineWidth: 1)
-                            }
+                    if isHighlighted {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(Color.accentColor.opacity(0.92))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
+                            )
+                    } else {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(Color.clear)
+                            .silowellGlassCard(cornerRadius: 9, interactive: false)
                     }
                 }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isSelected)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
+                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: isSelected)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: isHovered)
         }
-        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.025, pressScale: 0.96, hoverOffsetY: -0.5, tiltDegrees: 0, focusCornerRadius: 8))
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 9))
         .onHover { hoveredSection = $0 ? section : nil }
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -486,6 +678,7 @@ private struct EditorialApplicationShell<Content: View>: View {
 
 private struct EditorialSettingsPage: View {
     let context: DownloadsRuntimeContext?
+    let watcher: SandboxWatcher?
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -495,29 +688,29 @@ private struct EditorialSettingsPage: View {
                 EditorialSectionSubtitle(
                     text: SiloWellLocalization.text("compact.settingsTitle", locale: locale),
                     symbol: "gearshape.fill",
-                    color: DownloadsEditorialPalette.muted,
+                    color: Color(red: 0.18, green: 0.80, blue: 0.76),
                     useAnimatedGear: true
                 )
                 .accessibilityAddTraits(.isHeader)
             }
-            AppearanceSettingsView(runtimeContext: context)
+            AppearanceSettingsView(runtimeContext: context, watcher: watcher)
         }
-        .padding(.horizontal, 26)
-        .padding(.top, 14)
+        .padding(.horizontal, 24)
+        .padding(.top, 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.clear)
     }
 }
 
 enum DownloadsEditorialPalette {
-    static let paper = Color(red: 0.965, green: 0.944, blue: 0.908)
-    static let cardPaper = Color(red: 0.980, green: 0.961, blue: 0.929)
-    static let ink = Color(red: 0.075, green: 0.067, blue: 0.058)
-    static let muted = Color(red: 0.38, green: 0.37, blue: 0.36)
-    static let rule = Color(red: 0.72, green: 0.68, blue: 0.61)
-    static let cobalt = Color(red: 0.04, green: 0.22, blue: 0.90)
-    static let coral = Color(red: 0.95, green: 0.26, blue: 0.12)
-    static let paleBlue = Color(red: 0.86, green: 0.88, blue: 0.98)
+    static let paper = Color(nsColor: .windowBackgroundColor).opacity(0.01)
+    static let cardPaper = Color(nsColor: .controlBackgroundColor).opacity(0.62)
+    static let ink = Color.primary.opacity(0.92)
+    static let muted = Color.primary.opacity(0.72)
+    static let rule = Color(nsColor: .separatorColor)
+    static let cobalt = Color.accentColor
+    static let coral = Color(nsColor: .systemOrange)
+    static let paleBlue = Color.accentColor.opacity(0.16)
 }
 
 struct EditorialNativeMenuOption: Identifiable, Equatable {
@@ -531,91 +724,240 @@ struct EditorialNativeMenuButton: View {
     let options: [EditorialNativeMenuOption]
     var height: CGFloat = 32
     var minWidth: CGFloat? = nil
-    var cornerRadius: CGFloat = 8
+    var cornerRadius: CGFloat = 9
     var alignMenuTrailing: Bool = false
     let onSelect: (String) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isOpen = false
     @State private var isHovered = false
-    @State private var isPressed = false
+    @State private var hoveredOptionID: String?
+    @State private var monitorController = DropdownEventMonitor()
+
+    private var openSpring: Animation {
+        .interpolatingSpring(mass: 0.72, stiffness: 175, damping: 14, initialVelocity: 0)
+    }
+
+    private var closeAnimation: Animation {
+        .easeOut(duration: 0.13)
+    }
+
+    private func setOpen(_ open: Bool) {
+        if open {
+            hoveredOptionID = nil
+            withAnimation(reduceMotion ? nil : openSpring) {
+                isOpen = true
+            }
+            monitorController.start(
+                onEscape: { setOpen(false) },
+                onOutsideClick: { setOpen(false) }
+            )
+        } else {
+            monitorController.stop()
+            var tx = Transaction(animation: nil)
+            tx.disablesAnimations = true
+            withTransaction(tx) {
+                hoveredOptionID = nil
+            }
+            withAnimation(reduceMotion ? nil : closeAnimation) {
+                isOpen = false
+            }
+        }
+    }
 
     var body: some View {
-        EditorialNativeMenuRepresentable(
-            options: options,
-            alignMenuTrailing: alignMenuTrailing,
-            onSelect: onSelect,
-            onHoverChange: { isHovered = $0 },
-            onPressChange: { isPressed = $0 }
-        ) {
+        Button {
+            setOpen(!isOpen)
+        } label: {
             HStack(spacing: 6) {
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(DownloadsEditorialPalette.cobalt)
+                    .foregroundStyle(Color.primary)
                     .lineLimit(1)
                 if minWidth != nil {
                     Spacer(minLength: 4)
                 }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(DownloadsEditorialPalette.cobalt.opacity(0.85))
+                    .foregroundStyle(Color.secondary)
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
             }
             .padding(.horizontal, 11)
             .frame(minWidth: minWidth, minHeight: height, maxHeight: height, alignment: .leading)
-            .background(
-                isHovered
-                    ? DownloadsEditorialPalette.paleBlue.opacity(0.65)
-                    : DownloadsEditorialPalette.cardPaper.opacity(0.92),
-                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .silowellGlassCard(
+                cornerRadius: cornerRadius,
+                interactive: false,
+                tint: (isHovered || isOpen) ? Color.accentColor.opacity(0.16) : nil
             )
-            .overlay(
+            .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(
-                        isHovered
-                            ? DownloadsEditorialPalette.cobalt.opacity(0.45)
-                            : DownloadsEditorialPalette.rule.opacity(0.7),
-                        lineWidth: isHovered ? 1.0 : 0.9
+                        isOpen ? Color.white.opacity(0.55) : (isHovered ? Color.white.opacity(0.32) : Color.clear),
+                        lineWidth: isOpen ? 1.0 : 0.75
                     )
-            )
-            .shadow(
-                color: Color.black.opacity(isHovered && !isPressed ? 0.06 : 0.0),
-                radius: isHovered ? 3 : 0,
-                x: 0,
-                y: isHovered ? 1.5 : 0
-            )
-            .scaleEffect(reduceMotion ? 1.0 : (isPressed ? 0.96 : (isHovered ? 1.02 : 1.0)))
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: isPressed)
+                    .allowsHitTesting(false)
+            }
             .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .padding(5)
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: cornerRadius))
+        .background(DropdownAnchorView(controller: monitorController, isButton: true).allowsHitTesting(false))
+        .onHover { isHovered = $0 }
+        .overlay(alignment: alignMenuTrailing ? .topTrailing : .topLeading) {
+            if isOpen {
+                let panelWidth = max(minWidth ?? 220, 220)
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(options) { option in
+                        let isRowHovered = hoveredOptionID == option.id
+                        Button {
+                            setOpen(false)
+                            onSelect(option.id)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .opacity(option.isSelected ? 1 : 0)
+                                    .frame(width: 12)
+                                Text(option.title)
+                                    .font(.system(size: 12, weight: option.isSelected ? .semibold : .medium))
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                            }
+                            .padding(.horizontal, 9)
+                            .frame(height: 28)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .foregroundStyle(isRowHovered ? Color.white : Color.primary.opacity(0.94))
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(isRowHovered ? Color.accentColor.opacity(0.92) : (option.isSelected ? Color.white.opacity(0.10) : Color.clear))
+                            )
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: isRowHovered)
+                            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        }
+                        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.0, pressScale: 0.98, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 7))
+                        .onHover { hoveredOptionID = $0 ? option.id : nil }
+                    }
+                }
+                .padding(5)
+                .frame(width: panelWidth)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(Color.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.9)
+                )
+                .background(DropdownAnchorView(controller: monitorController, isButton: false).allowsHitTesting(false))
+                .shadow(color: Color.black.opacity(0.32), radius: 16, x: 0, y: 8)
+                .compositingGroup()
+                .offset(y: height + 6)
+                .transition(
+                    .asymmetric(
+                        insertion: .opacity
+                            .combined(with: .scale(scale: 0.88, anchor: alignMenuTrailing ? .topTrailing : .topLeading))
+                            .combined(with: .offset(y: -8)),
+                        removal: .opacity
+                            .combined(with: .scale(scale: 0.96, anchor: alignMenuTrailing ? .topTrailing : .topLeading))
+                    )
+                )
+                .zIndex(999)
+            }
+        }
+        .zIndex(isOpen ? 500 : 1)
+        .onDisappear {
+            monitorController.stop()
+            isOpen = false
+            isHovered = false
+            hoveredOptionID = nil
         }
         .fixedSize(horizontal: true, vertical: true)
-        .padding(-5)
     }
 }
 
-private struct EditorialNativeMenuRepresentable<Content: View>: NSViewRepresentable {
+private final class DropdownEventMonitor {
+    weak var buttonView: NSView?
+    weak var panelView: NSView?
+    private var monitor: Any?
+
+    func start(onEscape: @escaping () -> Void, onOutsideClick: @escaping () -> Void) {
+        stop()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+            guard let self else { return event }
+            if event.type == .keyDown {
+                if event.keyCode == 53 {
+                    onEscape()
+                    return nil
+                }
+                return event
+            }
+            guard let window = event.window else { return event }
+            let location = event.locationInWindow
+            let inButton = self.buttonView.map { view in
+                view.window === window && view.convert(view.bounds, to: nil).contains(location)
+            } ?? false
+            let inPanel = self.panelView.map { view in
+                view.window === window && view.convert(view.bounds, to: nil).contains(location)
+            } ?? false
+            if !inButton && !inPanel {
+                DispatchQueue.main.async {
+                    onOutsideClick()
+                }
+            }
+            return event
+        }
+    }
+
+    func stop() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+    }
+
+    deinit {
+        stop()
+    }
+}
+
+private struct DropdownAnchorView: NSViewRepresentable {
+    let controller: DropdownEventMonitor
+    let isButton: Bool
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        if isButton {
+            controller.buttonView = view
+        } else {
+            controller.panelView = view
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if isButton {
+            controller.buttonView = nsView
+        } else {
+            controller.panelView = nsView
+        }
+    }
+}
+
+private struct EditorialMenuClickOverlay: NSViewRepresentable {
     let options: [EditorialNativeMenuOption]
     let alignMenuTrailing: Bool
     let onSelect: (String) -> Void
-    let onHoverChange: (Bool) -> Void
     let onPressChange: (Bool) -> Void
-    @ViewBuilder let content: () -> Content
 
-    func makeNSView(context: Context) -> EditorialMenuHostView<Content> {
-        let view = EditorialMenuHostView(rootView: content())
+    func makeNSView(context: Context) -> EditorialMenuClickView {
+        let view = EditorialMenuClickView()
         view.coordinator = context.coordinator
         return view
     }
 
-    func updateNSView(_ nsView: EditorialMenuHostView<Content>, context: Context) {
+    func updateNSView(_ nsView: EditorialMenuClickView, context: Context) {
         context.coordinator.options = options
         context.coordinator.alignMenuTrailing = alignMenuTrailing
         context.coordinator.onSelect = onSelect
-        context.coordinator.onHoverChange = onHoverChange
         context.coordinator.onPressChange = onPressChange
         nsView.coordinator = context.coordinator
-        nsView.hostingView.rootView = content()
-        nsView.invalidateIntrinsicContentSize()
     }
 
     func makeCoordinator() -> Coordinator {
@@ -623,7 +965,6 @@ private struct EditorialNativeMenuRepresentable<Content: View>: NSViewRepresenta
             options: options,
             alignMenuTrailing: alignMenuTrailing,
             onSelect: onSelect,
-            onHoverChange: onHoverChange,
             onPressChange: onPressChange
         )
     }
@@ -632,20 +973,17 @@ private struct EditorialNativeMenuRepresentable<Content: View>: NSViewRepresenta
         var options: [EditorialNativeMenuOption]
         var alignMenuTrailing: Bool
         var onSelect: (String) -> Void
-        var onHoverChange: (Bool) -> Void
         var onPressChange: (Bool) -> Void
 
         init(
             options: [EditorialNativeMenuOption],
             alignMenuTrailing: Bool,
             onSelect: @escaping (String) -> Void,
-            onHoverChange: @escaping (Bool) -> Void,
             onPressChange: @escaping (Bool) -> Void
         ) {
             self.options = options
             self.alignMenuTrailing = alignMenuTrailing
             self.onSelect = onSelect
-            self.onHoverChange = onHoverChange
             self.onPressChange = onPressChange
         }
 
@@ -666,79 +1004,23 @@ private struct EditorialNativeMenuRepresentable<Content: View>: NSViewRepresenta
                 menu.addItem(item)
             }
             let menuWidth = menu.size.width
-            // Open with a crisp 6 pt gap below the visible button border (accounting for 5 pt inner buffer).
+            let xOffset: CGFloat = alignMenuTrailing ? max(0, view.bounds.width - menuWidth) : 0
             onPressChange(true)
-            menu.popUp(positioning: nil, at: NSPoint(x: alignMenuTrailing ? max(5, view.bounds.width - menuWidth - 5) : 5, y: view.bounds.height + 1), in: view)
-            onPressChange(false)
+            DispatchQueue.main.async { [weak view] in
+                guard let view else { return }
+                menu.popUp(positioning: nil, at: NSPoint(x: xOffset, y: view.bounds.height + 6), in: view)
+                self.onPressChange(false)
+            }
         }
     }
 }
 
-private final class EditorialMenuHostView<Content: View>: NSView {
-    let hostingView: NSHostingView<Content>
-    weak var coordinator: EditorialNativeMenuRepresentable<Content>.Coordinator?
-    private var trackingArea: NSTrackingArea?
-
+private final class EditorialMenuClickView: NSView {
+    weak var coordinator: EditorialMenuClickOverlay.Coordinator?
     override var isFlipped: Bool { true }
-
-    override var intrinsicContentSize: NSSize {
-        hostingView.intrinsicContentSize
-    }
-
-    init(rootView: Content) {
-        self.hostingView = NSHostingView(rootView: rootView)
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.masksToBounds = false
-        hostingView.wantsLayer = true
-        hostingView.layer?.masksToBounds = false
-        hostingView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(hostingView)
-        NSLayoutConstraint.activate([
-            hostingView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            hostingView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            hostingView.topAnchor.constraint(equalTo: topAnchor),
-            hostingView.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
-        }
-        let area = NSTrackingArea(
-            rect: bounds.insetBy(dx: 5, dy: 5),
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        coordinator?.onHoverChange(true)
-        NSCursor.pointingHand.set()
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        coordinator?.onHoverChange(false)
-        NSCursor.arrow.set()
-    }
 
     override func mouseDown(with event: NSEvent) {
         coordinator?.showMenu(from: self)
-    }
-
-    override func resetCursorRects() {
-        super.resetCursorRects()
-        addCursorRect(bounds, cursor: .pointingHand)
     }
 }
 
@@ -768,29 +1050,36 @@ struct EditorialRefreshButton: View {
                 } else {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                        .foregroundStyle(Color.primary)
                         .rotationEffect(.degrees(spinAngle))
                 }
             }
             .frame(width: size, height: size)
-            .background(
-                DownloadsEditorialPalette.cardPaper.opacity(0.92),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .silowellGlassCard(
+                cornerRadius: 9,
+                interactive: false,
+                tint: isRefreshing ? Color.accentColor.opacity(0.22) : nil
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(
-                        isRefreshing
-                            ? DownloadsEditorialPalette.cobalt.opacity(0.45)
-                            : DownloadsEditorialPalette.rule.opacity(0.7),
-                        lineWidth: 0.9
-                    )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
-        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.08, pressScale: 0.90, hoverOffsetY: -1, tiltDegrees: 8, focusCornerRadius: 8))
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 9))
         .disabled(isDisabled || isRefreshing)
         .help(helpText ?? "")
+    }
+}
+
+private enum EditorialFontLoader {
+    private static let registered: Bool = {
+        guard let url = Bundle.module.url(forResource: "Fraunces", withExtension: "ttf") else {
+            return false
+        }
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        return true
+    }()
+
+    static func brandFont(size: CGFloat) -> Font {
+        _ = registered
+        return .custom("Fraunces-Bold", size: size)
     }
 }
 
@@ -799,20 +1088,11 @@ struct EditorialBrandWordmark: View {
     var text: String = "SiloWell"
 
     var body: some View {
-        Group {
-            if let texture = Bundle.module
-                .url(forResource: "SiloWellLetterTexture", withExtension: "png")
-                .flatMap(NSImage.init(contentsOf:)) {
-                Text(text)
-                    .foregroundStyle(ImagePaint(image: Image(nsImage: texture), scale: 0.28))
-            } else {
-                Text(text)
-                    .foregroundStyle(DownloadsEditorialPalette.ink)
-            }
-        }
-        .font(.custom("Futura-Bold", size: fontSize))
-        .tracking(-1.2)
-        .lineLimit(1)
+        Text(text)
+            .foregroundStyle(Color.primary)
+            .font(EditorialFontLoader.brandFont(size: fontSize))
+            .tracking(-0.5)
+            .lineLimit(1)
         .accessibilityHidden(true)
     }
 }
@@ -1083,9 +1363,9 @@ struct EditorialSectionSubtitle: View {
 /// and keyboard focus ring without altering the button's shape or colors.
 struct EditorialTactileButtonStyle: ButtonStyle {
     var hoverScale: CGFloat = 1.03
-    var pressScale: CGFloat = 0.945
-    var hoverOffsetY: CGFloat = -1.5
-    var tiltDegrees: Double = 0.6
+    var pressScale: CGFloat = 0.95
+    var hoverOffsetY: CGFloat = 0
+    var tiltDegrees: Double = 0
     var focusCornerRadius: CGFloat = 9
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
@@ -1115,6 +1395,7 @@ private struct EditorialTactileButtonBody: View {
     let isEnabled: Bool
 
     @State private var isHovered = false
+    @State private var isCursorPushed = false
     @FocusState private var isFocused: Bool
 
     private var activeScale: CGFloat {
@@ -1126,7 +1407,7 @@ private struct EditorialTactileButtonBody: View {
 
     private var activeOffsetY: CGFloat {
         guard isEnabled, !reduceMotion else { return 0 }
-        if configuration.isPressed { return 1.5 }
+        if configuration.isPressed { return hoverOffsetY == 0 ? 0 : 1.5 }
         if isHovered { return hoverOffsetY }
         return 0
     }
@@ -1141,8 +1422,18 @@ private struct EditorialTactileButtonBody: View {
     private var shadowRadius: CGFloat {
         guard isEnabled else { return 0 }
         if configuration.isPressed { return 1 }
-        if isHovered { return 5 }
+        if isHovered { return 4 }
         return 0
+    }
+
+    private func setCursor(_ active: Bool) {
+        if active && !isCursorPushed {
+            NSCursor.pointingHand.push()
+            isCursorPushed = true
+        } else if !active && isCursorPushed {
+            NSCursor.pop()
+            isCursorPushed = false
+        }
     }
 
     var body: some View {
@@ -1151,44 +1442,32 @@ private struct EditorialTactileButtonBody: View {
             .offset(y: activeOffsetY)
             .rotationEffect(.degrees(activeRotation))
             .shadow(
-                color: Color.black.opacity(isEnabled && isHovered && !configuration.isPressed ? 0.14 : 0),
+                color: Color.black.opacity(isEnabled && isHovered && !configuration.isPressed ? 0.12 : 0),
                 radius: shadowRadius,
                 x: 0,
-                y: isHovered ? 3 : 0
+                y: isHovered ? 2 : 0
             )
             .overlay {
                 if isFocused && isEnabled {
                     RoundedRectangle(cornerRadius: focusCornerRadius, style: .continuous)
-                        .strokeBorder(DownloadsEditorialPalette.cobalt.opacity(0.65), lineWidth: 2)
+                        .strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 2)
                         .padding(-2)
                         .allowsHitTesting(false)
                 }
             }
             .brightness(isEnabled && configuration.isPressed ? -0.05 : (isEnabled && isHovered ? 0.03 : 0))
-            .animation(
-                reduceMotion ? nil : (
-                    configuration.isPressed
-                        ? .spring(response: 0.16, dampingFraction: 0.62)
-                        : .spring(response: 0.28, dampingFraction: 0.68)
-                ),
-                value: isHovered
-            )
-            .animation(
-                reduceMotion ? nil : .spring(response: 0.14, dampingFraction: 0.58),
-                value: configuration.isPressed
-            )
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: isHovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: configuration.isPressed)
             .onHover { hovering in
                 isHovered = hovering
-                if isEnabled {
-                    if hovering { NSCursor.pointingHand.push() }
-                    else { NSCursor.pop() }
-                }
+                setCursor(hovering && isEnabled)
+            }
+            .onChange(of: isEnabled) { enabled in
+                if !enabled { setCursor(false) }
             }
             .onDisappear {
-                if isHovered {
-                    isHovered = false
-                    NSCursor.pop()
-                }
+                isHovered = false
+                setCursor(false)
             }
             .focused($isFocused)
     }
@@ -1219,7 +1498,7 @@ struct ScreenshotNavigationButtonStyle: ButtonStyle {
 }
 
 enum ScreenshotDesignPalette {
-    static let accent = Color(red: 0.05, green: 0.22, blue: 0.82)
+    static let accent = Color.accentColor
     static let contentHorizontalInset: CGFloat = 25
 
     static func navigationTint(for section: SiloWellMainSection) -> Color {

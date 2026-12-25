@@ -93,7 +93,6 @@ final class SiloWellAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
         let menuPopover = NSPopover()
         menuPopover.behavior = .transient
         menuPopover.animates = true
-        menuPopover.appearance = NSAppearance(named: .aqua)
         menuPopover.delegate = self
         let hostingController = NSHostingController(
             rootView: SiloWellMenuContent(appState: appState)
@@ -213,7 +212,6 @@ enum SiloWellCompactPopoverWindowPolicy {
 
     static func configure(_ window: NSWindow) {
         window.collectionBehavior.formUnion(collectionBehavior)
-        window.appearance = NSAppearance(named: .aqua)
         window.isOpaque = false
         window.backgroundColor = .clear
         if let contentView = window.contentViewController?.view {
@@ -374,6 +372,10 @@ struct SiloWellApp: App {
     var body: some Scene {
         Window("SiloWell", id: "main") {
             ContentView(appState: appState)
+                .frame(
+                    minWidth: SiloWellMainWindowPolicy.minContentSize.width,
+                    minHeight: SiloWellMainWindowPolicy.minContentSize.height
+                )
                 .environmentObject(appearanceSettings)
                 .environmentObject(languageSettings)
                 .environmentObject(loginItemSettings)
@@ -381,6 +383,7 @@ struct SiloWellApp: App {
                 .tint(ScreenshotDesignPalette.accent)
         }
         .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentMinSize)
         .defaultSize(width: SiloWellMainWindowPolicy.contentSize.width,
                      height: SiloWellMainWindowPolicy.contentSize.height)
         Window(SiloWellLocalization.text("existing.title", locale: languageSettings.locale), id: "existing-downloads") {
@@ -429,33 +432,8 @@ struct SiloWellMenuContent: View {
         .frame(width: 312, alignment: .leading)
         .modifier(OptionalExistingDownloadsOffer(watcher: watcher))
         .environment(\.locale, languageSettings.locale)
-        .environment(\.colorScheme, .light)
-        .tint(DownloadsEditorialPalette.cobalt)
-        .background {
-            GeometryReader { geo in
-                ZStack {
-                    if let paperCollage = Bundle.module
-                        .url(forResource: "DownloadsPaperCollage", withExtension: "png")
-                        .flatMap(NSImage.init(contentsOf:)) {
-                        Image(nsImage: paperCollage)
-                            .resizable()
-                            .scaledToFill()
-                            .scaleEffect(1.65)
-                            .frame(width: geo.size.width, height: geo.size.height)
-                            .clipped()
-                    } else {
-                        DownloadsEditorialPalette.paper
-                    }
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .clipped()
-            }
-            .clipShape(RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: SiloWellCompactPopoverWindowPolicy.cornerRadius, style: .continuous)
-                    .strokeBorder(DownloadsEditorialPalette.rule.opacity(0.65), lineWidth: 1)
-            }
-        }
+        .tint(Color.accentColor)
+        .background(Color.clear)
     }
 
     private var compactSettingsScreen: some View {
@@ -493,7 +471,7 @@ struct SiloWellMenuContent: View {
                     .foregroundStyle(menuAccent)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.04, pressScale: 0.94, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 6))
+            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 6))
             .accessibilityLabel(SiloWellLocalization.text("compact.backToMenu", locale: languageSettings.locale))
             Spacer(minLength: 0)
         }
@@ -754,28 +732,105 @@ private struct MainWindowTransparencyConfigurator: NSViewRepresentable {
 
 enum SiloWellMainWindowPolicy {
     static let contentSize = NSSize(width: 1120, height: 760)
-    static let minContentSize = NSSize(width: 1020, height: 680)
+    static let minContentSize = NSSize(width: 960, height: 680)
+
+    private static var fixedDelegates: [ObjectIdentifier: SiloWellFixedWindowDelegate] = [:]
 
     static func configure(_ window: NSWindow) {
-        window.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
-        window.appearance = NSAppearance(named: .aqua)
+        enforceLockedGeometry(window)
+        let id = ObjectIdentifier(window)
+        if fixedDelegates[id] == nil {
+            let delegate = SiloWellFixedWindowDelegate(forwarding: window.delegate)
+            fixedDelegates[id] = delegate
+            window.delegate = delegate
+        }
+    }
+
+    fileprivate static func enforceLockedGeometry(_ window: NSWindow) {
+        if !window.styleMask.contains(.titled) { window.styleMask.insert(.titled) }
+        if !window.styleMask.contains(.closable) { window.styleMask.insert(.closable) }
+        if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
+        if !window.styleMask.contains(.resizable) { window.styleMask.insert(.resizable) }
+        if window.styleMask.contains(.miniaturizable) { window.styleMask.remove(.miniaturizable) }
+        window.collectionBehavior.insert(.fullScreenNone)
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
-        window.toolbarStyle = .unified
         window.titleVisibility = .hidden
         window.toolbar?.showsBaselineSeparator = false
-        window.minSize = minContentSize
+
+        let minFrameSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: minContentSize)).size
+        window.minSize = minFrameSize
+        window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         window.contentMinSize = minContentSize
         window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        if window.contentRect(forFrameRect: window.frame).width < minContentSize.width ||
-           window.contentRect(forFrameRect: window.frame).height < minContentSize.height {
-            window.setContentSize(contentSize)
+        if window.contentLayoutRect.width < minContentSize.width ||
+            window.contentLayoutRect.height < minContentSize.height {
+            window.setContentSize(NSSize(
+                width: max(contentSize.width, window.contentLayoutRect.width),
+                height: max(contentSize.height, window.contentLayoutRect.height)
+            ))
         }
         window.isOpaque = false
         window.backgroundColor = .clear
         window.isMovableByWindowBackground = true
-        window.contentView?.wantsLayer = true
-        window.contentView?.layer?.backgroundColor = NSColor.clear.cgColor
+
+        // Hide native traffic lights; a custom close-only Liquid Glass button is rendered inside ContentView.
+        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = window.standardWindowButton(type) else { continue }
+            button.isHidden = true
+            button.isEnabled = false
+        }
+    }
+}
+
+private final class SiloWellFixedWindowDelegate: NSObject, NSWindowDelegate {
+    private weak var forwarded: NSWindowDelegate?
+
+    init(forwarding: NSWindowDelegate?) {
+        self.forwarded = forwarding
+    }
+
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        let minFrameSize = sender.frameRect(forContentRect: NSRect(origin: .zero, size: SiloWellMainWindowPolicy.minContentSize)).size
+        return NSSize(
+            width: max(minFrameSize.width, frameSize.width),
+            height: max(minFrameSize.height, frameSize.height)
+        )
+    }
+
+    func windowShouldZoom(_ window: NSWindow, toFrame newFrame: NSRect) -> Bool {
+        false
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        if let window = notification.object as? NSWindow {
+            SiloWellMainWindowPolicy.enforceLockedGeometry(window)
+        }
+        forwarded?.windowDidResize?(notification)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        if let window = notification.object as? NSWindow {
+            SiloWellMainWindowPolicy.enforceLockedGeometry(window)
+        }
+        forwarded?.windowDidBecomeKey?(notification)
+    }
+
+    func windowDidUpdate(_ notification: Notification) {
+        if let window = notification.object as? NSWindow,
+           window.styleMask.contains(.miniaturizable) ||
+           window.contentMinSize != SiloWellMainWindowPolicy.minContentSize {
+            SiloWellMainWindowPolicy.enforceLockedGeometry(window)
+        }
+        forwarded?.windowDidUpdate?(notification)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        forwarded?.windowShouldClose?(sender) ?? true
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        forwarded?.windowWillClose?(notification)
     }
 }
 
@@ -882,7 +937,7 @@ private struct MenuActionButton: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.015, pressScale: 0.97, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 10))
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 10))
         .focused($isFocused)
         .background(
             isHighlighted ? accent.opacity(0.16) : .clear,
@@ -893,7 +948,7 @@ private struct MenuActionButton: View {
                 .strokeBorder(accent.opacity(isFocused ? 0.8 : 0), lineWidth: 1.5)
         }
         .onHover { isHovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isHighlighted)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: isHighlighted)
         .accessibilityLabel(title)
         .accessibilityAddTraits(.isButton)
     }
