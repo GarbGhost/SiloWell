@@ -397,7 +397,7 @@
 "sidebar.hide" = "Скрыть боковую панель";
 "sidebar.show" = "Показать боковую панель";
 "apps.title" = "Приложения";
-"apps.subtitle" = "Установленные приложения и пакеты на вашем Mac";
+"apps.subtitle" = "Установленные приложения на вашем Mac";
 "apps.homebrew.screenSubtitle" = "Состояние Homebrew и установленные пакеты";
 "apps.metric.applications" = "Приложения";
 "apps.metric.formula" = "Formula";
@@ -571,7 +571,7 @@
 "apps.cask.filter.allHint" = "Показать все установленные пакеты Cask";
 "apps.cask.filter.linkedHint" = "Показать Cask с подтверждённой связью с приложением";
 "apps.cask.filter.standaloneHint" = "Показать Cask без подтверждённой связи с приложением, например шрифты";
-"apps.search.placeholder" = "Поиск приложений и пакетов";
+"apps.search.placeholder" = "Поиск приложений";
 "apps.homebrew.search.placeholder" = "Поиск пакетов Homebrew";
 "apps.screenshot.count.applications" = "%d приложений";
 "apps.screenshot.count.formulae" = "%d Formula";

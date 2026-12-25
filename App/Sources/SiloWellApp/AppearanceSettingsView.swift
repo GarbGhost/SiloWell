@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AppearanceSettingsView: View {
     var runtimeContext: DownloadsRuntimeContext? = nil
+    var watcher: SandboxWatcher? = nil
     @EnvironmentObject private var languageSettings: LanguageSettings
     @EnvironmentObject private var loginItemSettings: LoginItemSettingsModel
     @Environment(\.locale) private var locale
@@ -37,29 +38,17 @@ struct AppearanceSettingsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                generalCard
-                notificationsCard
-                historyCard
-                aboutAndUpdatesCard
-            }
-            .frame(maxWidth: 680, alignment: .leading)
-            .padding(.top, 2)
-            .padding(.bottom, 32)
-            .padding(.horizontal, 2)
+        VStack(alignment: .leading, spacing: 11) {
+            generalCard
+            notificationsCard
+            historyCard
+            aboutAndUpdatesCard
+            Spacer(minLength: 0)
         }
-        .mask {
-            LinearGradient(
-                stops: [
-                    .init(color: .black, location: 0.0),
-                    .init(color: .black, location: 0.88),
-                    .init(color: .clear, location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
+        .frame(maxWidth: 680, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.top, 2)
+        .padding(.bottom, 12)
+        .padding(.horizontal, 2)
         .background(Color.clear)
         .navigationTitle("")
         .onAppear {
@@ -131,18 +120,36 @@ struct AppearanceSettingsView: View {
                     set: { loginItemSettings.setEnabled($0) }
                 ))
                 .labelsHidden()
-                .toggleStyle(.switch)
-                .tint(DownloadsEditorialPalette.cobalt)
+                .toggleStyle(SettingsHoverSwitchStyle())
                 .disabled(!loginItemSettings.isAvailable)
                 .accessibilityIdentifier("settings.loginItem")
+            }
+
+            if let watcher {
+                rowDivider
+                AutoSortSettingsRow(watcher: watcher, locale: locale)
             }
         }
     }
 
     private var notificationsCard: some View {
-        settingsCard(titleKey: "settings.section.notifications", symbol: "bell.fill", tint: DownloadsEditorialPalette.coral) {
-            VStack(alignment: .leading, spacing: 5) {
-                Toggle(isOn: Binding(
+        let isRussian = locale.language.languageCode?.identifier == "ru"
+        return settingsCard(titleKey: "settings.section.notifications", symbol: "bell.fill", tint: DownloadsEditorialPalette.coral) {
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t("settings.notifications.toggle"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                    Text(
+                        notificationsEnabled
+                            ? (isRussian ? "Системные уведомления включены" : "System notifications are on")
+                            : (isRussian ? "Системные уведомления выключены" : "System notifications are off")
+                    )
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(DownloadsEditorialPalette.muted)
+                }
+                Spacer(minLength: 12)
+                Toggle(t("settings.notifications.toggle"), isOn: Binding(
                     get: { notificationsEnabled },
                     set: { newValue in
                         notificationsEnabled = newValue
@@ -153,19 +160,10 @@ struct AppearanceSettingsView: View {
                             }
                         }
                     }
-                )) {
-                    Text(t("settings.notifications.toggle"))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(DownloadsEditorialPalette.ink)
-                }
-                .toggleStyle(.switch)
-                .tint(DownloadsEditorialPalette.cobalt)
+                ))
+                .labelsHidden()
+                .toggleStyle(SettingsHoverSwitchStyle())
                 .accessibilityIdentifier("settings.notifications")
-
-                Text(t("settings.notifications.hint"))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(DownloadsEditorialPalette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -198,7 +196,7 @@ struct AppearanceSettingsView: View {
                         .background(DownloadsEditorialPalette.coral.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DownloadsEditorialPalette.coral.opacity(0.32), lineWidth: 0.9))
                     }
-                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.94, hoverOffsetY: -1.5, tiltDegrees: 0.4, focusCornerRadius: 8))
+                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
                     .disabled(isClearingHistory || runtimeContext == nil)
                     .accessibilityIdentifier("settings.history.clear")
 
@@ -250,7 +248,7 @@ struct AppearanceSettingsView: View {
                         .frame(height: 34)
                         .background(DownloadsEditorialPalette.cobalt, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
-                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.94, hoverOffsetY: -1.5, tiltDegrees: 0.4, focusCornerRadius: 8))
+                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
                     .disabled(updateState == .checking)
                     .accessibilityIdentifier("settings.updates.check")
 
@@ -263,13 +261,13 @@ struct AppearanceSettingsView: View {
                             Text(t("settings.about.openGitHub"))
                                 .font(.system(size: 12.5, weight: .semibold))
                         }
-                        .foregroundStyle(DownloadsEditorialPalette.cobalt)
+                        .foregroundStyle(Color.primary)
                         .padding(.horizontal, 13)
                         .frame(height: 34)
-                        .background(Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DownloadsEditorialPalette.cobalt.opacity(0.5), lineWidth: 1))
+                        .silowellGlassCard(cornerRadius: 9, interactive: false)
+                        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
-                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.94, hoverOffsetY: -1.5, tiltDegrees: 0.4, focusCornerRadius: 8))
+                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 9))
                     .accessibilityIdentifier("settings.about.github")
                 }
 
@@ -304,7 +302,7 @@ struct AppearanceSettingsView: View {
                         .foregroundStyle(DownloadsEditorialPalette.cobalt)
                         .underline()
                 }
-                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.04, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 5))
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 5))
             }
         case .failed:
             Label(t("settings.about.checkFailed"), systemImage: "exclamationmark.triangle")
@@ -325,24 +323,23 @@ struct AppearanceSettingsView: View {
         tint: Color,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
                 Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(tint)
-                    .frame(width: 24, height: 24)
-                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(width: 22, height: 22)
+                    .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 Text(t(titleKey))
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 13.5, weight: .bold))
                     .foregroundStyle(DownloadsEditorialPalette.ink)
             }
             content()
         }
-        .padding(16)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DownloadsEditorialPalette.cardPaper.opacity(0.96), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.65), lineWidth: 0.9))
-        .shadow(color: Color.black.opacity(0.05), radius: 3, x: 0, y: 1.5)
+        .silowellGlassCard(cornerRadius: 15, interactive: false)
     }
 
     @MainActor
@@ -439,4 +436,87 @@ private enum UpdateCheckState: Equatable {
     case upToDate
     case available(String, URL)
     case failed
+}
+
+private struct AutoSortSettingsRow: View {
+    @ObservedObject var watcher: SandboxWatcher
+    let locale: Locale
+
+    var body: some View {
+        let isRussian = locale.language.languageCode?.identifier == "ru"
+        let isDisabled = watcher.automaticSortingSafetyIssueKey != nil
+        return HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(SiloWellLocalization.text("downloads.preview.automaticSorting", locale: locale))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(DownloadsEditorialPalette.ink)
+
+                Text(
+                    isDisabled
+                        ? (isRussian ? "Недоступно: проверьте безопасность папки загрузок" : "Unavailable: check downloads folder safety")
+                        : (watcher.automaticSortingEnabled
+                            ? (isRussian ? "Новые завершённые загрузки сортируются автоматически" : "New completed downloads are sorted automatically")
+                            : (isRussian ? "Автоматическая сортировка выключена" : "Automatic sorting is off"))
+                )
+                .font(.system(size: 11.5))
+                .foregroundStyle(DownloadsEditorialPalette.muted)
+            }
+            Spacer(minLength: 12)
+            Toggle(SiloWellLocalization.text("downloads.preview.automaticSorting", locale: locale), isOn: Binding(
+                get: { watcher.automaticSortingEnabled },
+                set: { enabled in
+                    guard !enabled || watcher.automaticSortingSafetyIssueKey == nil else { return }
+                    watcher.automaticSortingEnabled = enabled
+                    if enabled { watcher.start() } else { watcher.stop() }
+                }
+            ))
+            .labelsHidden()
+            .toggleStyle(SettingsHoverSwitchStyle())
+            .disabled(isDisabled)
+            .accessibilityIdentifier("settings.automaticSorting")
+        }
+    }
+}
+
+private struct SettingsHoverSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        SettingsHoverSwitchBody(configuration: configuration)
+    }
+}
+
+private struct SettingsHoverSwitchBody: View {
+    let configuration: ToggleStyle.Configuration
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            guard isEnabled else { return }
+            configuration.isOn.toggle()
+        } label: {
+            ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                Capsule()
+                    .fill(configuration.isOn ? Color.accentColor : Color.primary.opacity(0.22))
+                    .frame(width: 40, height: 22)
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                isHovered ? Color.white.opacity(0.68) : Color.white.opacity(0.20),
+                                lineWidth: isHovered ? 1.1 : 0.7
+                            )
+                    )
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: 18, height: 18)
+                    .shadow(color: Color.black.opacity(0.20), radius: 1.5, x: 0, y: 1)
+                    .padding(2)
+            }
+            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.72), value: configuration.isOn)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: isHovered)
+            .opacity(isEnabled ? 1 : 0.5)
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 11))
+        .onHover { isHovered = $0 }
+    }
 }

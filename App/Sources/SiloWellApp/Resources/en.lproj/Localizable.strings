@@ -397,7 +397,7 @@
 "sidebar.hide" = "Hide sidebar";
 "sidebar.show" = "Show sidebar";
 "apps.title" = "Apps";
-"apps.subtitle" = "Installed applications and packages on your Mac";
+"apps.subtitle" = "Installed apps on your Mac";
 "apps.homebrew.screenSubtitle" = "Homebrew status and installed packages";
 "apps.metric.applications" = "Apps";
 "apps.metric.formula" = "Formula";
@@ -571,7 +571,7 @@
 "apps.cask.filter.allHint" = "Show all installed Cask packages";
 "apps.cask.filter.linkedHint" = "Show Casks with a confirmed link to an application";
 "apps.cask.filter.standaloneHint" = "Show Casks without a confirmed app link, such as fonts";
-"apps.search.placeholder" = "Search apps and packages";
+"apps.search.placeholder" = "Search apps";
 "apps.homebrew.search.placeholder" = "Search Homebrew packages";
 "apps.screenshot.count.applications" = "%d applications";
 "apps.screenshot.count.formulae" = "%d Formula";
