@@ -47,10 +47,21 @@ enum DownloadsMenuStatus: Equatable {
     }
 }
 
+enum DownloadsSidebarSubtab: String, Equatable, CaseIterable {
+    case files
+    case history
+    case duplicates
+}
+
 @MainActor
 final class DownloadsApplicationState: ObservableObject {
     let context: DownloadsRuntimeContext?
     @Published var selectedMainSection: SiloWellMainSection? = .downloads
+    @Published var selectedDownloadsSubtab: DownloadsSidebarSubtab = .files
+    @Published var isDownloadsSubmenuExpanded: Bool = true
+    @Published var downloadsFilesCount: Int = 0
+    @Published var downloadsHistoryCount: Int = 0
+    @Published var downloadsDuplicatesCount: Int = 0
     @Published private(set) var menuScreen: SiloWellMenuScreen = .home
     let sandboxWatcher: SandboxWatcher?
     let liveDownloadsWatcher: SandboxWatcher?

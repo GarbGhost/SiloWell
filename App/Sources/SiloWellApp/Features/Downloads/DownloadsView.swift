@@ -775,14 +775,12 @@ private struct IndependentHistoryCard: View {
     let activeAxis: IndependentHistoryAction.Axis?
     let actionInProgress: Bool
     let onAction: (String) -> Void
-    let onManualRename: (String) -> Void
+    let onRequestManualRename: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
     @State private var isHovered = false
     @State private var isExpanded = false
-    @State private var manualNameInput = ""
-    @State private var isShowingManualRename = false
 
     private var displayedStatus: String? {
         switch activeAxis {
@@ -795,90 +793,81 @@ private struct IndependentHistoryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
                 fileIcon
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     fileName
                     locationLabel
                     if let reasonKey = item.classificationReasonKey {
                         Text(SiloWellLocalization.text(reasonKey, locale: locale))
                             .font(.system(size: 10.5))
                             .foregroundStyle(DownloadsEditorialPalette.muted.opacity(0.9))
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                expandButton
+                HStack(spacing: 6) {
+                    actionButtons
+                    expandButton
+                }
+                .layoutPriority(1)
             }
             .padding(.horizontal, 12)
-            .padding(.top, 10)
-            HStack(spacing: 6) { Spacer(minLength: 0); actionButtons }
-                .padding(.horizontal, 12)
-                .padding(.top, 6)
-                .padding(.bottom, 10)
+            .padding(.vertical, 10)
             if activeAxis == nil, let status, statusIsError {
                 statusLine(status).padding(.horizontal, 12).padding(.bottom, 10)
             }
             if isExpanded {
-                Rectangle()
-                    .fill(DownloadsEditorialPalette.rule.opacity(0.35))
-                    .frame(height: 0.75)
-                    .padding(.horizontal, 12)
                 expandedDetails
+                    .padding(11)
+                    .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.7)
+                    )
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(DownloadsEditorialPalette.paper.opacity(0.55))
+                    .padding(.bottom, 11)
                     .transition(.opacity)
             }
         }
+        // Lightweight translucent card over the shared window glass backdrop (no clipShape or per-row alert overhead).
         .background(
-            DownloadsEditorialPalette.cardPaper.opacity(isHovered || isExpanded ? 0.96 : 0.84),
+            Color.white.opacity(isHovered || isExpanded ? 0.14 : 0.085),
             in: RoundedRectangle(cornerRadius: 11, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(
                     isHovered || isExpanded
-                        ? DownloadsEditorialPalette.cobalt.opacity(0.36)
-                        : DownloadsEditorialPalette.rule.opacity(0.52),
-                    lineWidth: isHovered || isExpanded ? 1.0 : 0.8
+                        ? Color.white.opacity(0.55)
+                        : Color.white.opacity(0.16),
+                    lineWidth: isHovered || isExpanded ? 1.1 : 0.75
                 )
         )
-        .shadow(
-            color: Color.black.opacity(isHovered ? 0.065 : 0.025),
-            radius: isHovered ? 6 : 2,
-            x: 0,
-            y: isHovered ? 2.5 : 1
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         .onHover { isHovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isExpanded)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(format: SiloWellLocalization.text("file.location.accessibility", locale: locale), locale: locale, item.name, SiloWellLocalization.categoryName(for: item.currentLocationTitle, locale: locale)))
-        .alert("Переименовать файл", isPresented: $isShowingManualRename) {
-            TextField("Новое имя файла", text: $manualNameInput)
-            Button("Отмена", role: .cancel) {}
-            Button("Переименовать") { onManualRename(manualNameInput) }
-        } message: {
-            Text("Введите имя без пути. Расширение файла будет сохранено.")
-        }
     }
 
     private var fileIcon: some View {
         let tint = Self.badgeTint(for: item.name)
         return ZStack {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(tint.opacity(0.13))
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(tint.opacity(0.24), lineWidth: 0.7)
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [tint.opacity(0.98), tint.opacity(0.76)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.75)
             Image(systemName: Self.symbol(for: item.name))
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(tint)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color.white)
         }
-        .frame(width: 28, height: 28)
-        .padding(.top, 1)
+        .frame(width: 32, height: 32)
         .accessibilityHidden(true)
     }
 
@@ -886,14 +875,11 @@ private struct IndependentHistoryCard: View {
         Text(item.name)
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(DownloadsEditorialPalette.ink)
-            .lineLimit(SortHistoryFilenameLayout.maximumLines)
-            .truncationMode(.middle)
-            .fixedSize(horizontal: false, vertical: true)
+            .lineLimit(1)
+            .truncationMode(.tail)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .textSelection(.enabled)
-            .help(item.currentPath)
+            .help(item.name)
             .accessibilityLabel("Текущее имя файла: \(item.name). Полный путь: \(item.currentPath)")
-            .layoutPriority(1)
     }
 
     private var locationLabel: some View {
@@ -923,22 +909,27 @@ private struct IndependentHistoryCard: View {
     }
 
     private var expandButton: some View {
-        Button { isExpanded.toggle() } label: {
-            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+        Button {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
+                isExpanded.toggle()
+            }
+        } label: {
+            Image(systemName: "chevron.down")
                 .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(isHovered || isExpanded ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.muted)
+                .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                .foregroundStyle(isHovered || isExpanded ? Color.white : DownloadsEditorialPalette.muted)
                 .frame(width: 24, height: 24)
                 .background(
-                    DownloadsEditorialPalette.paper.opacity(isHovered || isExpanded ? 0.95 : 0.65),
+                    Color.white.opacity(isHovered || isExpanded ? 0.16 : 0.08),
                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(DownloadsEditorialPalette.rule.opacity(isHovered || isExpanded ? 0.65 : 0.35), lineWidth: 0.7)
+                        .strokeBorder(Color.white.opacity(isHovered || isExpanded ? 0.36 : 0.16), lineWidth: 0.7)
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
-        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.07, pressScale: 0.9, hoverOffsetY: -0.5, tiltDegrees: 0, focusCornerRadius: 6))
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 6))
         .help(isExpanded ? "Скрыть подробности" : "Показать подробности файла")
         .accessibilityLabel(isExpanded ? "Скрыть подробности файла" : "Показать подробности файла")
         .accessibilityHint("Показывает исходное и предложенное имя и состояние действий")
@@ -967,15 +958,19 @@ private struct IndependentHistoryCard: View {
     }
 
     private func detailLine(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(SiloWellLocalization.message(label, locale: locale) + ":")
-                .foregroundStyle(DownloadsEditorialPalette.muted)
+        let isPath = label == "Полный путь"
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(SiloWellLocalization.message(label, locale: locale))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.62))
+                .frame(width: 104, alignment: .leading)
             Text(value)
-                .foregroundStyle(DownloadsEditorialPalette.ink)
+                .font(isPath ? .system(size: 10.5, design: .monospaced) : .system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.primary.opacity(0.95))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.system(size: 11)).accessibilityElement(children: .combine)
+        .accessibilityElement(children: .combine)
     }
 
     private func unavailableLine(_ reason: String, axis: String) -> some View {
@@ -1009,8 +1004,7 @@ private struct IndependentHistoryCard: View {
             let isLocation = axis == "location"
             Button {
                 if axis == "name", item.needsManualName {
-                    manualNameInput = ""
-                    isShowingManualRename = true
+                    onRequestManualRename()
                 } else {
                     onAction(axis)
                 }
@@ -1019,45 +1013,47 @@ private struct IndependentHistoryCard: View {
                     if activeAxis == (axis == "name" ? .name : .location) {
                         ProgressView().controlSize(.mini).accessibilityHidden(true)
                     } else {
-                        Image(systemName: axis == "name" ? "textformat" : "folder.badge.minus")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(isLocation ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.ink.opacity(0.78))
+                        Image(systemName: axis == "name" ? "pencil.line" : "folder.badge.minus")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(isLocation ? Color.white : DownloadsEditorialPalette.ink.opacity(0.88))
                             .accessibilityHidden(true)
                     }
-                    Text(SiloWellLocalization.message(title, locale: locale))
+                    Text(SiloWellLocalization.message(title, locale: locale).replacingOccurrences(of: "…", with: ""))
                         .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(isLocation ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.ink)
+                        .foregroundStyle(isLocation ? Color.white : DownloadsEditorialPalette.ink)
                         .lineLimit(1)
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 26)
                 .background(
                     isLocation
-                        ? DownloadsEditorialPalette.paleBlue.opacity(0.65)
-                        : DownloadsEditorialPalette.paper.opacity(0.95),
+                        ? Color.accentColor.opacity(0.86)
+                        : Color.white.opacity(0.12),
                     in: RoundedRectangle(cornerRadius: 7, style: .continuous)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .strokeBorder(
                             isLocation
-                                ? DownloadsEditorialPalette.cobalt.opacity(0.32)
-                                : DownloadsEditorialPalette.rule.opacity(0.68),
-                            lineWidth: 0.85
+                                ? Color.white.opacity(0.26)
+                                : Color.white.opacity(0.22),
+                            lineWidth: 0.8
                         )
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
-            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.94, hoverOffsetY: -1, tiltDegrees: 0.4, focusCornerRadius: 7))
+            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 7))
             .disabled(actionInProgress)
             .help(String(format: SiloWellLocalization.text("action.help.path", locale: locale), locale: locale, SiloWellLocalization.message(accessibilityTitle, locale: locale), item.currentPath))
             .accessibilityLabel(SiloWellLocalization.message(accessibilityTitle, locale: locale))
             .accessibilityHint("Выполняет действие только для файла \(item.name)")
         } else {
             HStack(spacing: 4) {
-                Image(systemName: axis == "name" ? "textformat" : "folder")
-                    .font(.system(size: 10, weight: .medium))
-                    .accessibilityHidden(true)
+                if axis != "name" {
+                    Image(systemName: "folder")
+                        .font(.system(size: 10, weight: .medium))
+                        .accessibilityHidden(true)
+                }
                 Text(axis == "name" ? item.nameActionInactiveTitle : item.locationActionInactiveTitle)
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
@@ -1107,6 +1103,62 @@ private struct IndependentHistoryCard: View {
     }
 }
 
+private final class DownloadsDirectoryObserver {
+    private let directory: URL
+    private let onChange: () -> Void
+    private var fileDescriptor: Int32 = -1
+    private var source: DispatchSourceFileSystemObject?
+    private var pendingWorkItem: DispatchWorkItem?
+
+    init(directory: URL, onChange: @escaping () -> Void) {
+        self.directory = directory
+        self.onChange = onChange
+    }
+
+    func start() {
+        stop()
+        let fd = open(directory.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        fileDescriptor = fd
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: [.write, .rename, .delete, .extend],
+            queue: .main
+        )
+        source.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.pendingWorkItem?.cancel()
+            let item = DispatchWorkItem { [weak self] in
+                self?.onChange()
+            }
+            self.pendingWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: item)
+        }
+        source.setCancelHandler { [fd] in
+            close(fd)
+        }
+        self.source = source
+        source.resume()
+    }
+
+    func stop() {
+        pendingWorkItem?.cancel()
+        pendingWorkItem = nil
+        if let source {
+            source.cancel()
+            self.source = nil
+            fileDescriptor = -1
+        } else if fileDescriptor >= 0 {
+            close(fileDescriptor)
+            fileDescriptor = -1
+        }
+    }
+
+    deinit {
+        stop()
+    }
+}
+
 struct DownloadsView: View {
     @Environment(\.openWindow) private var openWindow
     let context: DownloadsRuntimeContext
@@ -1118,9 +1170,13 @@ struct DownloadsView: View {
     @State private var isRefreshingCategoryStatistics = false
     @State private var categoryStatisticsRefreshID = UUID()
     @State private var duplicateGroups: [DuplicateFileGroup] = []
+    @State private var duplicateExaminedCount: Int = 0
     @State private var duplicateScanSummary: String?
+    @State private var isShowingDuplicatesInfoPopover = false
     @State private var isScanningForDuplicates = false
     @State private var isRefreshingHistory = false
+    @State private var hasLoadedHistory = false
+    @State private var directoryObserver: DownloadsDirectoryObserver?
     @State private var duplicateActionError: String?
     @State private var duplicateToRename: URL?
     @State private var duplicateRenameInput = ""
@@ -1148,9 +1204,12 @@ struct DownloadsView: View {
     @State private var categoryPulseArrived = false
     @State private var editorialSearchText = ""
     @State private var editorialCategoryFilter: String? = nil
-    @State private var editorialDownloadsTab: EditorialDownloadsTab = .files
     @State private var showingClearHistoryConfirmation = false
     @State private var historyOrder: SortHistoryOrder = .newestFirst
+    @State private var historyVisibleLimit: Int = 40
+    @State private var historyRenameEntry: SortHistoryItem?
+    @State private var historyRenameInput: String = ""
+    @State private var isShowingHistoryRenameAlert: Bool = false
     @State private var screenshotShowsDuplicates = false
     @State private var screenshotSortButtonHovered = false
     @State private var screenshotAutomaticSortingHovered = false
@@ -1167,12 +1226,14 @@ struct DownloadsView: View {
         DownloadsPrimarySection.sortHistorySource(isTestMode: context.isIsolatedTest)
     }
 
+    @ObservedObject private var appState: DownloadsApplicationState
     @ObservedObject private var sandboxWatcher: SandboxWatcher
     @ObservedObject private var liveDownloadsWatcher: SandboxWatcher
 
     init(context: DownloadsRuntimeContext, appState: DownloadsApplicationState, usesScreenshotLayout: Bool = false) {
         self.context = context
         self.usesScreenshotLayout = usesScreenshotLayout
+        _appState = ObservedObject(wrappedValue: appState)
         guard let sandboxWatcher = appState.sandboxWatcher,
               let liveDownloadsWatcher = appState.liveDownloadsWatcher else {
             preconditionFailure("A valid app state must provide Downloads watchers")
@@ -1272,6 +1333,11 @@ struct DownloadsView: View {
             }
             refreshHistory(realMode: false)
             if context.isIsolatedTest { refreshIndependentSandboxHistory() }
+            startLiveDirectoryObserver()
+        }
+        .onDisappear {
+            directoryObserver?.stop()
+            directoryObserver = nil
         }
         .onChange(of: liveDownloadsWatcher.sortingInProgress) { inProgress in
             if !inProgress {
@@ -1317,61 +1383,49 @@ struct DownloadsView: View {
         VStack(alignment: .leading, spacing: 0) {
             editorialMasthead
                 .padding(.bottom, 14)
-            editorialTopControlsBar
-                .padding(.trailing, 268)
-                .padding(.bottom, 10)
-                .zIndex(20)
-            HStack(alignment: .top, spacing: 20) {
-                editorialFileList
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .zIndex(5)
-                editorialDestinations
-                    .frame(width: 248, alignment: .topLeading)
-                    .zIndex(0)
-            }
-            .frame(maxHeight: .infinity, alignment: .topLeading)
+            editorialFileList
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .zIndex(5)
         }
-        .padding(.horizontal, 26)
-        .padding(.top, 2)
-        .padding(.bottom, 18)
+        .onChange(of: appState.selectedDownloadsSubtab) { newTab in
+            handleDownloadsSubtabChange(newTab)
+        }
+        .onChange(of: existingDownloadsModel.files.count) { count in
+            appState.downloadsFilesCount = count
+        }
+        .onChange(of: liveSortHistory.count) { count in
+            if !context.isIsolatedTest { appState.downloadsHistoryCount = count }
+        }
+        .onChange(of: sandboxSortHistory.count) { count in
+            if context.isIsolatedTest { appState.downloadsHistoryCount = count }
+        }
+        .onChange(of: duplicateGroups.count) { _ in
+            appState.downloadsDuplicatesCount = duplicateGroups.reduce(0) { $0 + $1.files.count }
+        }
+        .onAppear {
+            syncSidebarDownloadsCounts()
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 0)
+        .padding(.bottom, 14)
         .foregroundStyle(DownloadsEditorialPalette.ink)
         .background(Color.clear)
         .accessibilityIdentifier("downloads.editorial.page")
     }
 
-    private var editorialTopControlsBar: some View {
-        let allFiles = existingDownloadsModel.files
-        let historySource = DownloadsPrimarySection.sortHistorySource(isTestMode: context.isIsolatedTest)
-        let historyEntries = historySource == .sandbox ? sandboxSortHistory : liveSortHistory
-        let duplicateFileCount = duplicateGroups.reduce(0) { $0 + $1.files.count }
-        let isRussian = locale.language.languageCode?.identifier == "ru"
-
-        return HStack(alignment: .center, spacing: 6) {
-            editorialTabPill(
-                title: isRussian ? "Файлы" : "Files",
-                count: allFiles.count,
-                isSelected: editorialDownloadsTab == .files
-            ) {
-                editorialDownloadsTab = .files
-                Task { await existingDownloadsModel.refresh() }
-            }
-            editorialTabPill(
-                title: isRussian ? "История" : "History",
-                count: historyEntries.count,
-                isSelected: editorialDownloadsTab == .history
-            ) {
-                editorialDownloadsTab = .history
-                refreshHistory(realMode: !context.isIsolatedTest)
-            }
-            editorialTabPill(
-                title: isRussian ? "Дубликаты" : "Duplicates",
-                count: duplicateFileCount,
-                isSelected: editorialDownloadsTab == .duplicates
-            ) { editorialDownloadsTab = .duplicates }
-
-            Spacer(minLength: 4)
-            editorialAutoSortSwitch
+    private func handleDownloadsSubtabChange(_ newTab: DownloadsSidebarSubtab) {
+        if newTab == .files {
+            Task { await existingDownloadsModel.refresh() }
+        } else if newTab == .history {
+            refreshHistory(realMode: !context.isIsolatedTest)
         }
+    }
+
+    private func syncSidebarDownloadsCounts() {
+        appState.downloadsFilesCount = existingDownloadsModel.files.count
+        let historySource = DownloadsPrimarySection.sortHistorySource(isTestMode: context.isIsolatedTest)
+        appState.downloadsHistoryCount = (historySource == .sandbox ? sandboxSortHistory : liveSortHistory).count
+        appState.downloadsDuplicatesCount = duplicateGroups.reduce(0) { $0 + $1.files.count }
     }
 
     private var editorialMasthead: some View {
@@ -1388,9 +1442,55 @@ struct DownloadsView: View {
             )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 14)
+        .padding(.top, 0)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("downloads.editorial.masthead")
+    }
+
+    private var editorialOrganizeButton: some View {
+        let isDisabled = !existingDownloadsModel.canSort
+            || existingDownloadsModel.isSorting
+            || activeWatcher.automaticSortingSafetyIssueKey != nil
+        return Button {
+            guard existingDownloadsModel.canSort else { return }
+            Task { await existingDownloadsModel.sortSelected() }
+        } label: {
+            HStack(spacing: 8) {
+                if existingDownloadsModel.isSorting {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.white)
+                    Text(locale.language.languageCode?.identifier == "ru" ? "Перемещение…" : "Moving…")
+                        .font(.system(size: 13, weight: .semibold))
+                } else {
+                    Text(SiloWellLocalization.text("downloads.editorial.organize", locale: locale))
+                        .font(.system(size: 13, weight: .semibold))
+                    if !existingDownloadsModel.selected.isEmpty {
+                        Text("· \(existingDownloadsModel.selected.count)")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .monospacedDigit()
+                    }
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 12.5, weight: .semibold))
+                }
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 16)
+            .frame(height: 36)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isDisabled ? Color.accentColor.opacity(0.45) : Color.accentColor.opacity(0.92))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 10))
+        .disabled(isDisabled)
+        .accessibilityHint(SiloWellLocalization.text(context.isIsolatedTest ? "downloads.preview.sandboxSortHint" : "downloads.preview.sortHint", locale: locale))
+        .accessibilityIdentifier("downloads.editorial.organize")
     }
 
     private var filteredEditorialFiles: [ExistingDownload] {
@@ -1425,127 +1525,216 @@ struct DownloadsView: View {
         let totalSize = allFiles.reduce(Int64(0)) { $0 + $1.size }
         let displayedFiles = filteredEditorialFiles
         let countsByCategory = Dictionary(grouping: allFiles, by: { $0.category }).mapValues { $0.count }
-        let activeFilterCategories = categories.filter { (countsByCategory[$0.name] ?? 0) > 0 }
+        let selectedCategory = existingDownloadsModel.files
+            .first(where: { existingDownloadsModel.selected.contains($0.id) })?.category
         let historySource = DownloadsPrimarySection.sortHistorySource(isTestMode: context.isIsolatedTest)
         let historyEntries = historySource == .sandbox ? sandboxSortHistory : liveSortHistory
         let historySizes = historySource == .sandbox ? sandboxSortHistorySizes : liveSortHistorySizes
 
-        return VStack(alignment: .leading, spacing: 11) {
-            if editorialDownloadsTab == .history {
+        return VStack(alignment: .leading, spacing: 12) {
+            if appState.selectedDownloadsSubtab == .history {
                 editorialHistoryContent(entries: historyEntries, fileSizes: historySizes, realMode: !context.isIsolatedTest)
-            } else if editorialDownloadsTab == .duplicates {
+            } else if appState.selectedDownloadsSubtab == .duplicates {
                 editorialDuplicatesContent
             } else {
-                HStack(spacing: 6) {
-                    Text("\(editorialFileCountText(allFiles.count)) · \(SiloWellLocalization.bytes(totalSize, locale: locale))")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(DownloadsEditorialPalette.muted)
-                        .monospacedDigit()
-                    if existingDownloadsModel.isRefreshing {
-                        ProgressView()
-                            .controlSize(.mini)
-                    }
+                // Compact search bar across from Organize button
+                HStack(spacing: 12) {
+                    EditorialSearchField(
+                        placeholder: locale.language.languageCode?.identifier == "ru" ? "Поиск файлов…" : "Search files…",
+                        text: $editorialSearchText,
+                        height: 36,
+                        clearAccessibilityLabel: locale.language.languageCode?.identifier == "ru" ? "Очистить поиск" : "Clear search",
+                        accessibilityIdentifier: "downloads.editorial.search"
+                    )
+                    .frame(maxWidth: .infinity)
+
+                    editorialOrganizeButton
                 }
 
-            // Minimal search bar
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12))
-                    .foregroundStyle(DownloadsEditorialPalette.muted)
-                TextField(
-                    locale.language.languageCode?.identifier == "ru" ? "Поиск файлов…" : "Search files…",
-                    text: $editorialSearchText
+                // All 9 category cards — always visible with unique color & icon
+                editorialCategoryCardsGrid(countsByCategory: countsByCategory, selectedCategory: selectedCategory)
+
+                // Variant A — Glass Inbox Container (empty & active states unified)
+                editorialInboxContainer(
+                    allFiles: allFiles,
+                    displayedFiles: displayedFiles,
+                    totalSize: totalSize
                 )
-                .textFieldStyle(.plain)
-                .font(.system(size: 12.5))
-                .foregroundStyle(DownloadsEditorialPalette.ink)
-                if !editorialSearchText.isEmpty {
-                    Button { editorialSearchText = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 12))
+
+                if let error = existingDownloadsModel.error {
+                    Label(SiloWellLocalization.message(error, locale: locale), systemImage: "exclamationmark.triangle")
+                        .font(.system(size: 10))
+                        .foregroundStyle(DownloadsEditorialPalette.coral)
+                        .lineLimit(2)
+                        .help(error)
+                }
+            } // end files tab
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func editorialInboxContainer(
+        allFiles: [ExistingDownload],
+        displayedFiles: [ExistingDownload],
+        totalSize: Int64
+    ) -> some View {
+        let isRussian = locale.language.languageCode?.identifier == "ru"
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(spacing: 0) {
+            if existingDownloadsModel.isBusy && allFiles.isEmpty {
+                VStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(isRussian ? "Проверяю папку Загрузки…" : "Checking Downloads…")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, 32)
+            } else if displayedFiles.isEmpty {
+                VStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(Color(red: 0.18, green: 0.78, blue: 0.48).opacity(0.18))
+                            .frame(width: 48, height: 48)
+                        Circle()
+                            .strokeBorder(Color(red: 0.24, green: 0.84, blue: 0.54).opacity(0.45), lineWidth: 1)
+                            .frame(width: 48, height: 48)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(Color(red: 0.30, green: 0.88, blue: 0.58))
+                    }
+
+                    VStack(spacing: 4) {
+                        Text(isRussian ? "Всё разобрано" : "All organized")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(DownloadsEditorialPalette.ink)
+                        Text(isRussian ? "Новые файлы появятся здесь автоматически" : "New files will appear here automatically")
+                            .font(.system(size: 12.5))
                             .foregroundStyle(DownloadsEditorialPalette.muted)
                     }
-                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.15, pressScale: 0.85, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 6))
-                }
-            }
-            .padding(.horizontal, 11)
-            .frame(height: 34)
-            .background(DownloadsEditorialPalette.cardPaper.opacity(0.88), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.75), lineWidth: 0.9))
 
-            // Quick-filter category chips for effortless sorting at scale
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    editorialFilterChip(
-                        title: locale.language.languageCode?.identifier == "ru" ? "Все" : "All",
-                        count: allFiles.count,
-                        isSelected: editorialCategoryFilter == nil
-                    ) {
-                        editorialCategoryFilter = nil
-                    }
-                    ForEach(activeFilterCategories) { category in
-                        editorialFilterChip(
-                            title: SiloWellLocalization.categoryName(for: category.name, locale: locale),
-                            count: countsByCategory[category.name] ?? 0,
-                            isSelected: editorialCategoryFilter == category.name
-                        ) {
-                            editorialCategoryFilter = (editorialCategoryFilter == category.name) ? nil : category.name
+                    Button {
+                        let configuration = NSWorkspace.OpenConfiguration()
+                        configuration.activates = true
+                        NSWorkspace.shared.open(context.downloadsDirectory, configuration: configuration, completionHandler: nil)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "folder")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Text(isRussian ? "Открыть Загрузки" : "Open Downloads")
+                                .font(.system(size: 12, weight: .semibold))
                         }
+                        .foregroundStyle(Color.primary.opacity(0.92))
+                        .padding(.horizontal, 14)
+                        .frame(height: 30)
+                        .background(Color.white.opacity(0.10), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8))
+                        .contentShape(Capsule())
                     }
+                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 15))
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 6)
-            }
-            .padding(.horizontal, -6)
-            .padding(.vertical, -4)
-
-            if existingDownloadsModel.isBusy && allFiles.isEmpty {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if displayedFiles.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(SiloWellLocalization.text("downloads.editorial.emptyTitle", locale: locale))
-                        .font(.system(size: 14, weight: .semibold))
-                    Text(SiloWellLocalization.text("downloads.editorial.emptyHint", locale: locale))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(DownloadsEditorialPalette.muted)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, 28)
+                .padding(.horizontal, 20)
             } else {
-                ScrollView {
+                // Active queue header bar integrated inside the glass container
+                let displayedIDs = Set(displayedFiles.map(\.id))
+                let allDisplayedSelected = !displayedIDs.isEmpty && displayedIDs.isSubset(of: existingDownloadsModel.selected)
+                HStack(spacing: 8) {
+                    Text(isRussian ? "Очередь сортировки" : "Sort queue")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+
+                    Button {
+                        if allDisplayedSelected {
+                            existingDownloadsModel.selected.subtract(displayedIDs)
+                        } else {
+                            existingDownloadsModel.selected.formUnion(displayedIDs)
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: allDisplayedSelected ? "checkmark.square.fill" : "square")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text(allDisplayedSelected
+                                 ? (isRussian ? "Снять выбор" : "Deselect all")
+                                 : (isRussian ? "Выбрать все" : "Select all"))
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundStyle(allDisplayedSelected ? Color.white : DownloadsEditorialPalette.ink.opacity(0.90))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(
+                            Capsule()
+                                .fill(allDisplayedSelected ? Color.accentColor.opacity(0.85) : Color.white.opacity(0.10))
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(allDisplayedSelected ? 0.24 : 0.18), lineWidth: 0.7)
+                        )
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 12))
+                    .accessibilityIdentifier("downloads.editorial.selectAll")
+
+                    if let activeFilter = editorialCategoryFilter {
+                        let activeTint = Self.editorialCategoryTint(for: activeFilter)
+                        Button {
+                            editorialCategoryFilter = nil
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(SiloWellLocalization.categoryName(for: activeFilter, locale: locale))
+                                    .font(.system(size: 11, weight: .semibold))
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 8.5, weight: .bold))
+                            }
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(activeTint.opacity(0.85), in: Capsule())
+                        }
+                        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 10))
+                    }
+
+                    if existingDownloadsModel.isRefreshing {
+                        ProgressView().controlSize(.mini)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Text("\(editorialFileCountText(allFiles.count)) · \(SiloWellLocalization.bytes(totalSize, locale: locale))")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(DownloadsEditorialPalette.ink.opacity(0.82))
+                        .monospacedDigit()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.white.opacity(0.10), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.7))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.14))
+                    .frame(height: 0.75)
+
+                SiloWellThinScrollView(dynamicTrailingGutter: 10) {
                     LazyVStack(spacing: 0) {
                         ForEach(displayedFiles) { file in
                             editorialFileRow(file)
                         }
                     }
-                    .padding(.bottom, 28)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
                 }
-                .mask {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0.0),
-                            .init(color: .black, location: 0.86),
-                            .init(color: .clear, location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                }
+                .silowellScrollEdgeEffect()
                 .accessibilityIdentifier("downloads.editorial.fileRows")
             }
-
-            if let error = existingDownloadsModel.error {
-                Label(SiloWellLocalization.message(error, locale: locale), systemImage: "exclamationmark.triangle")
-                    .font(.system(size: 10))
-                    .foregroundStyle(DownloadsEditorialPalette.coral)
-                    .lineLimit(2)
-                    .help(error)
-            }
-            } // end files tab
         }
-        .padding(.trailing, 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.white.opacity(0.075), in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.85))
+        .clipShape(shape)
+        .animation(reduceMotion ? nil : .interpolatingSpring(mass: 0.75, stiffness: 170, damping: 16), value: displayedFiles.isEmpty)
     }
 
     private var editorialAutoSortSwitch: some View {
@@ -1575,14 +1764,12 @@ struct DownloadsView: View {
                 }
                 .animation(.spring(response: 0.22, dampingFraction: 0.72), value: isOn)
             }
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(DownloadsEditorialPalette.cardPaper.opacity(0.95), in: Capsule())
-            .overlay(Capsule().strokeBorder(DownloadsEditorialPalette.rule.opacity(0.75), lineWidth: 0.9))
-            .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+            .silowellGlassCapsule(interactive: false, tint: isOn ? Color.accentColor.opacity(0.14) : nil)
             .contentShape(Capsule())
         }
-        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: -1, tiltDegrees: 0, focusCornerRadius: 16))
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 16))
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.55 : 1.0)
         .accessibilityLabel(SiloWellLocalization.text("downloads.preview.automaticSorting", locale: locale))
@@ -1605,16 +1792,22 @@ struct DownloadsView: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .foregroundStyle(isSelected ? Color.white : DownloadsEditorialPalette.ink)
-            .background(
-                isSelected ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.cardPaper.opacity(0.88),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(DownloadsEditorialPalette.cobalt)
+                } else {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.clear)
+                        .silowellGlassCard(cornerRadius: 8, interactive: false)
+                }
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(isSelected ? Color.clear : DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 0.9)
             )
         }
-        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.94, hoverOffsetY: -1, tiltDegrees: 0.4, focusCornerRadius: 8))
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
     }
 
     private func editorialHistoryContent(entries: [SortHistoryItem], fileSizes: [String: Int64], realMode: Bool) -> some View {
@@ -1622,9 +1815,19 @@ struct DownloadsView: View {
         let sorted = sortedHistoryEntries(entries, fileSizes: fileSizes)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text(isRussian ? "Сортировка и переименование" : "Sort & rename history")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(DownloadsEditorialPalette.muted)
+                Text(isRussian ? "История сортировки" : "Sort history")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(DownloadsEditorialPalette.ink)
+                if !sorted.isEmpty {
+                    Text("\(sorted.count)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(DownloadsEditorialPalette.ink.opacity(0.90))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 2.5)
+                        .background(Color.white.opacity(0.12), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.75))
+                }
                 Spacer()
                 editorialHistorySortMenu
                 EditorialRefreshButton(
@@ -1638,7 +1841,18 @@ struct DownloadsView: View {
             }
             .zIndex(5)
 
-            if sorted.isEmpty {
+            if sorted.isEmpty && (!hasLoadedHistory || isRefreshingHistory) {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(isRussian ? "Загрузка истории…" : "Loading history…")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .silowellGlassCard(cornerRadius: 11, interactive: false)
+            } else if sorted.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(isRussian ? "История пока пуста" : "No history yet")
                         .font(.system(size: 14, weight: .semibold))
@@ -1648,27 +1862,102 @@ struct DownloadsView: View {
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(DownloadsEditorialPalette.cardPaper.opacity(0.85), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.55), lineWidth: 0.8))
+                .silowellGlassCard(cornerRadius: 11, interactive: false)
             } else {
-                ScrollView {
+                let visibleEntries = Array(sorted.prefix(historyVisibleLimit))
+                let remainingCount = max(0, sorted.count - visibleEntries.count)
+                SiloWellThinScrollView(dynamicTrailingGutter: 18) {
                     LazyVStack(spacing: 8) {
-                        historyEntries(entries: sorted, fileSizes: fileSizes, realMode: realMode)
+                        historyEntries(entries: visibleEntries, fileSizes: fileSizes, realMode: realMode)
+                        if remainingCount > 0 {
+                            Button {
+                                historyVisibleLimit += 40
+                            } label: {
+                                Text(isRussian ? "Показать ещё (\(remainingCount))" : "Show more (\(remainingCount))")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(DownloadsEditorialPalette.ink)
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 32)
+                                    .background(Color.white.opacity(0.10), in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.8))
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 16))
+                            .padding(.top, 4)
+                        }
                     }
                     .padding(.bottom, 28)
-                    .padding(.horizontal, 2)
+                    .padding(.leading, 2)
                 }
-                .mask {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0.0),
-                            .init(color: .black, location: 0.86),
-                            .init(color: .clear, location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+                .silowellScrollEdgeEffect()
+            }
+        }
+        .alert("Переименовать файл", isPresented: $isShowingHistoryRenameAlert) {
+            TextField("Новое имя файла", text: $historyRenameInput)
+            Button("Отмена", role: .cancel) { historyRenameEntry = nil }
+            Button("Переименовать") {
+                if let entry = historyRenameEntry {
+                    performEngineIndependentAction(entry, axis: "name", manualName: historyRenameInput, realMode: realMode)
                 }
+                historyRenameEntry = nil
+            }
+        } message: {
+            Text("Введите имя без пути. Расширение файла будет сохранено.")
+        }
+    }
+
+    private func duplicatesInfoPopoverContent(isRussian: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text(isRussian ? "Как работает поиск дубликатов" : "How duplicate scan works")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(DownloadsEditorialPalette.ink)
+
+            VStack(alignment: .leading, spacing: 9) {
+                duplicatesInfoRow(
+                    symbol: "doc.text.magnifyingglass",
+                    tint: Color.accentColor,
+                    title: isRussian ? "Сравнивается содержимое" : "Compares file contents",
+                    detail: isRussian
+                        ? "Проверка идёт по размеру и SHA-256 хешу — имя файла не учитывается."
+                        : "Files are matched by size and SHA-256 hash — file names are ignored."
+                )
+                duplicatesInfoRow(
+                    symbol: "hand.tap",
+                    tint: Color(red: 0.24, green: 0.80, blue: 0.56),
+                    title: isRussian ? "Только по вашему выбору" : "Only by your choice",
+                    detail: isRussian
+                        ? "Ни один файл не перемещается и не удаляется автоматически."
+                        : "No file is moved or deleted automatically."
+                )
+                duplicatesInfoRow(
+                    symbol: "trash",
+                    tint: DownloadsEditorialPalette.coral,
+                    title: isRussian ? "Переименование не скрывает дубликат" : "Renaming keeps duplicates",
+                    detail: isRussian
+                        ? "Чтобы убрать файл из списка дубликатов, удалите лишнюю копию в Корзину."
+                        : "To remove a file from duplicates, move the extra copy to Trash."
+                )
+            }
+        }
+        .padding(14)
+        .frame(width: 310, alignment: .leading)
+    }
+
+    private func duplicatesInfoRow(symbol: String, tint: Color, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 24, height: 24)
+                .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DownloadsEditorialPalette.ink)
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(DownloadsEditorialPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -1677,13 +1966,34 @@ struct DownloadsView: View {
         let isRussian = locale.language.languageCode?.identifier == "ru"
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(isRussian ? "Поиск совпадающих файлов" : "Matching file scan")
-                        .font(.system(size: 13, weight: .semibold))
+                HStack(spacing: 8) {
+                    Text(isRussian ? "Поиск дубликатов" : "Duplicate scan")
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(DownloadsEditorialPalette.ink)
-                    Text(isRussian ? "Сравнивает содержимое · действия выполняются только по вашему выбору" : "Compares file contents · actions run only when you choose")
-                        .font(.system(size: 11))
-                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                    if !duplicateGroups.isEmpty {
+                        Text("\(duplicateGroups.count)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(DownloadsEditorialPalette.ink.opacity(0.90))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 2.5)
+                            .background(Color.white.opacity(0.12), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.75))
+                    }
+                    Button {
+                        isShowingDuplicatesInfoPopover.toggle()
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(isShowingDuplicatesInfoPopover ? Color.white : DownloadsEditorialPalette.muted)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.08, pressScale: 0.92, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 12))
+                    .accessibilityLabel(isRussian ? "Как работает поиск дубликатов" : "How duplicate scan works")
+                    .popover(isPresented: $isShowingDuplicatesInfoPopover, arrowEdge: .bottom) {
+                        duplicatesInfoPopoverContent(isRussian: isRussian)
+                    }
                 }
                 Spacer()
                 Button { scanForDuplicates() } label: {
@@ -1702,11 +2012,18 @@ struct DownloadsView: View {
                     .frame(height: 32)
                     .background(DownloadsEditorialPalette.cobalt, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
-                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.94, hoverOffsetY: -1.5, tiltDegrees: 0.5, focusCornerRadius: 8))
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
                 .disabled(isScanningForDuplicates)
             }
 
-            if let duplicateScanSummary {
+            if isScanningForDuplicates {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(isRussian ? "Сравниваю содержимое файлов…" : "Comparing file contents…")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                }
+            } else if duplicateGroups.isEmpty, let duplicateScanSummary {
                 Text(SiloWellLocalization.message(duplicateScanSummary, locale: locale))
                     .font(.system(size: 11.5))
                     .foregroundStyle(DownloadsEditorialPalette.muted)
@@ -1729,10 +2046,9 @@ struct DownloadsView: View {
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(DownloadsEditorialPalette.cardPaper.opacity(0.85), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.55), lineWidth: 0.8))
+                .silowellGlassCard(cornerRadius: 11, interactive: false)
             } else {
-                ScrollView {
+                SiloWellThinScrollView(dynamicTrailingGutter: 18) {
                     LazyVStack(spacing: 9) {
                         ForEach(Array(duplicateGroups.enumerated()), id: \.element.id) { index, group in
                             VStack(alignment: .leading, spacing: 8) {
@@ -1740,22 +2056,23 @@ struct DownloadsView: View {
                                     .font(.system(size: 12.5, weight: .bold))
                                     .foregroundStyle(DownloadsEditorialPalette.ink)
                                 ForEach(group.files, id: \.self) { file in
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        VStack(alignment: .leading, spacing: 1) {
+                                    HStack(alignment: .center, spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 2) {
                                             Text(file.lastPathComponent)
                                                 .font(.system(size: 12.5, weight: .semibold))
                                                 .foregroundStyle(DownloadsEditorialPalette.ink)
                                                 .lineLimit(1)
-                                                .truncationMode(.middle)
+                                                .truncationMode(.tail)
+                                                .help(file.lastPathComponent)
                                             Text(file.deletingLastPathComponent().path)
                                                 .font(.system(size: 10, design: .monospaced))
                                                 .foregroundStyle(DownloadsEditorialPalette.muted)
                                                 .lineLimit(1)
                                                 .truncationMode(.middle)
-                                                .textSelection(.enabled)
+                                                .help(file.deletingLastPathComponent().path)
                                         }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                         HStack(spacing: 6) {
-                                            Spacer(minLength: 0)
                                             duplicateActionChip(
                                                 title: isRussian ? "В Finder" : "Reveal",
                                                 symbol: "folder",
@@ -1764,8 +2081,8 @@ struct DownloadsView: View {
                                                 NSWorkspace.shared.activateFileViewerSelecting([file])
                                             }
                                             duplicateActionChip(
-                                                title: isRussian ? "Переименовать…" : "Rename…",
-                                                symbol: "textformat",
+                                                title: isRussian ? "Переименовать" : "Rename",
+                                                symbol: "pencil.line",
                                                 tint: DownloadsEditorialPalette.ink
                                             ) {
                                                 duplicateToRename = file
@@ -1781,19 +2098,24 @@ struct DownloadsView: View {
                                                 isShowingDuplicateTrashConfirm = true
                                             }
                                         }
+                                        .layoutPriority(1)
                                     }
-                                    .padding(9)
-                                    .background(DownloadsEditorialPalette.paper.opacity(0.65), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.45), lineWidth: 0.7))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 9)
+                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7))
                                 }
                             }
                             .padding(11)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(DownloadsEditorialPalette.cardPaper.opacity(0.95), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.65), lineWidth: 0.9))
+                            .background(Color.white.opacity(0.085), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+                            )
                         }
                     }
-                    .padding(.bottom, 28)
+                    .padding(.bottom, 14)
                 }
             }
         }
@@ -1835,10 +2157,16 @@ struct DownloadsView: View {
             .foregroundStyle(tint)
             .padding(.horizontal, 9)
             .frame(height: 25)
-            .background(
-                isCoral ? DownloadsEditorialPalette.coral.opacity(0.08) : DownloadsEditorialPalette.cardPaper.opacity(0.95),
-                in: RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-            )
+            .background {
+                if isCoral {
+                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        .fill(DownloadsEditorialPalette.coral.opacity(0.14))
+                } else {
+                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        .fill(Color.clear)
+                        .silowellGlassCard(cornerRadius: 6.5, interactive: false)
+                }
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                     .strokeBorder(
@@ -1848,7 +2176,7 @@ struct DownloadsView: View {
             )
             .contentShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
         }
-        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.94, hoverOffsetY: -0.5, tiltDegrees: 0.3, focusCornerRadius: 6.5))
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 6.5))
     }
 
     private func renameDuplicateFile(_ file: URL, newBaseName: String) {
@@ -1900,6 +2228,111 @@ struct DownloadsView: View {
         }
     }
 
+    private static func editorialCategoryTint(for name: String) -> Color {
+        switch name {
+        case "Программы": Color(red: 0.38, green: 0.42, blue: 0.96)   // Indigo
+        case "Документы": Color(red: 0.22, green: 0.56, blue: 0.98)   // Sky Blue
+        case "Изображения": Color(red: 0.18, green: 0.74, blue: 0.52) // Emerald
+        case "Код": Color(red: 0.16, green: 0.68, blue: 0.78)         // Teal
+        case "Архивы": Color(red: 0.88, green: 0.60, blue: 0.20)      // Amber
+        case "Видео": Color(red: 0.94, green: 0.36, blue: 0.28)       // Coral
+        case "Аудио": Color(red: 0.92, green: 0.34, blue: 0.62)       // Rose
+        case "Торренты": Color(red: 0.64, green: 0.40, blue: 0.96)    // Violet
+        default: Color(red: 0.54, green: 0.58, blue: 0.64)            // Slate
+        }
+    }
+
+    private func editorialCategoryCardsGrid(countsByCategory: [String: Int], selectedCategory: String?) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+            ForEach(categories) { category in
+                let queuedCount = countsByCategory[category.name] ?? 0
+                let folderCount = categoryStatistics[category.name]?.fileCount ?? 0
+                let hasAny = folderCount > 0 || queuedCount > 0
+                let tint = Self.editorialCategoryTint(for: category.name)
+                let isSelected = editorialCategoryFilter == category.name || (editorialCategoryFilter == nil && selectedCategory == category.name)
+                Button {
+                    openCategory(category)
+                } label: {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [tint.opacity(hasAny || isSelected ? 0.98 : 0.72), tint.opacity(hasAny || isSelected ? 0.78 : 0.48)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                            Image(systemName: category.symbol)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Color.white)
+                        }
+                        .frame(width: 36, height: 36)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(SiloWellLocalization.categoryName(for: category.name, locale: locale))
+                                .font(.system(size: 13, weight: isSelected || hasAny ? .semibold : .medium))
+                                .foregroundStyle(isSelected || hasAny ? Color.primary.opacity(0.95) : Color.primary.opacity(0.78))
+                                .lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text("\(folderCount)")
+                                    .font(.system(size: 12, weight: folderCount > 0 ? .bold : .semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(folderCount > 0 ? Color.primary.opacity(0.92) : Color.primary.opacity(0.62))
+                                if queuedCount > 0 {
+                                    Text("+\(queuedCount)")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(Color.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1.5)
+                                        .background(tint, in: Capsule())
+                                }
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(
+                                isSelected
+                                    ? tint.opacity(0.28)
+                                    : (hasAny ? tint.opacity(0.16) : Color.black.opacity(0.16))
+                            )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(
+                                isSelected
+                                    ? tint.opacity(0.85)
+                                    : (hasAny ? tint.opacity(0.48) : Color.white.opacity(0.22)),
+                                lineWidth: isSelected ? 1.3 : 0.9
+                            )
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 12))
+                .help(
+                    queuedCount > 0
+                        ? (locale.language.languageCode?.identifier == "ru"
+                            ? "Открыть папку «\(SiloWellLocalization.categoryName(for: category.name, locale: locale))» (в очереди на сортировку: +\(queuedCount))"
+                            : "Open “\(SiloWellLocalization.categoryName(for: category.name, locale: locale))” (+\(queuedCount) waiting to sort)")
+                        : (locale.language.languageCode?.identifier == "ru"
+                            ? "Открыть папку «\(SiloWellLocalization.categoryName(for: category.name, locale: locale))»"
+                            : "Open “\(SiloWellLocalization.categoryName(for: category.name, locale: locale))”")
+                )
+                .accessibilityIdentifier("downloads.editorial.destination.\(category.id)")
+            }
+        }
+        .padding(.horizontal, 3)
+        .padding(.vertical, 3)
+        .accessibilityIdentifier("downloads.editorial.destinations")
+    }
+
     private func editorialFilterChip(title: String, count: Int, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
@@ -1922,7 +2355,7 @@ struct DownloadsView: View {
                     .strokeBorder(isSelected ? Color.clear : DownloadsEditorialPalette.rule.opacity(0.75), lineWidth: 0.8)
             )
         }
-        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.045, pressScale: 0.93, hoverOffsetY: -1.5, tiltDegrees: 0.8, focusCornerRadius: 14))
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 14))
     }
 
     private func editorialFileRow(_ file: ExistingDownload) -> some View {
@@ -1939,7 +2372,7 @@ struct DownloadsView: View {
                     .foregroundStyle(selected ? DownloadsEditorialPalette.cobalt : DownloadsEditorialPalette.muted.opacity(0.75))
                     .frame(width: 18)
             }
-            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.16, pressScale: 0.84, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 5))
+            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 5))
             .disabled(finished || existingDownloadsModel.isBusy)
             .accessibilityLabel(String(
                 format: SiloWellLocalization.text(
@@ -1969,9 +2402,15 @@ struct DownloadsView: View {
                 .foregroundStyle(DownloadsEditorialPalette.muted)
                 .lineLimit(1)
 
-            HStack(spacing: 4) {
+            let categoryTint = Self.editorialCategoryTint(for: file.category)
+            let categorySymbol = categories.first(where: { $0.name == file.category })?.symbol ?? "folder.fill"
+            HStack(spacing: 5) {
+                Image(systemName: categorySymbol)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.94))
                 Text(SiloWellLocalization.categoryName(for: file.category, locale: locale))
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.96))
                     .lineLimit(1)
                 if file.conflict {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -1980,10 +2419,10 @@ struct DownloadsView: View {
                         .help(SiloWellLocalization.text("existing.conflict", locale: locale))
                 }
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .background(DownloadsEditorialPalette.cardPaper.opacity(0.75), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(DownloadsEditorialPalette.rule.opacity(0.7), lineWidth: 0.8))
+            .background(categoryTint.opacity(0.32), in: Capsule())
+            .overlay(Capsule().strokeBorder(categoryTint.opacity(0.62), lineWidth: 0.8))
         }
         .padding(.horizontal, 8)
         .frame(height: 46)
@@ -2000,8 +2439,8 @@ struct DownloadsView: View {
 
         return VStack(alignment: .leading, spacing: 6) {
             Text(SiloWellLocalization.text("downloads.editorial.destinationsTitle", locale: locale))
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(Color.white)
+                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .foregroundStyle(Color.primary)
                 .padding(.horizontal, 8)
                 .padding(.bottom, 6)
 
@@ -2019,26 +2458,27 @@ struct DownloadsView: View {
                     HStack(spacing: 10) {
                         Image(systemName: category.symbol)
                             .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(isHighlighted ? Color.accentColor : Color.secondary)
                             .frame(width: 17)
                         Text(SiloWellLocalization.categoryName(for: category.name, locale: locale))
-                            .font(.system(size: 12.5, weight: isHighlighted ? .bold : .medium))
+                            .font(.system(size: 12.5, weight: isHighlighted ? .semibold : .medium))
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         Text("\(count)")
                             .font(.system(size: 12, weight: isHighlighted ? .bold : .medium))
                             .monospacedDigit()
-                            .foregroundStyle(Color.white.opacity(count > 0 ? 0.96 : 0.62))
+                            .foregroundStyle(isHighlighted ? Color.accentColor : (count > 0 ? Color.primary : Color.secondary.opacity(0.65)))
                     }
-                    .padding(.horizontal, 9)
+                    .padding(.horizontal, 10)
                     .frame(height: 33)
                     .background(
-                        isHighlighted ? Color.white.opacity(0.22) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        isHighlighted ? Color.accentColor.opacity(0.14) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: 8))
+                    .contentShape(RoundedRectangle(cornerRadius: 9))
                 }
-                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.025, pressScale: 0.955, hoverOffsetY: -1, tiltDegrees: 0.3, focusCornerRadius: 8))
-                .foregroundStyle(Color.white.opacity(isEnabled ? 0.98 : 0.62))
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 9))
+                .foregroundStyle(isEnabled ? Color.primary : Color.secondary.opacity(0.65))
                 .accessibilityIdentifier("downloads.editorial.destination.\(category.id)")
             }
 
@@ -2063,63 +2503,37 @@ struct DownloadsView: View {
                             .font(.system(size: 13.5, weight: .bold))
                     } else {
                         Text(SiloWellLocalization.text("downloads.editorial.organize", locale: locale))
-                            .font(.system(size: 14, weight: .bold))
-                        Image(systemName: "arrow.right")
                             .font(.system(size: 14, weight: .semibold))
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 13.5, weight: .semibold))
                     }
                     Spacer(minLength: 0)
                 }
-                .foregroundStyle(Color.white.opacity(existingDownloadsModel.isBusy || activeWatcher.automaticSortingSafetyIssueKey != nil ? 0.85 : 1.0))
-                .frame(height: 44)
+                .foregroundStyle(Color.white)
+                .frame(height: 40)
                 .background(
-                    existingDownloadsModel.isBusy || activeWatcher.automaticSortingSafetyIssueKey != nil
-                        ? Color(red: 0.14, green: 0.22, blue: 0.54)
-                        : DownloadsEditorialPalette.cobalt,
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(
+                            existingDownloadsModel.isBusy || activeWatcher.automaticSortingSafetyIssueKey != nil
+                                ? Color.accentColor.opacity(0.45)
+                                : Color.accentColor.opacity(0.92)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
+                        )
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.035, pressScale: 0.94, hoverOffsetY: -2, tiltDegrees: 0.6, focusCornerRadius: 9))
+            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 10))
             .disabled(existingDownloadsModel.isBusy || activeWatcher.automaticSortingSafetyIssueKey != nil)
             .accessibilityHint(SiloWellLocalization.text(context.isIsolatedTest ? "downloads.preview.sandboxSortHint" : "downloads.preview.sortHint", locale: locale))
             .accessibilityIdentifier("downloads.editorial.organize")
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background {
-            GeometryReader { geo in
-                ZStack {
-                    if let texture = Bundle.module
-                        .url(forResource: "CoralPaperTexture", withExtension: "png")
-                        .flatMap(NSImage.init(contentsOf:)) {
-                        Image(nsImage: texture)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: geo.size.width, height: geo.size.height)
-                    } else {
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.941, green: 0.322, blue: 0.220),
-                                Color(red: 0.882, green: 0.263, blue: 0.165)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    }
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .clipped()
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .allowsHitTesting(false)
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color(red: 0.72, green: 0.18, blue: 0.10).opacity(0.45), lineWidth: 1)
-                .allowsHitTesting(false)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .shadow(color: Color.black.opacity(0.12), radius: 6, x: 0, y: 2.5)
+        .silowellGlassCard(cornerRadius: 20, interactive: false)
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityIdentifier("downloads.editorial.destinations")
     }
 
@@ -2870,6 +3284,21 @@ struct DownloadsView: View {
         if enabled { target.start() } else { target.stop() }
     }
 
+    private func startLiveDirectoryObserver() {
+        directoryObserver?.stop()
+        let observer = DownloadsDirectoryObserver(directory: context.downloadsDirectory) {
+            refreshCategoryStatistics()
+            if usesScreenshotLayout {
+                Task { await existingDownloadsModel.refresh() }
+            }
+            if appState.selectedDownloadsSubtab == .history {
+                refreshHistory(realMode: !context.isIsolatedTest)
+            }
+        }
+        observer.start()
+        directoryObserver = observer
+    }
+
     private func refreshCategoryStatistics() {
         categoryStatisticsRefreshID = UUID()
         let refreshID = categoryStatisticsRefreshID
@@ -2896,7 +3325,9 @@ struct DownloadsView: View {
               let directory = DownloadsCategoryStatistics.existingDirectory(root: root, category: category) else {
             return
         }
-        NSWorkspace.shared.open(directory)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.open(directory, configuration: configuration, completionHandler: nil)
     }
 
     private func celebrateSuccessfulMove(in output: String) {
@@ -2927,16 +3358,27 @@ struct DownloadsView: View {
         let downloadsDirectory = context.downloadsDirectory
 
         Task {
+            let startedAt = DispatchTime.now().uptimeNanoseconds
             let result = await Task.detached(priority: .utility) {
                 DuplicateFileScanner.scan(in: downloadsDirectory)
             }.value
 
+            let elapsed = DispatchTime.now().uptimeNanoseconds - startedAt
+            let minimumVisualDuration: UInt64 = 380_000_000
+            if elapsed < minimumVisualDuration {
+                try? await Task.sleep(nanoseconds: minimumVisualDuration - elapsed)
+            }
+
             duplicateGroups = result.groups
-            let duplicateCount = result.groups.reduce(0) { $0 + $1.files.count }
+            duplicateExaminedCount = result.examinedFileCount
+            let isRussian = locale.language.languageCode?.identifier == "ru"
             if result.groups.isEmpty {
-                duplicateScanSummary = String(format: SiloWellLocalization.text("duplicates.none", locale: locale), locale: locale, SiloWellLocalization.fileCount(result.examinedFileCount, locale: locale))
+                duplicateScanSummary = isRussian ? "Дубликатов не найдено" : "No duplicates found"
             } else {
-                duplicateScanSummary = String(format: SiloWellLocalization.text("duplicates.found", locale: locale), locale: locale, result.groups.count, SiloWellLocalization.fileCount(duplicateCount, locale: locale), SiloWellLocalization.fileCount(result.examinedFileCount, locale: locale))
+                let count = result.groups.count
+                duplicateScanSummary = isRussian
+                    ? "Найдено совпадений: \(count)"
+                    : "Matches found: \(count)"
             }
             if result.unreadableFileCount > 0 {
                 duplicateScanSummary? += " " + String(format: SiloWellLocalization.text("duplicates.unreadable", locale: locale), locale: locale, SiloWellLocalization.fileCount(result.unreadableFileCount, locale: locale))
@@ -2964,7 +3406,11 @@ struct DownloadsView: View {
                         activeAxis: activeIndependentAction?.operationID == entry.id ? activeIndependentAction?.axis : nil,
                         actionInProgress: operationInProgress,
                         onAction: { axis in performEngineIndependentAction(entry, axis: axis, realMode: realMode) },
-                        onManualRename: { name in performEngineIndependentAction(entry, axis: "name", manualName: name, realMode: realMode) }
+                        onRequestManualRename: {
+                            historyRenameEntry = entry
+                            historyRenameInput = ""
+                            isShowingHistoryRenameAlert = true
+                        }
                     )
                 } else {
                     HStack(alignment: .top, spacing: 9) {
@@ -3088,7 +3534,7 @@ struct DownloadsView: View {
             activeAxis: activeIndependentAction?.operationID == item.id ? activeIndependentAction?.axis : nil,
             actionInProgress: operationInProgress,
             onAction: { axis in performIndependentSandboxAction(item, axis: axis) },
-            onManualRename: { _ in }
+            onRequestManualRename: {}
         )
     }
 
@@ -3265,6 +3711,7 @@ struct DownloadsView: View {
             try process.run()
         } catch {
             isRefreshingHistory = false
+            hasLoadedHistory = true
             historyErrors[realMode ? "real" : "sandbox"] = "Не удалось открыть историю: \(error.localizedDescription)"
             return
         }
@@ -3290,6 +3737,7 @@ struct DownloadsView: View {
             let remaining = max(0, 0.35 - elapsed)
             DispatchQueue.main.asyncAfter(deadline: .now() + remaining) {
                 isRefreshingHistory = false
+                hasLoadedHistory = true
                 let key = realMode ? "real" : "sandbox"
                 if process.terminationStatus == 0, let decoded {
                     if realMode {

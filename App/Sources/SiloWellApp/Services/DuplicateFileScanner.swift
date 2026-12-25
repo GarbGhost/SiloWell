@@ -66,9 +66,19 @@ enum DuplicateFileScanner {
             return scan([], initialUnreadableFileCount: 1)
         }
 
-        var candidates: [OpenFile] = []
+        struct FileCandidate {
+            let url: URL
+            let size: Int64
+            let parentFD: Int32
+            let name: String
+            let expectedInfo: stat
+        }
+
+        var openCategoryFDs: [Int32] = []
+        defer { openCategoryFDs.forEach { close($0) } }
+
+        var candidates: [FileCandidate] = []
         var unreadableFileCount = 0
-        defer { candidates.forEach { close($0.descriptor) } }
 
         for name in rootNames {
             var entryInfo = stat()
@@ -79,16 +89,17 @@ enum DuplicateFileScanner {
             guard (entryInfo.st_flags & UInt32(UF_HIDDEN)) == 0 else { continue }
             let entryType = entryInfo.st_mode & mode_t(S_IFMT)
             if entryType == mode_t(S_IFREG) {
-                if let candidate = openRegularFile(
+                guard entryInfo.st_size >= 0 else {
+                    unreadableFileCount += 1
+                    continue
+                }
+                candidates.append(FileCandidate(
+                    url: downloadsDirectory.appendingPathComponent(name),
+                    size: Int64(entryInfo.st_size),
                     parentFD: rootFD,
                     name: name,
-                    expectedInfo: entryInfo,
-                    url: downloadsDirectory.appendingPathComponent(name)
-                ) {
-                    candidates.append(candidate)
-                } else {
-                    unreadableFileCount += 1
-                }
+                    expectedInfo: entryInfo
+                ))
                 continue
             }
             guard entryType == mode_t(S_IFDIR), managedCategoryNames.contains(name) else {
@@ -107,7 +118,7 @@ enum DuplicateFileScanner {
                 unreadableFileCount += 1
                 continue
             }
-            defer { close(categoryFD) }
+            openCategoryFDs.append(categoryFD)
 
             var openedCategoryInfo = stat()
             guard fstat(categoryFD, &openedCategoryInfo) == 0,
@@ -126,24 +137,62 @@ enum DuplicateFileScanner {
                     continue
                 }
                 guard (childInfo.st_flags & UInt32(UF_HIDDEN)) == 0 else { continue }
-                guard (childInfo.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else {
+                guard (childInfo.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
+                      childInfo.st_size >= 0 else {
                     continue
                 }
-                let childURL = categoryURL.appendingPathComponent(childName)
-                if let candidate = openRegularFile(
+                candidates.append(FileCandidate(
+                    url: categoryURL.appendingPathComponent(childName),
+                    size: Int64(childInfo.st_size),
                     parentFD: categoryFD,
                     name: childName,
-                    expectedInfo: childInfo,
-                    url: childURL
-                ) {
-                    candidates.append(candidate)
-                } else {
+                    expectedInfo: childInfo
+                ))
+            }
+        }
+
+        // Only open & hash files whose byte size appears at least twice — keeps at most 1 file FD open at a time.
+        let examinedFileCount = candidates.count
+        let candidatesBySize = Dictionary(grouping: candidates, by: \.size)
+        var urlsByDigest: [String: [URL]] = [:]
+        var sizeByDigest: [String: Int64] = [:]
+
+        for (size, matchingSize) in candidatesBySize where matchingSize.count > 1 {
+            for candidate in matchingSize {
+                guard let opened = openRegularFile(
+                    parentFD: candidate.parentFD,
+                    name: candidate.name,
+                    expectedInfo: candidate.expectedInfo,
+                    url: candidate.url
+                ) else {
+                    unreadableFileCount += 1
+                    continue
+                }
+                defer { close(opened.descriptor) }
+                do {
+                    let digest = try sha256(descriptor: opened.descriptor)
+                    urlsByDigest[digest, default: []].append(opened.url)
+                    sizeByDigest[digest] = size
+                } catch {
                     unreadableFileCount += 1
                 }
             }
         }
 
-        return scan(openFiles: candidates, initialUnreadableFileCount: unreadableFileCount)
+        let groups = urlsByDigest.compactMap { digest, files -> DuplicateFileGroup? in
+            guard files.count > 1 else { return nil }
+            return DuplicateFileGroup(
+                digest: digest,
+                files: files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending },
+                size: sizeByDigest[digest] ?? 0
+            )
+        }.sorted { $0.files[0].path.localizedStandardCompare($1.files[0].path) == .orderedAscending }
+
+        return DuplicateScanResult(
+            groups: groups,
+            examinedFileCount: examinedFileCount,
+            unreadableFileCount: unreadableFileCount
+        )
     }
 
     static func scan(_ urls: [URL]) -> DuplicateScanResult {

@@ -32,6 +32,7 @@ enum DownloadsCategoryStatistics {
         var count = 0
         var bytes: Int64 = 0
         for name in entries {
+            if name.hasPrefix(".") { continue }
             let fileURL = directory.appendingPathComponent(name, isDirectory: false)
             var metadata = stat()
             guard lstat(fileURL.path, &metadata) == 0 else { continue }

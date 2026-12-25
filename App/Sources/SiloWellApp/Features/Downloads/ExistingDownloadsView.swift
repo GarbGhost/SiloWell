@@ -153,12 +153,14 @@ extension Notification.Name {
 }
 
 struct ExistingDownloadsView: View {
+    let context: DownloadsRuntimeContext
     @StateObject private var model: ExistingDownloadsModel
     @ObservedObject private var watcher: SandboxWatcher
     @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
 
     init(context: DownloadsRuntimeContext, watcher: SandboxWatcher) {
+        self.context = context
         _model = StateObject(wrappedValue: ExistingDownloadsModel(client: SortEngineClient(context: context)))
         _watcher = ObservedObject(wrappedValue: watcher)
     }
@@ -167,64 +169,223 @@ struct ExistingDownloadsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(text("explanation")).foregroundStyle(.secondary)
-            HStack {
-                Button(text("selectAll")) { model.selected = Set(model.files.filter { !model.finished.contains($0.id) }.map(\.id)) }
-                Button(text("selectNone")) { model.selected.removeAll() }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text("title"))
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.primary)
+                Text(text("explanation"))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Color.secondary)
+            }
+
+            HStack(spacing: 8) {
+                secondaryActionButton(text("selectAll")) {
+                    model.selected = Set(model.files.filter { !model.finished.contains($0.id) }.map(\.id))
+                }
+                secondaryActionButton(text("selectNone")) {
+                    model.selected.removeAll()
+                }
                 Spacer()
-                Button(text("refresh")) { Task { await model.refresh() } }
-            }.disabled(model.isBusy)
-            List(model.files) { file in
-                HStack(alignment: .top, spacing: 12) {
-                    Toggle(file.name, isOn: Binding(
-                        get: { model.selected.contains(file.id) },
-                        set: { if $0 { model.selected.insert(file.id) } else { model.selected.remove(file.id) } }
-                    ))
-                    .labelsHidden()
-                    .disabled(model.isBusy || model.finished.contains(file.id))
-                    .accessibilityLabel(file.name)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(file.name).fontWeight(.medium).textSelection(.enabled)
-                        Text("\(URL(fileURLWithPath: file.name).pathExtension.uppercased()) · \(SiloWellLocalization.bytes(file.size, locale: locale)) · \(SiloWellLocalization.categoryName(for: file.category, locale: locale))")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text("→ \(file.destination)").font(.caption).textSelection(.enabled)
-                        if file.conflict { Label(text("conflict"), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
-                        if model.successes.contains(file.id) { Label(text("success"), systemImage: "checkmark.circle").foregroundStyle(.green) }
-                        if model.alreadySorted.contains(file.id) { Label(text("alreadySorted"), systemImage: "checkmark.circle").foregroundStyle(.secondary) }
-                        if model.skipped.contains(file.id) { Label(text("skipped"), systemImage: "info.circle").foregroundStyle(.secondary) }
-                        if let reason = model.failures[file.id] {
-                            Text(text("failure") + " " + SiloWellLocalization.message(reason, locale: locale))
-                                .font(.caption).foregroundStyle(.red).textSelection(.enabled)
-                            Text(text("refreshRequired")).font(.caption).foregroundStyle(.secondary)
+                EditorialRefreshButton(
+                    size: 32,
+                    isRefreshing: model.isRefreshing,
+                    isDisabled: model.isBusy,
+                    helpText: text("refresh")
+                ) {
+                    Task { await model.refresh() }
+                }
+            }
+            .disabled(model.isBusy)
+
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    if model.files.isEmpty && !model.isBusy {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(text("empty"))
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(Color.primary)
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .silowellGlassCard(cornerRadius: 12, interactive: false)
+                    } else {
+                        ForEach(model.files) { file in
+                            fileRow(file)
                         }
                     }
-                    Spacer(minLength: 0)
-                }.padding(.vertical, 5)
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
             }
-            if model.files.isEmpty && !model.isBusy { Text(text("empty")).foregroundStyle(.secondary) }
-            if let error = model.error { Text(text("failure") + " " + error).foregroundStyle(.red).textSelection(.enabled) }
+
+            if let error = model.error {
+                Label(text("failure") + " " + error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color(nsColor: .systemRed))
+                    .textSelection(.enabled)
+            }
             if model.isBusy {
-                if model.total > 0 { ProgressView(value: Double(model.completed), total: Double(model.total)) }
-                else { ProgressView().controlSize(.small) }
-                Text(text(model.total > 0 ? "sorting" : "loading")).font(.caption)
+                HStack(spacing: 10) {
+                    if model.total > 0 {
+                        ProgressView(value: Double(model.completed), total: Double(model.total))
+                            .frame(maxWidth: 260)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                    Text(text(model.total > 0 ? "sorting" : "loading"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.secondary)
+                }
             }
             if model.total > 0 {
-                Text(String(format: text("reportDetailed"), model.successes.count, model.alreadySorted.count, model.skipped.count, model.failures.count)).font(.callout)
+                Text(String(format: text("reportDetailed"), model.successes.count, model.alreadySorted.count, model.skipped.count, model.failures.count))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.secondary)
             }
-            if watcher.automaticSortingSafetyIssueKey != nil {
-                Text(SiloWellLocalization.text(watcher.automaticSortingSafetyIssueKey!, locale: locale)).foregroundStyle(.orange)
+            if let safetyKey = watcher.automaticSortingSafetyIssueKey {
+                Label(SiloWellLocalization.text(safetyKey, locale: locale), systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.orange)
             }
-            HStack {
-                Button(text("later")) { dismiss() }.disabled(model.isBusy).keyboardShortcut(.cancelAction)
+
+            HStack(spacing: 10) {
+                secondaryActionButton(text("later")) { dismiss() }
+                    .disabled(model.isBusy)
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(text("sort")) { Task { await model.sortSelected() } }
-                    .disabled(!model.canSort || watcher.automaticSortingSafetyIssueKey != nil)
-                    .keyboardShortcut(.defaultAction)
+                primaryActionButton(text("sort"), isDisabled: !model.canSort || watcher.automaticSortingSafetyIssueKey != nil) {
+                    Task { await model.sortSelected() }
+                }
+                .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
-        .frame(minWidth: 650, minHeight: 300)
+        .padding(22)
+        .frame(minWidth: 680, minHeight: 420)
+        .background(SiloWellGlassWindowBackdrop(material: .underWindowBackground).ignoresSafeArea())
+        .tint(Color.accentColor)
         .task { await model.refresh() }
+    }
+
+    private func fileRow(_ file: ExistingDownload) -> some View {
+        let isSelected = model.selected.contains(file.id)
+        let isDisabled = model.isBusy || model.finished.contains(file.id)
+        let iconURL = context.downloadsDirectory.appendingPathComponent(file.name)
+        return HStack(alignment: .center, spacing: 12) {
+            Button {
+                if isSelected { model.selected.remove(file.id) }
+                else if !isDisabled { model.selected.insert(file.id) }
+            } label: {
+                Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.75))
+                    .frame(width: 20, height: 20)
+            }
+            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 5))
+            .disabled(isDisabled)
+            .accessibilityLabel(file.name)
+
+            Image(nsImage: NSWorkspace.shared.icon(forFile: iconURL.path))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 28, height: 28)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(file.name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                Text("\(URL(fileURLWithPath: file.name).pathExtension.uppercased()) · \(SiloWellLocalization.bytes(file.size, locale: locale)) · → \(file.destination)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if file.conflict {
+                    Label(text("conflict"), systemImage: "exclamationmark.triangle")
+                        .font(.system(size: 11)).foregroundStyle(.orange)
+                }
+                if model.successes.contains(file.id) {
+                    Label(text("success"), systemImage: "checkmark.circle.fill")
+                        .font(.system(size: 11)).foregroundStyle(.green)
+                }
+                if model.alreadySorted.contains(file.id) {
+                    Label(text("alreadySorted"), systemImage: "checkmark.circle")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                if model.skipped.contains(file.id) {
+                    Label(text("skipped"), systemImage: "info.circle")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                if let reason = model.failures[file.id] {
+                    Text(text("failure") + " " + SiloWellLocalization.message(reason, locale: locale))
+                        .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemRed)).textSelection(.enabled)
+                    Text(text("refreshRequired")).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 6)
+
+            Text(SiloWellLocalization.categoryName(for: file.category, locale: locale))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.primary.opacity(0.9))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Color.accentColor.opacity(isSelected ? 0.22 : 0.12), in: Capsule())
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .silowellGlassCard(cornerRadius: 12, interactive: false, tint: isSelected ? Color.accentColor.opacity(0.10) : nil)
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onTapGesture {
+            guard !isDisabled else { return }
+            if isSelected { model.selected.remove(file.id) }
+            else { model.selected.insert(file.id) }
+        }
+    }
+
+    private func secondaryActionButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .padding(.horizontal, 13)
+                .frame(height: 32)
+                .silowellGlassCard(cornerRadius: 9, interactive: false)
+                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 9))
+    }
+
+    private func primaryActionButton(_ title: String, isDisabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                if !model.selected.isEmpty {
+                    Text("· \(model.selected.count)")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .monospacedDigit()
+                }
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 12.5, weight: .semibold))
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 16)
+            .frame(height: 34)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isDisabled ? Color.accentColor.opacity(0.45) : Color.accentColor.opacity(0.92))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 9))
+        .disabled(isDisabled)
     }
 }
 
