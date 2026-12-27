@@ -86,8 +86,8 @@ final class ExistingDownloadsTests: XCTestCase {
         XCTAssertFalse(model.isBusy)
         XCTAssertTrue(FileManager.default.fileExists(atPath: downloads.appendingPathComponent(changed.name).path))
         await model.refresh()
-        XCTAssertTrue(model.selected.isEmpty)
         XCTAssertEqual(model.files.count, 1)
+        XCTAssertEqual(model.selected, Set(model.files.map(\.id)))
     }
     @MainActor
     func testManualBatchAndLiveWatcherShareEngineWithoutDuplicateMoves() async throws {
