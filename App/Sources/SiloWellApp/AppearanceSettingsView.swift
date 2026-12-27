@@ -38,7 +38,7 @@ struct AppearanceSettingsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 9) {
             generalCard
             notificationsCard
             historyCard
@@ -47,7 +47,7 @@ struct AppearanceSettingsView: View {
         }
         .frame(maxWidth: 680, maxHeight: .infinity, alignment: .topLeading)
         .padding(.top, 2)
-        .padding(.bottom, 12)
+        .padding(.bottom, 16)
         .padding(.horizontal, 2)
         .background(Color.clear)
         .navigationTitle("")
@@ -272,6 +272,7 @@ struct AppearanceSettingsView: View {
                 }
 
                 updateStatusView
+                    .frame(height: 18, alignment: .leading)
             }
         }
     }
@@ -336,8 +337,8 @@ struct AppearanceSettingsView: View {
             }
             content()
         }
-        .padding(.horizontal, 15)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .silowellGlassCard(cornerRadius: 15, interactive: false)
     }
@@ -394,6 +395,7 @@ struct AppearanceSettingsView: View {
         updateState = .checking
         var request = URLRequest(url: gitHubLatestReleaseAPI)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("SiloWell/\(currentShortVersion)", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 10
 
         do {
