@@ -610,20 +610,18 @@ struct AppsBackupResultsView: View {
                             .foregroundStyle(DownloadsEditorialPalette.ink)
                         Spacer()
                         Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(brewfile, forType: .string)
-                            triggerCopiedFeedback("brewfile")
+                            saveBrewfileToDisk(brewfile)
                         } label: {
                             HStack(spacing: 4) {
-                                Image(systemName: copiedFeedbackKey == "brewfile" ? "checkmark" : "doc.on.doc")
+                                Image(systemName: copiedFeedbackKey == "brewfile" ? "checkmark" : "square.and.arrow.down")
                                     .font(.system(size: 10.5, weight: .semibold))
                                 Text(copiedFeedbackKey == "brewfile"
-                                     ? (isRussian ? "Скопировано" : "Copied")
-                                     : (isRussian ? "Копировать" : "Copy"))
+                                     ? (isRussian ? "Сохранено" : "Saved")
+                                     : (isRussian ? "Сохранить Brewfile…" : "Save Brewfile…"))
                                     .font(.system(size: 11, weight: .semibold))
                             }
                             .foregroundStyle(DownloadsEditorialPalette.ink)
-                            .padding(.horizontal, 9)
+                            .padding(.horizontal, 10)
                             .frame(height: 24)
                             .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.7))
@@ -646,8 +644,8 @@ struct AppsBackupResultsView: View {
                     HStack(alignment: .center, spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(isRussian
-                                 ? "Удобно для большого списка пакетов: сохраните текст в файл Brewfile и запустите в Terminal:"
-                                 : "Handy for large package lists: save the text to a Brewfile and run in Terminal:")
+                                 ? "Нажмите «Сохранить Brewfile…», затем выполните в Terminal:"
+                                 : "Click “Save Brewfile…”, then run in Terminal:")
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(DownloadsEditorialPalette.muted)
                             Text("brew bundle --file=Brewfile")
@@ -1043,6 +1041,26 @@ struct AppsBackupResultsView: View {
         let selectedDeps = formulaDepsMissing.filter { selectedRestoreIDs.contains($0.id) }
         let rows = caskMissing + formulaTopMissing + selectedDeps
         return AppsRestorePlanner.brewfilePreview(forPlan: rows, taps: document.taps ?? [])
+    }
+
+    private func saveBrewfileToDisk(_ content: String) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Brewfile"
+        panel.canCreateDirectories = true
+        let completion: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try Data(content.utf8).write(to: url, options: .atomic)
+                triggerCopiedFeedback("brewfile")
+            } catch {
+                // Keep UI quiet; user sees unsaved state.
+            }
+        }
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            panel.begin(completionHandler: completion)
+        }
     }
 
     private func triggerCopiedFeedback(_ key: String) {
