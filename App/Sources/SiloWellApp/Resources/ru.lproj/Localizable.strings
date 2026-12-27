@@ -589,7 +589,7 @@
 "apps.sort.metadata.loading" = "Подготовка метаданных сортировки";
 "apps.sort.value.unknown" = "Неизвестно";
 "apps.synthetic.banner" = "Тестовый каталог · только демонстрационные данные";
-"apps.cask.linked" = "Связано с приложением";
+"apps.cask.linked" = "Установлено";
 "apps.cask.standalone" = "Отдельный пакет";
 "apps.cask.showApplication" = "Сведения о приложении";
 "apps.details.openHint" = "Показать версию, расположение, Bundle ID и подтверждённый источник";

@@ -589,7 +589,7 @@
 "apps.sort.metadata.loading" = "Preparing sort metadata";
 "apps.sort.value.unknown" = "Unknown";
 "apps.synthetic.banner" = "Test catalog · demonstration data only";
-"apps.cask.linked" = "Linked app";
+"apps.cask.linked" = "Installed";
 "apps.cask.standalone" = "Standalone package";
 "apps.cask.showApplication" = "App details";
 "apps.details.openHint" = "Show version, location, Bundle ID, and confirmed source";
