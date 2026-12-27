@@ -245,10 +245,7 @@ final class SandboxWatcher: ObservableObject {
 
         previous = snapshot(directory)
         enabledBaselineIdentifiers = Set(previous.keys)
-        if previous.values.contains(where: { !$0.temporary }) && !hasOfferedExistingDownloads {
-            hasOfferedExistingDownloads = true
-            showExistingDownloadsOffer = true
-        }
+        // Legacy modal popup removed: unsorted files are now handled directly in the inline Downloads queue.
 
         let watcher = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fd,
@@ -1307,7 +1304,6 @@ struct DownloadsView: View {
         }
         .background(Color.clear)
         .navigationTitle(usesScreenshotLayout ? "" : "Downloads")
-        .modifier(ExistingDownloadsOffer(watcher: activeWatcher))
         .onReceive(NotificationCenter.default.publisher(for: .existingDownloadsFinished)) { _ in
             refreshCategoryStatistics()
             refreshHistory(realMode: !context.isIsolatedTest)
