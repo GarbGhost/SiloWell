@@ -652,7 +652,14 @@ struct AppsView: View {
     }
 
     private func libraryScroll(width: CGFloat) -> some View {
-        SiloWellThinScrollView(dynamicTrailingGutter: 14) {
+        SiloWellThinScrollView(
+            dynamicTrailingGutter: 14,
+            onScrollOffsetChange: { _ in
+                if selectedApplication != nil {
+                    selectedApplication = nil
+                }
+            }
+        ) {
             VStack(alignment: .leading, spacing: AppsLibraryDesignTokens.sectionGap) {
                 if libraryScope == .overview || libraryScope == .applications {
                     applicationSection(width: width)
@@ -1490,6 +1497,63 @@ struct AppsView: View {
             detailLine("apps.details.bundleID", value: item.bundleIdentifier)
             detailLine("apps.details.location", value: item.path)
             detailLine("apps.details.source", value: confirmedSourceDescription(item))
+            let caskTokenFromManager: String? = {
+                guard item.installationManager == .homebrewCask,
+                      let manager = item.managerIdentifier,
+                      manager.hasPrefix("homebrew:cask:") else { return nil }
+                return String(manager.dropFirst("homebrew:cask:".count))
+            }()
+            let effectiveCaskToken = caskTokenFromManager ?? item.detectedCaskToken
+            if item.detectedSourceKind != nil || effectiveCaskToken != nil {
+                let isRu = locale.language.languageCode?.identifier == "ru"
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(isRu ? "Определено по приложению" : "Detected from app")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                    if item.detectedSourceKind == "appStore" {
+                        Button {
+                            let bundleID = item.bundleIdentifier
+                            let name = item.displayName
+                            Task { @MainActor in
+                                let result = await AppsAppStoreSearch().search(bundleID: bundleID, name: name)
+                                if case let .found(url) = result {
+                                    NSWorkspace.shared.open(url)
+                                } else if let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                                          let fallback = URL(string: "macappstore://ax.search.itunes.apple.com/WebObjects/MZSearch.woa/wa/search?term=\(encoded)") {
+                                    NSWorkspace.shared.open(fallback)
+                                }
+                            }
+                        } label: {
+                            Label(isRu ? "Открыть в Mac App Store" : "Open in Mac App Store", systemImage: "bag.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                        }
+                        .buttonStyle(.plain)
+                        .help(isRu ? "Найти и открыть приложение в Mac App Store" : "Find and open app in Mac App Store")
+                    } else if let raw = item.detectedSourceURL, let url = URL(string: raw) {
+                        Link(destination: url) {
+                            Label(item.detectedSourceKind == "github" ? "GitHub Releases" : (url.host ?? raw),
+                                  systemImage: item.detectedSourceKind == "github" ? "arrow.triangle.branch" : "globe")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                        }
+                        .help(raw)
+                    }
+                    if let token = effectiveCaskToken {
+                        let cmd = "brew install --cask \(token)"
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(cmd, forType: .string)
+                        } label: {
+                            Label(cmd, systemImage: "doc.on.doc")
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(DownloadsEditorialPalette.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .help(isRu ? "Скопировать команду установки через Homebrew" : "Copy Homebrew install command")
+                    }
+                }
+            }
             let linkPresentation = recoveryLinks.presentation(for: item)
             if let statusKey = linkPresentation.statusKey, let address = linkPresentation.value {
                 VStack(alignment: .leading, spacing: 3) {
@@ -1703,6 +1767,7 @@ struct AppsView: View {
             guard response == .OK, let url = panel.url else { return }
             do {
                 let document = try backupStore.readBackup(from: url)
+                inventory.refresh(locale: locale)
                 presentedSheet = .comparison(AppsBackupImport(document: document, fileName: url.lastPathComponent))
                 backupResultKey = nil
             }

@@ -211,14 +211,20 @@ private struct OptionalSearchShortcutModifier: ViewModifier {
 /// invalidates or rebuilds the scrollable content closure.
 struct SiloWellThinScrollView<Content: View>: View {
     let dynamicTrailingGutter: CGFloat
+    let onScrollOffsetChange: ((CGFloat) -> Void)?
     @ViewBuilder let content: () -> Content
 
     @StateObject private var thumbModel = ScrollThumbModel()
     @State private var isHovered = false
     @State private var isScrollable = false
 
-    init(dynamicTrailingGutter: CGFloat = 0, @ViewBuilder content: @escaping () -> Content) {
+    init(
+        dynamicTrailingGutter: CGFloat = 0,
+        onScrollOffsetChange: ((CGFloat) -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
         self.dynamicTrailingGutter = dynamicTrailingGutter
+        self.onScrollOffsetChange = onScrollOffsetChange
         self.content = content
     }
 
@@ -241,8 +247,11 @@ struct SiloWellThinScrollView<Content: View>: View {
                     contentHeight: max(1, geo.contentSize.height),
                     containerHeight: max(1, geo.containerSize.height)
                 )
-            } action: { _, metrics in
+            } action: { oldMetrics, metrics in
                 thumbModel.update(metrics)
+                if let onScrollOffsetChange, abs(metrics.offsetY - oldMetrics.offsetY) > 1 {
+                    onScrollOffsetChange(metrics.offsetY)
+                }
                 if dynamicTrailingGutter > 0 {
                     let needed = metrics.contentHeight > metrics.containerHeight + 2
                     if needed != isScrollable {
