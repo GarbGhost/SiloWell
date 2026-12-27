@@ -638,6 +638,45 @@ struct AppsBackupResultsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxHeight: 110)
+
+                    Rectangle()
+                        .fill(Color.white.opacity(0.12))
+                        .frame(height: 0.75)
+
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(isRussian
+                                 ? "Удобно для большого списка пакетов: сохраните текст в файл Brewfile и запустите в Terminal:"
+                                 : "Handy for large package lists: save the text to a Brewfile and run in Terminal:")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(DownloadsEditorialPalette.muted)
+                            Text("brew bundle --file=Brewfile")
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(DownloadsEditorialPalette.ink.opacity(0.92))
+                                .textSelection(.enabled)
+                        }
+                        Spacer(minLength: 6)
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString("brew bundle --file=Brewfile", forType: .string)
+                            triggerCopiedFeedback("brewfile-cmd")
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: copiedFeedbackKey == "brewfile-cmd" ? "checkmark" : "terminal")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text(copiedFeedbackKey == "brewfile-cmd"
+                                     ? (isRussian ? "Скопировано" : "Copied")
+                                     : (isRussian ? "Команду" : "Command"))
+                                    .font(.system(size: 10.5, weight: .semibold))
+                            }
+                            .foregroundStyle(DownloadsEditorialPalette.ink)
+                            .padding(.horizontal, 9)
+                            .frame(height: 24)
+                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.7))
+                        }
+                        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 6))
+                    }
                 }
                 .padding(12)
                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
