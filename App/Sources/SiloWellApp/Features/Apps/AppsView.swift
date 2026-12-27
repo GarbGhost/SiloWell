@@ -1947,13 +1947,7 @@ private struct AppsInteractiveButtonStyleBody: View {
     }
 
     private func setCursor(_ active: Bool) {
-        if active && !isCursorPushed {
-            NSCursor.pointingHand.push()
-            isCursorPushed = true
-        } else if !active && isCursorPushed {
-            NSCursor.pop()
-            isCursorPushed = false
-        }
+        isCursorPushed = false
     }
 
     var body: some View {

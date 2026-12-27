@@ -3949,15 +3949,7 @@ private struct DownloadsCategoryCard: View {
     private var isFocusedOrVoiceOverFocused: Bool { isFocused || isVoiceOverFocused }
 
     private func setPointingHand(_ active: Bool) {
-        if active {
-            if !isCursorPushed {
-                NSCursor.pointingHand.push()
-                isCursorPushed = true
-            }
-        } else if isCursorPushed {
-            NSCursor.pop()
-            isCursorPushed = false
-        }
+        isCursorPushed = false
     }
 
     var body: some View {
