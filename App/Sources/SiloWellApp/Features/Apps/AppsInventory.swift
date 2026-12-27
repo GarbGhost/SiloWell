@@ -15,6 +15,14 @@ struct AppsInventoryItem: Identifiable, Equatable, Sendable {
     var installationManagerName: String? = nil
     var installationManagerVersion: String? = nil
     var syntheticIconName: String? = nil
+    /// For Homebrew formulae: `true` when installed only as a dependency (not on request).
+    var isDependency: Bool? = nil
+    /// Automatically detected origin: `"appStore"`, `"github"`, or `"website"`.
+    var detectedSourceKind: String? = nil
+    /// Automatically detected HTTPS origin URL (e.g. GitHub releases or developer host).
+    var detectedSourceURL: String? = nil
+    /// Homebrew Cask token matched from the public Cask catalog (even if installed manually).
+    var detectedCaskToken: String? = nil
     /// Explicit per-record user hint; never inferred by the inventory scanner.
     var userProvidedSourceURL: String? = nil
 
@@ -408,8 +416,56 @@ enum AppsInventoryScanner {
             ?? "—"
         let path = canonicalApp.path
         guard items[path] == nil else { return }
+        let detected = Self.detectSource(in: appURL, plist: plist, canonicalApp: canonicalApp)
         items[path] = AppsInventoryItem(path: path, bundleIdentifier: identifier, displayName: name,
-                                        version: version, sourcePath: sourceRoot.path)
+                                        version: version, sourcePath: sourceRoot.path,
+                                        detectedSourceKind: detected.kind,
+                                        detectedSourceURL: detected.url)
+    }
+
+    private static func detectSource(in appURL: URL, plist: [String: Any], canonicalApp: URL) -> (kind: String?, url: String?) {
+        let receiptURL = appURL.appendingPathComponent("Contents/_MASReceipt/receipt")
+        if !isSymbolicLink(receiptURL),
+           isContained(receiptURL.resolvingSymlinksInPath().standardizedFileURL, by: canonicalApp),
+           FileManager.default.fileExists(atPath: receiptURL.path) {
+            return ("appStore", nil)
+        }
+        guard let feedRaw = nonEmptyString(plist["SUFeedURL"]),
+              let components = URLComponents(string: feedRaw),
+              components.scheme?.lowercased() == "https",
+              let host = components.host?.lowercased(),
+              !host.isEmpty else {
+            return (nil, nil)
+        }
+        if host == "github.com" || host == "raw.githubusercontent.com" {
+            let parts = components.path.split(separator: "/").map(String.init)
+            if parts.count >= 2 {
+                let candidate = "https://github.com/\(parts[0])/\(parts[1])/releases"
+                if let valid = AppsUserProvidedSourceURL.validated(candidate) {
+                    return ("github", valid)
+                }
+            }
+        }
+        let cleanedHost = Self.stripUpdaterSubdomain(host)
+        if let valid = AppsUserProvidedSourceURL.validated("https://\(cleanedHost)") {
+            return ("website", valid)
+        }
+        return (nil, nil)
+    }
+
+    static func stripUpdaterSubdomain(_ host: String) -> String {
+        let prefixes = ["cdn.", "updates.", "update.", "dl.", "download.", "downloads.",
+                        "releases.", "static.", "assets.", "api.", "appcast.", "sparkle."]
+        let lowered = host.lowercased()
+        let parts = lowered.split(separator: ".")
+        guard parts.count >= 3 else { return lowered }
+        for prefix in prefixes where lowered.hasPrefix(prefix) {
+            let stripped = String(lowered.dropFirst(prefix.count))
+            if stripped.split(separator: ".").count >= 2 {
+                return stripped
+            }
+        }
+        return lowered
     }
 
     private static func resolveInfoPlistURL(in appURL: URL, canonicalApp: URL) -> URL? {
@@ -486,6 +542,7 @@ final class AppsInventoryModel: ObservableObject {
     private let roots: [URL]
     let sortMetadataRoots: AppsSortMetadataScanner.Roots
     private let scannerWasInjected: Bool
+    private let allowsNetworkCatalogLookup: Bool
     private let scanner: @Sendable ([URL], Locale, @escaping () -> Bool) -> AppsInventoryResult
     private var refreshTask: Task<Void, Never>?
     private var generation = 0
@@ -511,6 +568,7 @@ final class AppsInventoryModel: ObservableObject {
             sandboxRoot: sandboxRoot, applicationRoots: inventoryRoots
         )
         scannerWasInjected = scanner != nil
+        allowsNetworkCatalogLookup = scanner == nil && (!isTestMode || appsRealInventoryReview) && !appsSyntheticReview
         self.scanner = scanner ?? { roots, locale, isCancelled in
             let applicationResult = AppsInventoryScanner.scan(
                 roots: roots, locale: locale, isCancelled: isCancelled,
@@ -590,6 +648,14 @@ final class AppsInventoryModel: ObservableObject {
             self.loadError = failedWithoutResults ? supportedResult.issues.first : nil
             self.hasLoaded = true
             self.isLoading = false
+            if self.allowsNetworkCatalogLookup {
+                let currentItems = self.items
+                Task { [weak self] in
+                    guard let enriched = await AppsCaskCatalogLookup.shared.enrich(currentItems) else { return }
+                    guard let self, self.generation == requestedGeneration else { return }
+                    self.items = Self.sorted(enriched)
+                }
+            }
         }
     }
 
