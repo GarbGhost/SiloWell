@@ -1,25 +1,143 @@
+<div align="center">
+
 # SiloWell
 
-SiloWell is a macOS menu bar app with an on-demand main window for organizing files in Downloads. The menu bar provides the automatic sorting status and toggle, an **Open SiloWell** command, and a safe **Quit SiloWell** command. The **Apps** screen provides a read-only inventory of `.app` bundles found directly in `/Applications`, `/System/Applications`, and `~/Applications`, plus apps directly inside `/System/Applications/Utilities`.
+**Нативное macOS-приложение для аккуратной сортировки «Загрузок», инвентаризации приложений и безопасного переезда на чистый Mac.**
 
-## Project layout
+![macOS 13+](https://img.shields.io/badge/macOS-13%2B-000000?style=flat-square&logo=apple)
+![Swift 6 / SwiftUI](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-F05138?style=flat-square&logo=swift&logoColor=white)
+![Python 3](https://img.shields.io/badge/Engine-Python%203-3776AB?style=flat-square&logo=python&logoColor=white)
+![Version](https://img.shields.io/badge/version-1.0.12%20(build%20196)-0A84FF?style=flat-square)
+![Localization](https://img.shields.io/badge/RU%20%7C%20EN-localized-34C759?style=flat-square)
 
-- `App/` — SwiftUI app and app resources
-- `App/Sources/SiloWellApp/Features/Downloads/` — Downloads screen
-- `App/Sources/SiloWellApp/Features/Apps/` — read-only installed app inventory
-- `App/Sources/SiloWellApp/Services/` — app services
-- `Engine/` — Python sorter invoked only with explicit sandbox paths from the app
-- `Tests/` — isolated Downloads sandbox and Python integration tests
-- `docs/` — project notes
+</div>
 
-The Downloads view lists the top level of `~/Downloads` read-only. Completion monitoring and automatic sorting of new, completed files in the real Downloads folder begin only after the user explicitly enables the live sorting toggle. Files present when monitoring starts are left untouched. Automatic sorting is off by default. Closing the main window keeps SiloWell and its watcher running; quitting SiloWell stops the watcher. The `--downloads-test-mode` launch argument confines file operations and Python temporary files to `Tests/DownloadsSandbox`; Apps inventory in this mode reads only the sandbox's `AppsInventoryReview/Fixtures` directory and never scans installed applications. Watcher settings are process-local and do not access regular user preferences. Login launch is off by default and is registered only after the user enables it from an installed copy in `/Applications`.
+---
 
-Apps is limited to application bundles in those folders. It does not inventory Homebrew command-line formulas, npm tools, or applications outside the listed roots; no installation or removal actions are available.
+## О проекте
 
-## Build
+**SiloWell** живёт в строке меню macOS (Menu Bar) и открывает основное окно по запросу. Приложение построено в едином стиле **Liquid Glass** и помогает решать две повседневные задачи:
 
-The SwiftUI app uses native `MenuBarExtra` and `Window` scenes (macOS 13+) and is a Swift Package in `App/`. It can be built and tested with Swift Package Manager.
+1. **Наводить порядок в `~/Downloads`** — безопасно, с историей, откатом и поиском дубликатов по содержимому.
+2. **Готовить список программ для переезда на новый Mac** — собирает лёгкий ZIP-архив с установленными приложениями, пакетами Homebrew и ссылками для восстановления, а на чистом Mac сравнивает копию с системой и помогает всё вернуть вручную.
 
-## Engine copy
+> **Главный принцип — безопасность данных.**  
+> SiloWell **не** устанавливает и **не** удаляет программы без вашего ведома, **не** трогает существующие файлы в `~/Downloads` при включении автосортировки и **не** отправляет ваши списки приложений на сторонние серверы.
 
-The sorter defaults to the project sandbox. The packaged Python Engine is loaded from `Contents/Resources/Engine`; mutable history and settings remain in `~/Library/Application Support/SiloWell/DownloadsAutomation`. In regular mode, the app passes the configured `~/Downloads` input and support data paths only after the user explicitly enables live sorting; one-file automatic handling is limited to newly completed files. With `--downloads-test-mode`, every file operation uses `Tests/DownloadsSandbox` paths.
+---
+
+## Возможности
+
+### Загрузки
+- **Сетка категорий 3×3** (Программы, Документы, Изображения, Код, Архивы, Видео, Аудио, Торренты, Остальное) с реальными счётчиками и открытием папок в Finder.
+- **Очередь сортировки («Стеклянный лоток»):** ручной разбор несортированных файлов, выбор отдельных пунктов или «Выбрать все».
+- **Автосортировка новых загрузок:** выключена по умолчанию; после включения обрабатывает **только новые завершённые** загрузки.
+- **История сортировки:** поиск и сортировка, раскрытие полных путей, безопасное ручное и автоматическое переименование, возврат файла обратно в `Загрузки`, пагинация для больших списков.
+- **Поиск дубликатов:** двухпроходная проверка (размер → SHA-256) по содержимому, показ в Finder, переименование и перенос в Корзину только по явному действию пользователя.
+
+### Приложения и Homebrew
+- **Инвентаризация (read-only):** установленные `.app` (включая обёрнутые iOS/iPadOS-приложения на Apple Silicon), а также отдельные вкладки **Homebrew Cask** и **Формулы Homebrew**.
+- **Автоопределение источников:**
+  - `Contents/_MASReceipt/receipt` → **Mac App Store**;
+  - открытый каталог **`formulae.brew.sh/api/cask.json`** (кешируется локально на 24 часа) → официальный сайт разработчика / GitHub и команда `brew install --cask <token>`;
+  - `SUFeedURL` (Sparkle) с очисткой технических поддоменов (`cdn.`, `updates.`, `dl.` и др.).
+- **Ручные ссылки восстановления:** сохраняются **локально** в `~/Library/Application Support/SiloWell/recovery-links.json` (не внутри `.app`), поддерживают редактирование и удаление.
+- **Индикатор отсутствующих ссылок и фильтр «Без ссылок»:** яркий оранжевый значок на карточках без источника и удобное окно-напоминание прямо перед созданием ZIP-архива.
+- **Карточки формул и Cask:** показ типа пакета (*«Основной пакет Homebrew»* / *«Зависимость»* / *«Homebrew Cask»*) и копирование команды `brew install ...` в один клик.
+
+### Резервная копия и восстановление (ZIP)
+- **Экспорт в компактный ZIP** (`manifest.json` + `Brewfile`): приложения, Cask, формулы (с флагом зависимостей `installed_on_request`), `taps` и ссылки восстановления.
+- **Сравнение с текущим Mac:** автоматическое обновление списка с диска перед сравнением.
+- **Две вкладки (`Приложения` и `Homebrew → Cask / Пакеты`):**
+  - для отсутствующих `.app` — реальные иконки у установленных, цветные иконки по типу источника у отсутствующих, кнопки **«Сохранённая ссылка» / «GitHub Releases» / сайт / Mac App Store** и копирование команды Cask;
+  - для **Homebrew** — кнопка **«Выбрать все»**, **одна объединённая команда** (`brew tap ...`, `brew install ...`, `brew install --cask ...`), свёрнутый блок **зависимостей** (Homebrew ставит их автоматически) и превью **`Brewfile`**;
+  - наглядное сравнение версий (`v2.6.2 → v2.6.3`) и понятные причины в блоке **«Требует проверки»**.
+
+### Настройки и строка меню
+- Язык интерфейса **RU / EN** без перезапуска приложения.
+- Запуск при входе в систему (выключен по умолчанию, включается пользователем только из установленной копии в `/Applications`).
+- Системные уведомления о сортировке, очистка истории с подтверждением и проверка новых релизов на GitHub.
+- Компактный поповер в строке меню с быстрым доступом к статусу и переключателю автосортировки.
+
+---
+
+## Системные требования
+
+- **macOS 13.0 (Ventura)** и новее *(эффекты Liquid Glass и `.scrollEdgeEffectHidden` применяются автоматически на поддерживаемых версиях macOS через `#available`)*.
+- **Apple Silicon (`arm64`)**.
+- **Homebrew** *(опционально — для инвентаризации и команд восстановления Formula/Cask)*.
+- Для сборки из исходников: **Xcode / Swift Command Line Tools** и **Python 3**.
+
+---
+
+## Структура репозитория
+
+```text
+SiloWell/
+├── App/
+│   ├── Sources/SiloWellApp/
+│   │   ├── Features/Downloads/   # Загрузки, история, дубликаты, очередь сортировки
+│   │   ├── Features/Apps/        # Инвентаризация, Homebrew, ZIP-копии, сравнение
+│   │   ├── Services/             # Watcher, сканер дубликатов, контекст запуска
+│   │   ├── Resources/            # Локализация (RU/EN), иконки, шрифт Fraunces
+│   │   ├── LiquidGlassDesign.swift
+│   │   ├── ContentView.swift
+│   │   └── SiloWellApp.swift
+│   └── Tests/SiloWellTests/      # Юнит- и регрессионные тесты Swift
+├── Engine/                       # Python-движок безопасной сортировки и отката
+├── Tests/                        # Python-тесты и изолированная песочница
+├── Scripts/                      # Вспомогательные скрипты сборки/проверок
+└── docs/                         # Архитектура, дизайн-система, handoff, QA-аудит
+```
+
+---
+
+## Сборка и запуск из исходников
+
+```bash
+cd App
+swift build -c release --arch arm64
+```
+
+### Изолированный тестовый режим
+Для разработки и проверки UI используйте флаг `--downloads-test-mode` — все файловые операции и данные ограничиваются `Tests/DownloadsSandbox/`, а инвентаризация `Apps` читает только синтетические fixtures и не сканирует реальные `/Applications` и `~/Downloads`.
+
+### Запуск тестов
+
+```bash
+# Swift-тесты
+cd App && swift test
+
+# Python-тесты движка
+python3 -m unittest Tests/test_*.py
+```
+
+---
+
+## Приватность и безопасность
+
+- **Локальное хранение данных:**
+  - история и настройки автоматизации: `~/Library/Application Support/SiloWell/DownloadsAutomation`;
+  - ручные ссылки восстановления: `~/Library/Application Support/SiloWell/recovery-links.json`;
+  - кеш каталога Homebrew Cask: `~/Library/Application Support/SiloWell/Cache/cask-catalog.json`.
+- **Сетевые запросы:** только при явном действии пользователя (поиск в Apple iTunes Search API, проверка обновлений GitHub) или для однократного в сутки обновления открытого каталога `https://formulae.brew.sh/api/cask.json`. В `--downloads-test-mode` сетевые запросы каталога отключены.
+- **Подпись сборок:** локальные кандидатные сборки подписываются **ad-hoc** (`codesign --force --deep --sign -`); это **не** Developer ID и **не** нотаризация Apple.
+- **Миграция:** постоянный `Bundle ID` — `com.silowell.app` (`com.tactra.app` используется исключительно для обратной совместимости при чтении старых настроек).
+
+---
+
+## Документация
+
+- [`AGENTS.md`](AGENTS.md) — правила безопасности и инварианты проекта.
+- [`docs/design-system.md`](docs/design-system.md) — принципы дизайна интерфейса.
+- [`docs/project-handoff.ru.md`](docs/project-handoff.ru.md) — журнал этапов и актуального состояния.
+- [`docs/qa-audit-prompt.md`](docs/qa-audit-prompt.md) — чеклист и промпт полного QA/UI-аудита.
+
+---
+
+## Лицензии и авторские права
+
+- **Шрифт логотипа `Fraunces`** (`App/Sources/SiloWellApp/Resources/Fonts/Fraunces.ttf`) — свободный открытый шрифт под лицензией **SIL Open Font License 1.1**.
+- **Системные символы SF Symbols** используются исключительно в рамках лицензии Apple на платформах macOS.
+- **Исходный код SiloWell:** отдельный файл `LICENSE` в репозитории на текущий момент не добавлен. До публикации явной лицензии все права сохраняются за автором проекта (**© 2026 GarbGhost**).
+- Названия и товарные знаки сторонних продуктов (macOS, App Store, Homebrew, GitHub и др.) принадлежат их правообладателям.
