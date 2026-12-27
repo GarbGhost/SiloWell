@@ -879,7 +879,11 @@ private struct IndependentHistoryCard: View {
             .truncationMode(.tail)
             .frame(maxWidth: .infinity, alignment: .leading)
             .help(item.name)
-            .accessibilityLabel("Текущее имя файла: \(item.name). Полный путь: \(item.currentPath)")
+            .accessibilityLabel(
+                locale.language.languageCode?.identifier == "ru"
+                    ? "Текущее имя файла: \(item.name). Полный путь: \(item.currentPath)"
+                    : "Current file name: \(item.name). Full path: \(item.currentPath)"
+            )
     }
 
     private var locationLabel: some View {
@@ -893,7 +897,7 @@ private struct IndependentHistoryCard: View {
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .help("Текущий путь: \(item.currentPath)")
+        .help(locale.language.languageCode?.identifier == "ru" ? "Текущий путь: \(item.currentPath)" : "Current path: \(item.currentPath)")
         .accessibilityLabel(String(format: SiloWellLocalization.text("folder.path.accessibility", locale: locale), locale: locale, SiloWellLocalization.categoryName(for: item.currentLocationTitle, locale: locale), item.currentPath))
     }
 
@@ -930,8 +934,8 @@ private struct IndependentHistoryCard: View {
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 6))
-        .help(isExpanded ? "Скрыть подробности" : "Показать подробности файла")
-        .accessibilityLabel(isExpanded ? "Скрыть подробности файла" : "Показать подробности файла")
+        .help(SiloWellLocalization.message(isExpanded ? "Скрыть подробности" : "Показать подробности файла", locale: locale))
+        .accessibilityLabel(SiloWellLocalization.message(isExpanded ? "Скрыть подробности файла" : "Показать подробности файла", locale: locale))
         .accessibilityHint("Показывает исходное и предложенное имя и состояние действий")
     }
 
@@ -1046,7 +1050,11 @@ private struct IndependentHistoryCard: View {
             .disabled(actionInProgress)
             .help(String(format: SiloWellLocalization.text("action.help.path", locale: locale), locale: locale, SiloWellLocalization.message(accessibilityTitle, locale: locale), item.currentPath))
             .accessibilityLabel(SiloWellLocalization.message(accessibilityTitle, locale: locale))
-            .accessibilityHint("Выполняет действие только для файла \(item.name)")
+            .accessibilityHint(
+                locale.language.languageCode?.identifier == "ru"
+                    ? "Выполняет действие только для файла \(item.name)"
+                    : "Performs the action only for file \(item.name)"
+            )
         } else {
             HStack(spacing: 4) {
                 if axis != "name" {
@@ -3926,6 +3934,7 @@ private struct DownloadsCategoryCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered = false
+    @State private var isCursorPushed = false
     @FocusState private var isFocused: Bool
     @AccessibilityFocusState(for: .voiceOver) private var isVoiceOverFocused: Bool
 
@@ -3942,6 +3951,18 @@ private struct DownloadsCategoryCard: View {
     let onOpen: () -> Void
 
     private var isFocusedOrVoiceOverFocused: Bool { isFocused || isVoiceOverFocused }
+
+    private func setPointingHand(_ active: Bool) {
+        if active {
+            if !isCursorPushed {
+                NSCursor.pointingHand.push()
+                isCursorPushed = true
+            }
+        } else if isCursorPushed {
+            NSCursor.pop()
+            isCursorPushed = false
+        }
+    }
 
     var body: some View {
         Button(action: onOpen) {
@@ -3960,7 +3981,10 @@ private struct DownloadsCategoryCard: View {
         .onHover { hovering in
             os_signpost(.event, log: DownloadsUISignposts.log, name: "Category hover")
             isHovered = hovering
-            if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            setPointingHand(hovering)
+        }
+        .onDisappear {
+            setPointingHand(false)
         }
         .help(String(
             format: SiloWellLocalization.text("category.open", locale: locale),

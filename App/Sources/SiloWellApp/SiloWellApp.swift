@@ -631,11 +631,19 @@ struct SiloWellMenuContent: View {
             .controlSize(.small)
             .disabled(watcher == nil)
             .accessibilityLabel("Автоматическая сортировка")
-            .accessibilityHint("Сортирует только новые завершённые загрузки. Состояние: \(status.title(locale: languageSettings.locale))")
+            .accessibilityHint(
+                languageSettings.locale.language.languageCode?.identifier == "ru"
+                    ? "Сортирует только новые завершённые загрузки. Состояние: \(status.title(locale: languageSettings.locale))"
+                    : "Sorts only new completed downloads. Status: \(status.title(locale: languageSettings.locale))"
+            )
             Circle()
                 .fill(statusColor)
                 .frame(width: 8, height: 8)
-                .accessibilityLabel("Состояние: \(status.title(locale: languageSettings.locale))")
+                .accessibilityLabel(
+                    languageSettings.locale.language.languageCode?.identifier == "ru"
+                        ? "Состояние: \(status.title(locale: languageSettings.locale))"
+                        : "Status: \(status.title(locale: languageSettings.locale))"
+                )
                 .accessibilityAddTraits(.updatesFrequently)
         }
         .padding(.horizontal, 12)
