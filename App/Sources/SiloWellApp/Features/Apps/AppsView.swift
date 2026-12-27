@@ -19,7 +19,8 @@ struct AppsView: View {
     @State private var sortMetadataTask: Task<Void, Never>?
     @State private var hoveredMetricKey: String?
     @State private var caskFilter = AppsCaskFilter.all
-    @State private var recoveryLinks = AppsRecoveryLinkSession()
+    @State private var showMissingSourceFirst = false
+    @State private var recoveryLinks: AppsRecoveryLinkSession
     @State private var presentedSheet: AppsViewSheet?
     @State private var selectedApplication: AppsInventoryItem?
     @State private var backupError: AppsBackupFailureMessage?
@@ -60,11 +61,16 @@ struct AppsView: View {
                 }
         ))
         _inventory = ObservedObject(wrappedValue: inventory)
+        _recoveryLinks = State(initialValue: isTestMode ? AppsRecoveryLinkSession() : AppsRecoveryLinkSession.persistentDefault())
     }
 
     private var visibleApplications: [AppsInventoryItem] {
-        AppsLibraryPresentation.sortedApplications(in: inventory.items, query: searchText,
-                                                   filter: .all, state: applicationSort, metadata: sortMetadata)
+        let sorted = AppsLibraryPresentation.sortedApplications(in: inventory.items, query: searchText,
+                                                                filter: .all, state: applicationSort, metadata: sortMetadata)
+        guard showMissingSourceFirst else { return sorted }
+        let missing = sorted.filter { !recoveryLinks.hasKnownRecoverySource(for: $0) }
+        let known = sorted.filter { recoveryLinks.hasKnownRecoverySource(for: $0) }
+        return missing + known
     }
 
     private var visibleFormulae: [AppsInventoryItem] {
@@ -159,9 +165,14 @@ struct AppsView: View {
         .sheet(item: $presentedSheet) { sheet in
             switch sheet {
             case let .recoveryLink(item):
-                AppsRecoveryLinkEditor(application: item.displayName, current: recoveryLinks.value(for: item), onSave: { value in
-                    recoveryLinks.save(value, for: item, in: inventory.items)
-                }, onClose: { presentedSheet = nil })
+                AppsRecoveryLinkEditor(
+                    application: item.displayName,
+                    current: recoveryLinks.value(for: item) ?? item.detectedSourceURL,
+                    onSave: { value in
+                        recoveryLinks.save(value, for: item, in: inventory.items)
+                    },
+                    onClose: { presentedSheet = nil }
+                )
             case let .comparison(imported):
                 AppsBackupResultsView(
                     document: imported.document,
@@ -172,6 +183,19 @@ struct AppsView: View {
                     onClose: { presentedSheet = nil }
                 )
                 .frame(minWidth: 660, minHeight: 500)
+            case let .missingSourcesReminder(missingApps, totalApps):
+                MissingSourcesReminderSheet(
+                    missingApps: missingApps,
+                    totalApps: totalApps,
+                    recoveryLinks: $recoveryLinks,
+                    allItems: inventory.items,
+                    locale: locale,
+                    onCancel: { presentedSheet = nil },
+                    onProceed: {
+                        presentedSheet = nil
+                        DispatchQueue.main.async { presentExportSavePanel() }
+                    }
+                )
             }
         }
         .onChange(of: inventory.items) { items in recoveryLinks.reconcile(with: items) }
@@ -298,11 +322,7 @@ struct AppsView: View {
                     .accessibilityAddTraits(.isHeader)
                 }
                 Spacer(minLength: 8)
-                if initialScope == .homebrew {
-                    homebrewStatusPill
-                } else {
-                    backupButtons
-                }
+                backupButtons
             }
         }
         .padding(.bottom, 10)
@@ -351,12 +371,12 @@ struct AppsView: View {
             : "apps.search.placeholder"
         return VStack(alignment: .leading, spacing: 10) {
             if initialScope == .homebrew {
-                // Row 2: Cask / Formula tabs on left + ZIP backup actions on right
+                // Row 2: Cask / Formula tabs on left + Homebrew version pill on right
                 HStack(alignment: .center, spacing: 8) {
                     screenshotScopeButton(.casks, key: "apps.section.cask", count: caskCounts.installed)
                     screenshotScopeButton(.formulae, key: "apps.section.formula", count: formulaCount)
                     Spacer(minLength: 8)
-                    backupButtons
+                    homebrewStatusPill
                 }
 
                 // Row 3: Full-width search up to Sort + Refresh
@@ -543,7 +563,8 @@ struct AppsView: View {
         return Button(action: action) {
             Label(SiloWellLocalization.text(key, locale: locale), systemImage: symbol)
                 .font(.system(size: 12.5, weight: .semibold))
-                .lineLimit(1).minimumScaleFactor(0.8)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 14)
                 .frame(height: 34)
                 .foregroundStyle(primary ? Color.white : Color.primary)
@@ -1077,7 +1098,9 @@ struct AppsView: View {
         scope: AppsLibraryScope,
         caskFilter: Binding<AppsCaskFilter>? = nil
     ) -> some View {
-        AppsSectionSortControls(state: sortState, locale: locale, accessibilityID: scope.rawValue, caskFilter: caskFilter)
+        AppsSectionSortControls(state: sortState, locale: locale, accessibilityID: scope.rawValue,
+                                caskFilter: caskFilter,
+                                missingSourceFirst: scope == .applications ? $showMissingSourceFirst : nil)
     }
 
     private func showAllButton(scope: AppsLibraryScope) -> some View {
@@ -1224,6 +1247,21 @@ struct AppsView: View {
                     .padding(.horizontal, 8).padding(.vertical, 10)
                     .frame(maxWidth: .infinity, minHeight: 118, maxHeight: 118, alignment: .center)
                     .silowellGlassCard(cornerRadius: 14, interactive: false)
+                    .overlay(alignment: .topTrailing) {
+                        if inventory.hasLoaded && !recoveryLinks.hasKnownRecoverySource(for: item) {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(Color.orange)
+                                .shadow(color: Color.black.opacity(0.28), radius: 2, y: 1)
+                                .padding(8)
+                                .help(locale.language.languageCode?.identifier == "ru"
+                                      ? "Не найден источник восстановления — нажмите, чтобы указать ссылку"
+                                      : "No recovery source found — click to add a link")
+                                .accessibilityLabel(locale.language.languageCode?.identifier == "ru"
+                                                    ? "Нет ссылки для восстановления"
+                                                    : "Missing recovery link")
+                        }
+                    }
                 } else {
                     VStack(spacing: 3) {
                         appIcon(item, size: 56)
@@ -1446,7 +1484,7 @@ struct AppsView: View {
                 Spacer(minLength: 0)
             }
             .padding(10)
-            .frame(maxWidth: .infinity, minHeight: 86, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 104, maxHeight: 104, alignment: .topLeading)
             .silowellGlassCard(cornerRadius: 12, interactive: false, tint: isLinked ? Color.accentColor.opacity(0.08) : nil)
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -1471,7 +1509,7 @@ struct AppsView: View {
 
     private func applicationDetails(_ item: AppsInventoryItem) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 appIcon(item, size: 48)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.displayName)
@@ -1481,103 +1519,149 @@ struct AppsView: View {
                         .font(.system(size: 12, weight: .medium, design: .monospaced))
                         .foregroundStyle(DownloadsEditorialPalette.muted)
                 }
+                .padding(.top, 2)
                 Spacer()
-                Button { selectedApplication = nil } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 18))
-                        .foregroundStyle(DownloadsEditorialPalette.muted.opacity(0.8))
+                AppDetailCloseButton(
+                    helpText: SiloWellLocalization.text("apps.details.close", locale: locale)
+                ) {
+                    selectedApplication = nil
                 }
-                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 9))
-                .help(SiloWellLocalization.text("apps.details.close", locale: locale))
-                .accessibilityLabel(SiloWellLocalization.text("apps.details.close", locale: locale))
                 .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("apps.applicationDetails.close")
             }
             Rectangle().fill(DownloadsEditorialPalette.rule.opacity(0.6)).frame(height: 1)
-            detailLine("apps.details.bundleID", value: item.bundleIdentifier)
-            detailLine("apps.details.location", value: item.path)
-            detailLine("apps.details.source", value: confirmedSourceDescription(item))
-            let caskTokenFromManager: String? = {
-                guard item.installationManager == .homebrewCask,
-                      let manager = item.managerIdentifier,
-                      manager.hasPrefix("homebrew:cask:") else { return nil }
-                return String(manager.dropFirst("homebrew:cask:".count))
-            }()
-            let effectiveCaskToken = caskTokenFromManager ?? item.detectedCaskToken
-            if item.detectedSourceKind != nil || effectiveCaskToken != nil {
-                let isRu = locale.language.languageCode?.identifier == "ru"
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(isRu ? "Определено по приложению" : "Detected from app")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(DownloadsEditorialPalette.muted)
-                    if item.detectedSourceKind == "appStore" {
-                        Button {
-                            let bundleID = item.bundleIdentifier
-                            let name = item.displayName
-                            Task { @MainActor in
-                                let result = await AppsAppStoreSearch().search(bundleID: bundleID, name: name)
-                                if case let .found(url) = result {
-                                    NSWorkspace.shared.open(url)
-                                } else if let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-                                          let fallback = URL(string: "macappstore://ax.search.itunes.apple.com/WebObjects/MZSearch.woa/wa/search?term=\(encoded)") {
-                                    NSWorkspace.shared.open(fallback)
-                                }
-                            }
-                        } label: {
-                            Label(isRu ? "Открыть в Mac App Store" : "Open in Mac App Store", systemImage: "bag.fill")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.accentColor)
-                        }
-                        .buttonStyle(.plain)
-                        .help(isRu ? "Найти и открыть приложение в Mac App Store" : "Find and open app in Mac App Store")
-                    } else if let raw = item.detectedSourceURL, let url = URL(string: raw) {
-                        Link(destination: url) {
-                            Label(item.detectedSourceKind == "github" ? "GitHub Releases" : (url.host ?? raw),
-                                  systemImage: item.detectedSourceKind == "github" ? "arrow.triangle.branch" : "globe")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.accentColor)
-                        }
-                        .help(raw)
-                    }
-                    if let token = effectiveCaskToken {
-                        let cmd = "brew install --cask \(token)"
-                        Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(cmd, forType: .string)
-                        } label: {
-                            Label(cmd, systemImage: "doc.on.doc")
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundStyle(DownloadsEditorialPalette.muted)
-                        }
-                        .buttonStyle(.plain)
-                        .help(isRu ? "Скопировать команду установки через Homebrew" : "Copy Homebrew install command")
-                    }
-                }
-            }
-            let linkPresentation = recoveryLinks.presentation(for: item)
-            if let statusKey = linkPresentation.statusKey, let address = linkPresentation.value {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(SiloWellLocalization.text(statusKey, locale: locale))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(DownloadsEditorialPalette.muted)
-                    Text(address).font(.caption).foregroundStyle(DownloadsEditorialPalette.ink)
-                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Button {
-                selectedApplication = nil
-                presentedSheet = .recoveryLink(item)
-            } label: {
-                Text(SiloWellLocalization.text(linkPresentation.actionKey, locale: locale))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(DownloadsEditorialPalette.cobalt, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            }
-            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 7))
+            let isRu = locale.language.languageCode?.identifier == "ru"
 
-            if let manager = item.managerIdentifier {
-                detailLine("apps.details.managerID", value: manager)
+            if item.kind == .homebrewFormula || item.kind == .homebrewCask {
+                let isCask = item.kind == .homebrewCask
+                let rawID = item.managerIdentifier ?? item.displayName
+                let token = isCask && rawID.hasPrefix("homebrew:cask:") ? String(rawID.dropFirst("homebrew:cask:".count)) : rawID
+                let cmd = isCask ? "brew install --cask \(token)" : "brew install \(token)"
+                let packageType: String = {
+                    if isCask { return "Homebrew Cask" }
+                    if item.isDependency == true { return isRu ? "Зависимость (ставит Homebrew сам)" : "Dependency (installed automatically)" }
+                    if item.isDependency == false { return isRu ? "Основной пакет Homebrew" : "Top-level Homebrew formula" }
+                    return "Homebrew Formula"
+                }()
+                detailLine("apps.details.source", value: packageType)
+                if let manager = item.managerIdentifier {
+                    detailLine("apps.details.managerID", value: manager)
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(isRu ? "Команда установки" : "Install command")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(cmd, forType: .string)
+                    } label: {
+                        AppDetailLinkChipContent(title: cmd, symbol: "doc.on.doc", monospaced: true)
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.02, pressScale: 0.97, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
+                    .help(isRu ? "Скопировать команду установки через Homebrew" : "Copy Homebrew install command")
+                }
+            } else {
+                detailLine("apps.details.bundleID", value: item.bundleIdentifier)
+                detailLine("apps.details.location", value: item.path)
+                let linkPresentation = recoveryLinks.presentation(for: item)
+                let manualLink = linkPresentation.value
+                let effectiveLink = manualLink ?? item.detectedSourceURL
+                let hasAnyLink = effectiveLink != nil
+                let isAppStore = item.detectedSourceKind == "appStore"
+
+                if item.installationManager == .homebrewCask {
+                    detailLine("apps.details.source", value: confirmedSourceDescription(item))
+                } else if manualLink != nil {
+                    detailLine("apps.details.source", value: isRu ? "Указана ссылка вручную" : "Added manually")
+                } else if isAppStore {
+                    detailLine("apps.details.source", value: "Mac App Store")
+                } else if item.detectedSourceURL != nil || item.detectedCaskToken != nil {
+                    detailLine("apps.details.source", value: isRu ? "Определён автоматически" : "Detected automatically")
+                } else {
+                    detailLine("apps.details.source", value: confirmedSourceDescription(item))
+                }
+
+                let caskTokenFromManager: String? = {
+                    guard item.installationManager == .homebrewCask,
+                          let manager = item.managerIdentifier,
+                          manager.hasPrefix("homebrew:cask:") else { return nil }
+                    return String(manager.dropFirst("homebrew:cask:".count))
+                }()
+                let effectiveCaskToken = caskTokenFromManager ?? item.detectedCaskToken
+
+                if hasAnyLink || isAppStore || effectiveCaskToken != nil {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(manualLink != nil
+                             ? (isRu ? "Ссылка для восстановления" : "Recovery link")
+                             : (isRu ? "Определено по приложению" : "Detected from app"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(DownloadsEditorialPalette.muted)
+                        if let raw = effectiveLink, let url = URL(string: raw) {
+                            let labelText: String = {
+                                if manualLink != nil { return raw }
+                                return item.detectedSourceKind == "github" ? "GitHub Releases" : (url.host ?? raw)
+                            }()
+                            let symbolName: String = {
+                                if manualLink != nil { return "link" }
+                                return item.detectedSourceKind == "github" ? "arrow.triangle.branch" : "globe"
+                            }()
+                            Link(destination: url) {
+                                AppDetailLinkChipContent(title: labelText, symbol: symbolName, monospaced: false)
+                            }
+                            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.02, pressScale: 0.97, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
+                            .help(raw)
+                        } else if isAppStore {
+                            Button {
+                                let bundleID = item.bundleIdentifier
+                                let name = item.displayName
+                                Task { @MainActor in
+                                    let result = await AppsAppStoreSearch().search(bundleID: bundleID, name: name)
+                                    if case let .found(url) = result {
+                                        NSWorkspace.shared.open(url)
+                                    } else if let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                                              let fallback = URL(string: "macappstore://ax.search.itunes.apple.com/WebObjects/MZSearch.woa/wa/search?term=\(encoded)") {
+                                        NSWorkspace.shared.open(fallback)
+                                    }
+                                }
+                            } label: {
+                                AppDetailLinkChipContent(
+                                    title: isRu ? "Открыть в Mac App Store" : "Open in Mac App Store",
+                                    symbol: "bag.fill",
+                                    monospaced: false
+                                )
+                            }
+                            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.02, pressScale: 0.97, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
+                            .help(isRu ? "Найти и открыть приложение в Mac App Store" : "Find and open app in Mac App Store")
+                        }
+                        if let token = effectiveCaskToken {
+                            let cmd = "brew install --cask \(token)"
+                            Button {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(cmd, forType: .string)
+                            } label: {
+                                AppDetailLinkChipContent(title: cmd, symbol: "doc.on.doc", monospaced: true)
+                            }
+                            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.02, pressScale: 0.97, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
+                            .help(isRu ? "Скопировать команду установки через Homebrew" : "Copy Homebrew install command")
+                        }
+                    }
+                }
+
+                Button {
+                    selectedApplication = nil
+                    presentedSheet = .recoveryLink(item)
+                } label: {
+                    Text(SiloWellLocalization.text(hasAnyLink ? "apps.userSource.change" : "apps.userSource.edit", locale: locale))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(DownloadsEditorialPalette.cobalt, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 7))
+
+                if let manager = item.managerIdentifier {
+                    detailLine("apps.details.managerID", value: manager)
+                }
             }
         }
         .padding(16)
@@ -1736,6 +1820,19 @@ struct AppsView: View {
     }
 
     private func exportBackup() {
+        let allApps = inventory.items.filter {
+            $0.kind == .macOSApplication
+                && !AppsSystemApplicationPolicy.shouldExclude(path: $0.path, bundleIdentifier: $0.bundleIdentifier)
+        }
+        let missing = allApps.filter { !recoveryLinks.hasKnownRecoverySource(for: $0) }
+        if !missing.isEmpty && !backupStore.isTestMode {
+            presentedSheet = .missingSourcesReminder(missing, allApps.count)
+            return
+        }
+        presentExportSavePanel()
+    }
+
+    private func presentExportSavePanel() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.zip]
         panel.nameFieldStringValue = "SiloWell-Backup.zip"
@@ -1800,11 +1897,13 @@ private enum HomebrewAction: Hashable {
 private enum AppsViewSheet: Identifiable {
     case recoveryLink(AppsInventoryItem)
     case comparison(AppsBackupImport)
+    case missingSourcesReminder([AppsInventoryItem], Int)
 
     var id: String {
         switch self {
         case let .recoveryLink(item): "recovery-link:\(item.id)"
         case let .comparison(imported): "comparison:\(imported.id.uuidString)"
+        case let .missingSourcesReminder(_, total): "missing-sources:\(total)"
         }
     }
 }
@@ -1897,6 +1996,7 @@ private struct AppsSectionSortControls: View {
     let locale: Locale
     let accessibilityID: String
     var caskFilter: Binding<AppsCaskFilter>? = nil
+    var missingSourceFirst: Binding<Bool>? = nil
 
     private var menuOptions: [EditorialNativeMenuOption] {
         let isRussian = locale.language.languageCode?.identifier == "ru"
@@ -1918,11 +2018,18 @@ private struct AppsSectionSortControls: View {
                 isSelected: filter == .standalone
             ))
         }
+        if let missingFirst = missingSourceFirst?.wrappedValue {
+            items.append(EditorialNativeMenuOption(
+                id: "missing:first",
+                title: isRussian ? "Без ссылок" : "Missing links",
+                isSelected: missingFirst
+            ))
+        }
         items.append(contentsOf: AppsSectionSortKey.allCases.map { key in
             EditorialNativeMenuOption(
                 id: "sort:\(key.rawValue)",
                 title: SiloWellLocalization.text(key.titleKey, locale: locale),
-                isSelected: state.key == key && (caskFilter?.wrappedValue ?? .all) == .all
+                isSelected: state.key == key && (caskFilter?.wrappedValue ?? .all) == .all && !(missingSourceFirst?.wrappedValue ?? false)
             )
         })
         return items
@@ -1937,6 +2044,9 @@ private struct AppsSectionSortControls: View {
             case .all: break
             }
         }
+        if missingSourceFirst?.wrappedValue == true {
+            return isRussian ? "Без ссылок" : "Missing links"
+        }
         return SiloWellLocalization.text(state.key.titleKey, locale: locale)
     }
 
@@ -1948,7 +2058,10 @@ private struct AppsSectionSortControls: View {
                 height: 32,
                 alignMenuTrailing: true
             ) { chosenID in
-                if chosenID.hasPrefix("sort:") {
+                if chosenID == "missing:first", let missingSourceFirst {
+                    missingSourceFirst.wrappedValue = true
+                } else if chosenID.hasPrefix("sort:") {
+                    missingSourceFirst?.wrappedValue = false
                     let raw = String(chosenID.dropFirst(5))
                     if let key = AppsSectionSortKey(rawValue: raw) {
                         state.select(key)
@@ -2061,5 +2174,211 @@ enum AppsAdaptiveGridPolicy {
             return [GridItem(.flexible(minimum: 250)), GridItem(.flexible(minimum: 250))]
         }
         return [GridItem(.flexible(minimum: 0))]
+    }
+}
+
+/// Unified close button matching the main window's Liquid Glass close button (red on hover).
+private struct AppDetailCloseButton: View {
+    let helpText: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(isHovered ? Color.white : DownloadsEditorialPalette.muted)
+                .frame(width: 24, height: 24)
+                .background(
+                    isHovered ? Color(red: 0.92, green: 0.28, blue: 0.28) : Color.white.opacity(0.09),
+                    in: Circle()
+                )
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            isHovered ? Color.white.opacity(0.32) : Color.white.opacity(0.18),
+                            lineWidth: 0.75
+                        )
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.06, pressScale: 0.92, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 12))
+        .onHover { isHovered = $0 }
+        .help(helpText)
+        .accessibilityLabel(helpText)
+    }
+}
+
+/// Unified glass pill/chip for every clickable link or copyable command in app details.
+private struct AppDetailLinkChipContent: View {
+    let title: String
+    let symbol: String
+    let monospaced: Bool
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(isHovered ? Color.white : (monospaced ? DownloadsEditorialPalette.muted : Color.accentColor))
+            Text(title)
+                .font(monospaced ? .system(size: 10.5, design: .monospaced) : .system(size: 12, weight: .semibold))
+                .foregroundStyle(isHovered ? Color.white : (monospaced ? DownloadsEditorialPalette.ink.opacity(0.88) : Color.accentColor))
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .background(
+            Color.white.opacity(isHovered ? 0.16 : 0.08),
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.white.opacity(isHovered ? 0.36 : 0.18), lineWidth: 0.75)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .onHover { isHovered = $0 }
+    }
+}
+
+/// Pre-export Liquid Glass sheet highlighting applications without any detected
+/// or saved recovery source, allowing inline HTTPS link entry before creating the ZIP.
+private struct MissingSourcesReminderSheet: View {
+    let missingApps: [AppsInventoryItem]
+    let totalApps: Int
+    @Binding var recoveryLinks: AppsRecoveryLinkSession
+    let allItems: [AppsInventoryItem]
+    let locale: Locale
+    let onCancel: () -> Void
+    let onProceed: () -> Void
+
+    @State private var draftLinks: [String: String] = [:]
+    @State private var rowErrors: [String: String] = [:]
+
+    private var isRussian: Bool {
+        locale.language.languageCode?.identifier == "ru"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.orange)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(isRussian
+                         ? "У \(missingApps.count) из \(totalApps) приложений нет источника"
+                         : "\(missingApps.count) of \(totalApps) apps have no recovery source")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                    Text(isRussian
+                         ? "Можно добавить HTTPS-ссылки прямо сейчас — они сохранятся локально и попадут в ZIP-копию."
+                         : "Add HTTPS links now — they are saved locally and included in this ZIP backup.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+            }
+
+            SiloWellThinScrollView(dynamicTrailingGutter: 16) {
+                VStack(spacing: 8) {
+                    ForEach(missingApps) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 10) {
+                                Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .frame(width: 24, height: 24)
+                                Text(item.displayName)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(DownloadsEditorialPalette.ink)
+                                    .lineLimit(1)
+                                    .frame(minWidth: 110, maxWidth: 150, alignment: .leading)
+                                TextField("https://...", text: Binding(
+                                    get: { draftLinks[item.id] ?? "" },
+                                    set: { newValue in
+                                        draftLinks[item.id] = newValue
+                                        rowErrors.removeValue(forKey: item.id)
+                                    }
+                                ))
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(DownloadsEditorialPalette.ink)
+                                .padding(.horizontal, 9)
+                                .frame(height: 28)
+                                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75))
+                            }
+                            if let errorKey = rowErrors[item.id] {
+                                Text(SiloWellLocalization.text(errorKey, locale: locale))
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(DownloadsEditorialPalette.coral)
+                                    .padding(.leading, 34)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7))
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+            .frame(maxHeight: 280)
+
+            HStack {
+                Spacer()
+                Button(action: onCancel) {
+                    Text(isRussian ? "Отмена" : "Cancel")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                        .padding(.horizontal, 14)
+                        .frame(height: 32)
+                        .background(Color.white.opacity(0.10), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75))
+                }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.02, pressScale: 0.96, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 16))
+                .keyboardShortcut(.cancelAction)
+
+                Button {
+                    saveDraftsAndProceed()
+                } label: {
+                    Text(isRussian ? "Создать ZIP-копию" : "Create ZIP backup")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 15)
+                        .frame(height: 32)
+                        .background(DownloadsEditorialPalette.cobalt, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.75))
+                }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.02, pressScale: 0.96, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 16))
+            }
+        }
+        .padding(20)
+        .frame(width: 540)
+        .background(
+            ZStack {
+                SiloWellGlassWindowBackdrop(material: .hudWindow)
+                Color.black.opacity(0.16)
+            }
+        )
+    }
+
+    private func saveDraftsAndProceed() {
+        var hasErrors = false
+        for item in missingApps {
+            let trimmed = (draftLinks[item.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if let errorKey = recoveryLinks.save(trimmed, for: item, in: allItems) {
+                rowErrors[item.id] = errorKey
+                hasErrors = true
+            }
+        }
+        if !hasErrors {
+            onProceed()
+        }
     }
 }
