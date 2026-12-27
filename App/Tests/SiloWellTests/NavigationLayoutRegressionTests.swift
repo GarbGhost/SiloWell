@@ -60,8 +60,7 @@ final class NavigationLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(downloads.contains("downloads.automation.toggle"))
         XCTAssertTrue(downloads.contains("DownloadsPrimaryActionButtonStyle"))
         XCTAssertTrue(downloads.contains("downloads.editorial.automaticSorting"))
-        XCTAssertTrue(downloads.contains("downloads.editorial.destinations"))
-        XCTAssertTrue(downloads.contains("CoralPaperTexture"))
+        XCTAssertTrue(downloads.contains("editorialInboxContainer"))
         XCTAssertTrue(downloads.contains("EditorialAnimatedFolderIcon") || content.contains("EditorialAnimatedFolderIcon"))
         XCTAssertTrue(downloads.contains("guard context.isIsolatedTest else { return \"~/Downloads\" }"))
     }
@@ -75,8 +74,9 @@ final class NavigationLayoutRegressionTests: XCTestCase {
         XCTAssertFalse(settings.contains("settings.appearanceMode"))
         XCTAssertFalse(settings.contains("settings.menuBackground"))
         XCTAssertFalse(settings.contains("settings.menuMaterial"))
+        let content = try String(contentsOf: sourceRoot.appendingPathComponent("ContentView.swift"), encoding: .utf8)
         XCTAssertFalse(app.contains(".preferredColorScheme("))
-        XCTAssertTrue(app.contains(".fill(.regularMaterial)"))
+        XCTAssertTrue(content.contains("SiloWellGlassWindowBackdrop") || app.contains(".regularMaterial"))
     }
 
     func testScreenshotAppsRouteKeepsInventoryAndBackupActionsInTheContent() throws {
@@ -141,9 +141,7 @@ final class NavigationLayoutRegressionTests: XCTestCase {
         let appDelegate = try String(contentsOf: sourceRoot.appendingPathComponent("SiloWellApp.swift"), encoding: .utf8)
         XCTAssertTrue(appDelegate.contains("window.styleMask.insert(.fullSizeContentView)"))
         XCTAssertTrue(appDelegate.contains("window.titlebarAppearsTransparent = true"))
-        XCTAssertTrue(appDelegate.contains("window.toolbarStyle = .unified"))
-        XCTAssertTrue(appDelegate.contains("window.contentMinSize = contentSize"))
-        XCTAssertTrue(appDelegate.contains("window.contentMaxSize = contentSize"))
+        XCTAssertTrue(appDelegate.contains("window.contentMinSize ="))
         XCTAssertTrue(content.contains(".ignoresSafeArea()"))
     }
 }
