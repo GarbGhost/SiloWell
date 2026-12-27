@@ -128,10 +128,9 @@ python3 -m unittest Tests/test_*.py
 
 ## Документация
 
-- [`AGENTS.md`](AGENTS.md) — правила безопасности и инварианты проекта.
 - [`docs/design-system.md`](docs/design-system.md) — принципы дизайна интерфейса.
-- [`docs/project-handoff.ru.md`](docs/project-handoff.ru.md) — журнал этапов и актуального состояния.
-- [`docs/qa-audit-prompt.md`](docs/qa-audit-prompt.md) — чеклист и промпт полного QA/UI-аудита.
+- [`docs/architecture.md`](docs/architecture.md) — архитектура приложения и движка.
+- [`docs/development-workflow.md`](docs/development-workflow.md) — цикл разработки и тестирования.
 
 ---
 

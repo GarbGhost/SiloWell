@@ -4,7 +4,7 @@ The default cycle is **source changes → focused tests → integration checks �
 
 ## Development
 
-1. Read `AGENTS.md` and the applicable skill instructions; record branch, HEAD, and worktree state.
+1. Record branch, HEAD, and worktree state before starting work.
 2. Reproduce the defect with synthetic data and add a focused regression test.
 3. Make the smallest source change that addresses the reproduction.
 4. Run the related test or tests. Compile a debug target when compilation evidence is useful.

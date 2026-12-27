@@ -49,3 +49,15 @@
 *.xcarchive/
 *.zip
 /App/Sources/SiloWellApp/Resources/AppIcon.iconset/
+
+# Local development context, agent instructions, and internal review docs
+/AGENTS.md
+/.agents/
+/Screenshot/
+/docs/project-handoff.ru.md
+/docs/qa-audit-prompt.md
+/docs/apps-backup-restore-review.md
+/docs/downloads-migration-cutover-blocker.md
+/docs/installing-silowell-review-build.md
+/docs/launch-safety-build14-review.md
+/docs/parallel-download-collision-test.md
