@@ -38,17 +38,20 @@ struct AppearanceSettingsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            generalCard
-            notificationsCard
-            historyCard
-            aboutAndUpdatesCard
-            Spacer(minLength: 0)
+        SiloWellThinScrollView(dynamicTrailingGutter: 18) {
+            VStack(alignment: .leading, spacing: 9) {
+                generalCard
+                notificationsCard
+                historyCard
+                aboutAndUpdatesCard
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: 680, alignment: .topLeading)
+            .padding(.top, 2)
+            .padding(.bottom, 16)
+            .padding(.horizontal, 2)
         }
-        .frame(maxWidth: 680, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.top, 2)
-        .padding(.bottom, 16)
-        .padding(.horizontal, 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.clear)
         .navigationTitle("")
         .onAppear {
