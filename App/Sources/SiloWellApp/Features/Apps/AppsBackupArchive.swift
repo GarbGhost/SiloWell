@@ -12,11 +12,14 @@ struct AppsBackupManifest: Codable, Equatable, Sendable {
         let caskIdentifier: String?
         let caskLinkEvidence: String?
         var userProvidedSourceURL: String? = nil
+        var detectedSourceKind: String? = nil
+        var detectedSourceURL: String? = nil
     }
     struct Package: Codable, Equatable, Sendable {
         let identifier: String
         let name: String
         let version: String
+        var isDependency: Bool? = nil
     }
     let schemaVersion: Int
     let createdAt: Date
@@ -53,7 +56,9 @@ enum AppsBackupArchiveCodec {
                     name: try clean(item.displayName), version: try clean(item.version),
                     bundleIdentifier: item.bundleIdentifier.isEmpty ? nil : try clean(item.bundleIdentifier),
                     relativePath: relativePath, caskIdentifier: cask, caskLinkEvidence: evidence,
-                    userProvidedSourceURL: AppsUserProvidedSourceURL.validated(item.userProvidedSourceURL)
+                    userProvidedSourceURL: AppsUserProvidedSourceURL.validated(item.userProvidedSourceURL),
+                    detectedSourceKind: item.detectedSourceKind,
+                    detectedSourceURL: AppsUserProvidedSourceURL.validated(item.detectedSourceURL)
                 )
             }
         let formulae = try packages(supported.filter { $0.kind == .homebrewFormula }, cask: false)
@@ -107,11 +112,14 @@ enum AppsBackupArchiveCodec {
                             kind: .macOSApplication, managerIdentifier: app.caskIdentifier,
                             installationManager: app.caskIdentifier == nil ? nil : .homebrewCask,
                             relativePath: app.relativePath, caskLinkEvidence: app.caskLinkEvidence,
+                            detectedSourceKind: app.detectedSourceKind,
+                            detectedSourceURL: AppsUserProvidedSourceURL.validated(app.detectedSourceURL),
                             userProvidedSourceURL: app.userProvidedSourceURL)
         }
         entries += manifest.formulae.map {
             AppsBackupEntry(name: $0.name, bundleIdentifier: nil, version: $0.version,
-                            kind: .homebrewFormula, managerIdentifier: $0.identifier, installationManager: .homebrewFormula)
+                            kind: .homebrewFormula, managerIdentifier: $0.identifier,
+                            installationManager: .homebrewFormula, isDependency: $0.isDependency)
         }
         entries += manifest.casks.map {
             AppsBackupEntry(name: $0.name, bundleIdentifier: nil, version: $0.version,
@@ -300,6 +308,7 @@ enum AppsBackupArchiveCodec {
         var apps = manifest.applications
         for index in apps.indices {
             apps[index].userProvidedSourceURL = AppsUserProvidedSourceURL.validated(apps[index].userProvidedSourceURL)
+            apps[index].detectedSourceURL = AppsUserProvidedSourceURL.validated(apps[index].detectedSourceURL)
         }
         return AppsBackupManifest(schemaVersion: manifest.schemaVersion, createdAt: manifest.createdAt,
                                   applications: apps, formulae: manifest.formulae, casks: manifest.casks, taps: manifest.taps)
@@ -361,7 +370,8 @@ enum AppsBackupArchiveCodec {
             guard let raw = item.managerIdentifier else { throw AppsBackupError.invalid }
             let id = cask && raw.hasPrefix("homebrew:cask:") ? String(raw.dropFirst("homebrew:cask:".count)) : raw
             guard safeBrewToken(id) else { throw AppsBackupError.invalid }
-            return AppsBackupManifest.Package(identifier: id, name: try clean(item.displayName), version: try clean(item.version))
+            return AppsBackupManifest.Package(identifier: id, name: try clean(item.displayName), version: try clean(item.version),
+                                              isDependency: cask ? nil : item.isDependency)
         }.sorted { $0.identifier < $1.identifier }
     }
 

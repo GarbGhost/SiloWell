@@ -9,6 +9,12 @@ struct AppsBackupEntry: Codable, Equatable, Sendable {
     var installationManager: AppsInventoryKind? = nil
     var relativePath: String? = nil
     var caskLinkEvidence: String? = nil
+    /// For Homebrew formulae: `true` when installed only as a dependency (not on request).
+    var isDependency: Bool? = nil
+    /// Automatically detected origin: `"appStore"`, `"github"`, or `"website"`.
+    var detectedSourceKind: String? = nil
+    /// Automatically detected HTTPS origin URL from app metadata (e.g. Sparkle SUFeedURL).
+    var detectedSourceURL: String? = nil
     /// Untrusted user hint, never an official-source assertion.
     var userProvidedSourceURL: String? = nil
 }
@@ -102,6 +108,9 @@ enum AppsBackupCodec {
             AppsBackupEntry(name: $0.displayName, bundleIdentifier: $0.bundleIdentifier.isEmpty ? nil : $0.bundleIdentifier,
                             version: $0.version, kind: $0.kind, managerIdentifier: $0.managerIdentifier,
                             installationManager: $0.installationManager,
+                            isDependency: $0.kind == .homebrewFormula ? $0.isDependency : nil,
+                            detectedSourceKind: $0.kind == .macOSApplication ? $0.detectedSourceKind : nil,
+                            detectedSourceURL: $0.kind == .macOSApplication ? $0.detectedSourceURL : nil,
                             userProvidedSourceURL: $0.kind == .macOSApplication ? $0.userProvidedSourceURL : nil)
         }))
     }
@@ -138,6 +147,9 @@ enum AppsBackupCodec {
                             installationManager: entry.installationManager,
                             relativePath: try entry.relativePath.map { try string($0) },
                             caskLinkEvidence: try entry.caskLinkEvidence.map { try string($0) },
+                            isDependency: entry.kind == .homebrewFormula ? entry.isDependency : nil,
+                            detectedSourceKind: entry.kind == .macOSApplication ? entry.detectedSourceKind : nil,
+                            detectedSourceURL: entry.kind == .macOSApplication ? AppsUserProvidedSourceURL.validated(entry.detectedSourceURL) : nil,
                             userProvidedSourceURL: entry.kind == nil || entry.kind == .macOSApplication
                                 ? AppsUserProvidedSourceURL.validated(entry.userProvidedSourceURL) : nil)
         }.sorted {

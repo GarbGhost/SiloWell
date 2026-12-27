@@ -168,8 +168,14 @@ struct AppsPackageManagerReader: Sendable {
                   let installed = formula["installed"] as? [[String: Any]] else { return nil }
             let versions = installed.compactMap { nonEmpty($0["version"] as? String) }
             guard !versions.isEmpty else { return nil }
+            let hasRequestMetadata = installed.contains {
+                $0["installed_on_request"] is Bool || $0["installed_as_dependency"] is Bool
+            }
+            let installedOnRequest = installed.contains { ($0["installed_on_request"] as? Bool) == true }
+            let isDependency: Bool? = hasRequestMetadata ? !installedOnRequest : nil
             items.append(package(kind: .homebrewFormula, identifier: token, name: token,
-                                 version: versions.sorted().joined(separator: ", ")))
+                                 version: versions.sorted().joined(separator: ", "),
+                                 isDependency: isDependency))
         }
 
         for cask in casks {
@@ -382,10 +388,11 @@ struct AppsPackageManagerReader: Sendable {
         return result ?? AppsCommandOutput(data: Data(), status: nil, failure: .launch)
     }
 
-    private static func package(kind: AppsInventoryKind, identifier: String, name: String, version: String) -> AppsInventoryItem {
+    private static func package(kind: AppsInventoryKind, identifier: String, name: String, version: String, isDependency: Bool? = nil) -> AppsInventoryItem {
         AppsInventoryItem(path: "package://\(kind.rawValue)/\(identifier)", bundleIdentifier: "",
                           displayName: name, version: version, sourcePath: kind.managerDisplayName,
-                          kind: kind, managerIdentifier: identifier, installationManager: kind)
+                          kind: kind, managerIdentifier: identifier, installationManager: kind,
+                          isDependency: isDependency)
     }
 
     private static func homebrewIssues(for failure: AppsCommandOutput.Failure) -> [AppsInventoryIssue] {
