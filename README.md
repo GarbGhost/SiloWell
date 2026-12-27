@@ -7,7 +7,7 @@
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-000000?style=flat-square&logo=apple)
 ![Swift 6 / SwiftUI](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-F05138?style=flat-square&logo=swift&logoColor=white)
 ![Python 3](https://img.shields.io/badge/Engine-Python%203-3776AB?style=flat-square&logo=python&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.0.15%20(build%20200)-0A84FF?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.0.16%20(build%20201)-0A84FF?style=flat-square)
 ![Localization](https://img.shields.io/badge/RU%20%7C%20EN-localized-34C759?style=flat-square)
 
 </div>
