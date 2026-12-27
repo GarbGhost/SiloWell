@@ -41,9 +41,13 @@ struct AppearanceSettingsView: View {
         SiloWellThinScrollView(dynamicTrailingGutter: 18) {
             VStack(alignment: .leading, spacing: 9) {
                 generalCard
+                    .zIndex(10)
                 notificationsCard
+                    .zIndex(1)
                 historyCard
+                    .zIndex(1)
                 aboutAndUpdatesCard
+                    .zIndex(1)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: 680, alignment: .topLeading)
@@ -97,6 +101,7 @@ struct AppearanceSettingsView: View {
                 .accessibilityValue(selectedLanguage.wrappedValue.displayName(locale: locale))
                 .accessibilityIdentifier("settings.language")
             }
+            .zIndex(10)
 
             rowDivider
 
