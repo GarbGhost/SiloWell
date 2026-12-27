@@ -718,7 +718,12 @@
 "settings.about.checkUpdates" = "Check for updates";
 "settings.about.checking" = "Checking for updates…";
 "settings.about.upToDate" = "You are up to date.";
-"settings.about.available" = "Version %@ is available on GitHub.";
+"settings.about.available" = "Version %@ is available";
 "settings.about.checkFailed" = "Could not check for updates.";
 "settings.about.openGitHub" = "Open GitHub";
 "settings.about.openRelease" = "Open release";
+"settings.about.download" = "Download";
+"settings.about.downloading" = "Downloading %@…";
+"settings.about.downloaded" = "Opened %@";
+"settings.about.downloadFailed" = "Could not download the update.";
+"settings.about.revealInFinder" = "Show in Finder";

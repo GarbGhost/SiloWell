@@ -718,7 +718,12 @@
 "settings.about.checkUpdates" = "Проверить обновления";
 "settings.about.checking" = "Проверка обновлений…";
 "settings.about.upToDate" = "У вас установлена последняя версия.";
-"settings.about.available" = "Доступна версия %@ на GitHub.";
+"settings.about.available" = "Доступна версия %@";
 "settings.about.checkFailed" = "Не удалось проверить обновления.";
 "settings.about.openGitHub" = "Открыть GitHub";
 "settings.about.openRelease" = "Открыть релиз";
+"settings.about.download" = "Скачать";
+"settings.about.downloading" = "Скачивание %@…";
+"settings.about.downloaded" = "Открыт образ %@";
+"settings.about.downloadFailed" = "Не удалось скачать обновление.";
+"settings.about.revealInFinder" = "Показать в Finder";

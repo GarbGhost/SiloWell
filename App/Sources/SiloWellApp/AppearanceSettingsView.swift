@@ -249,7 +249,7 @@ struct AppearanceSettingsView: View {
                         .background(DownloadsEditorialPalette.cobalt, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
-                    .disabled(updateState == .checking)
+                    .disabled(isUpdateBusy)
                     .accessibilityIdentifier("settings.updates.check")
 
                     Button {
@@ -272,8 +272,17 @@ struct AppearanceSettingsView: View {
                 }
 
                 updateStatusView
-                    .frame(height: 18, alignment: .leading)
+                    .frame(height: 20, alignment: .leading)
             }
+        }
+    }
+
+    private var isUpdateBusy: Bool {
+        switch updateState {
+        case .checking, .downloading:
+            return true
+        case .idle, .upToDate, .available, .downloaded, .failed:
+            return false
         }
     }
 
@@ -283,32 +292,76 @@ struct AppearanceSettingsView: View {
         case .idle:
             EmptyView()
         case .checking:
-            Text(t("settings.about.checking"))
-                .font(.system(size: 11.5))
-                .foregroundStyle(DownloadsEditorialPalette.muted)
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text(t("settings.about.checking"))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(DownloadsEditorialPalette.muted)
+                    .lineLimit(1)
+            }
         case .upToDate:
             Label(t("settings.about.upToDate"), systemImage: "checkmark.circle.fill")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.25))
-        case let .available(tag, releaseURL):
-            HStack(spacing: 10) {
+                .lineLimit(1)
+        case let .available(tag, releaseURL, dmgURL, dmgName):
+            HStack(spacing: 8) {
                 Label(String(format: t("settings.about.available"), locale: locale, tag), systemImage: "sparkles")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(DownloadsEditorialPalette.cobalt)
+                    .lineLimit(1)
                 Button {
-                    NSWorkspace.shared.open(releaseURL)
+                    if let dmgURL {
+                        Task { await downloadAndOpenDMG(url: dmgURL, suggestedName: dmgName ?? "SiloWell-\(tag).dmg") }
+                    } else {
+                        NSWorkspace.shared.open(releaseURL)
+                    }
                 } label: {
-                    Text(t("settings.about.openRelease"))
-                        .font(.system(size: 11.5, weight: .semibold))
+                    HStack(spacing: 4) {
+                        Image(systemName: dmgURL != nil ? "arrow.down.circle.fill" : "arrow.up.right.square")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(dmgURL != nil ? t("settings.about.download") : t("settings.about.openRelease"))
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 9)
+                    .frame(height: 20)
+                    .background(DownloadsEditorialPalette.cobalt, in: Capsule())
+                }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 10))
+                .accessibilityIdentifier("settings.updates.download")
+            }
+        case let .downloading(name):
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text(String(format: t("settings.about.downloading"), locale: locale, name))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(DownloadsEditorialPalette.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        case let .downloaded(fileURL):
+            HStack(spacing: 8) {
+                Label(String(format: t("settings.about.downloaded"), locale: locale, fileURL.lastPathComponent), systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.25))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+                } label: {
+                    Text(t("settings.about.revealInFinder"))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(DownloadsEditorialPalette.cobalt)
                         .underline()
                 }
                 .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 5))
             }
-        case .failed:
-            Label(t("settings.about.checkFailed"), systemImage: "exclamationmark.triangle")
+        case let .failed(message):
+            Label(message ?? t("settings.about.checkFailed"), systemImage: "exclamationmark.triangle")
                 .font(.system(size: 11.5))
                 .foregroundStyle(DownloadsEditorialPalette.coral)
+                .lineLimit(1)
         }
     }
 
@@ -403,20 +456,85 @@ struct AppearanceSettingsView: View {
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let tagName = json["tag_name"] as? String else {
-                updateState = .failed
+                updateState = .failed(nil)
                 return
             }
             let normalizedTag = tagName.trimmingCharacters(in: .whitespacesAndNewlines)
             let remoteVersion = normalizedTag.hasPrefix("v") ? String(normalizedTag.dropFirst()) : normalizedTag
             let htmlURL = (json["html_url"] as? String).flatMap(URL.init(string:)) ?? gitHubRepoURL
+            let dmgAsset = Self.selectDMGAsset(from: json["assets"] as? [[String: Any]])
             if Self.isNewer(remote: remoteVersion, than: currentShortVersion) {
-                updateState = .available(normalizedTag, htmlURL)
+                updateState = .available(
+                    tag: normalizedTag,
+                    releaseURL: htmlURL,
+                    dmgURL: dmgAsset?.url,
+                    dmgName: dmgAsset?.name
+                )
             } else {
                 updateState = .upToDate
             }
         } catch {
-            updateState = .failed
+            updateState = .failed(nil)
         }
+    }
+
+    @MainActor
+    private func downloadAndOpenDMG(url: URL, suggestedName: String) async {
+        updateState = .downloading(suggestedName)
+        var request = URLRequest(url: url)
+        request.setValue("SiloWell/\(currentShortVersion)", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 120
+
+        do {
+            let (tempURL, response) = try await URLSession.shared.download(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                updateState = .failed(t("settings.about.downloadFailed"))
+                return
+            }
+
+            let downloadsDir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+            let destinationURL = Self.uniqueDestinationURL(in: downloadsDir, preferredName: suggestedName)
+            try FileManager.default.moveItem(at: tempURL, to: destinationURL)
+            updateState = .downloaded(destinationURL)
+            NSWorkspace.shared.open(destinationURL)
+        } catch {
+            updateState = .failed(t("settings.about.downloadFailed"))
+        }
+    }
+
+    private static func selectDMGAsset(from assets: [[String: Any]]?) -> (name: String, url: URL)? {
+        guard let assets else { return nil }
+        let dmgAssets: [(name: String, url: URL)] = assets.compactMap { asset in
+            guard let name = asset["name"] as? String,
+                  name.lowercased().hasSuffix(".dmg"),
+                  let urlString = asset["browser_download_url"] as? String,
+                  let url = URL(string: urlString) else {
+                return nil
+            }
+            return (name: name, url: url)
+        }
+        return dmgAssets.first(where: { $0.name.lowercased().contains("arm64") }) ?? dmgAssets.first
+    }
+
+    private static func uniqueDestinationURL(in directory: URL, preferredName: String) -> URL {
+        let fm = FileManager.default
+        let candidate = directory.appendingPathComponent(preferredName)
+        if !fm.fileExists(atPath: candidate.path) {
+            return candidate
+        }
+        let base = candidate.deletingPathExtension().lastPathComponent
+        let ext = candidate.pathExtension
+        var index = 2
+        while index < 1000 {
+            let nextName = ext.isEmpty ? "\(base) (\(index))" : "\(base) (\(index)).\(ext)"
+            let nextURL = directory.appendingPathComponent(nextName)
+            if !fm.fileExists(atPath: nextURL.path) {
+                return nextURL
+            }
+            index += 1
+        }
+        return directory.appendingPathComponent("\(UUID().uuidString)-\(preferredName)")
     }
 
     private static func isNewer(remote: String, than current: String) -> Bool {
@@ -436,8 +554,10 @@ private enum UpdateCheckState: Equatable {
     case idle
     case checking
     case upToDate
-    case available(String, URL)
-    case failed
+    case available(tag: String, releaseURL: URL, dmgURL: URL?, dmgName: String?)
+    case downloading(String)
+    case downloaded(URL)
+    case failed(String?)
 }
 
 private struct AutoSortSettingsRow: View {
