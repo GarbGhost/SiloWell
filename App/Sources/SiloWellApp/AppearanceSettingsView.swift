@@ -275,7 +275,6 @@ struct AppearanceSettingsView: View {
                 }
 
                 updateStatusView
-                    .frame(height: 20, alignment: .leading)
             }
         }
     }
@@ -294,6 +293,7 @@ struct AppearanceSettingsView: View {
         switch updateState {
         case .idle:
             EmptyView()
+                .frame(height: 20)
         case .checking:
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini)
@@ -302,38 +302,78 @@ struct AppearanceSettingsView: View {
                     .foregroundStyle(DownloadsEditorialPalette.muted)
                     .lineLimit(1)
             }
+            .frame(height: 20, alignment: .leading)
         case .upToDate:
             Label(t("settings.about.upToDate"), systemImage: "checkmark.circle.fill")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.25))
                 .lineLimit(1)
-        case let .available(tag, releaseURL, dmgURL, dmgName):
-            HStack(spacing: 8) {
-                Label(String(format: t("settings.about.available"), locale: locale, tag), systemImage: "sparkles")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(DownloadsEditorialPalette.cobalt)
-                    .lineLimit(1)
-                Button {
-                    if let dmgURL {
-                        Task { await downloadAndOpenDMG(url: dmgURL, suggestedName: dmgName ?? "SiloWell-\(tag).dmg") }
-                    } else {
-                        NSWorkspace.shared.open(releaseURL)
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: dmgURL != nil ? "arrow.down.circle.fill" : "arrow.up.right.square")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text(dmgURL != nil ? t("settings.about.download") : t("settings.about.openRelease"))
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 9)
-                    .frame(height: 20)
-                    .background(DownloadsEditorialPalette.cobalt, in: Capsule())
+                .frame(height: 20, alignment: .leading)
+        case let .available(tag, releaseURL, dmgURL, dmgName, notes):
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.cobalt)
+                    Text(String(format: t("settings.about.available"), locale: locale, tag))
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 10))
-                .accessibilityIdentifier("settings.updates.download")
+
+                if let notes, !notes.isEmpty {
+                    Text(notes)
+                        .font(.system(size: 12))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .lineSpacing(3)
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        if let dmgURL {
+                            Task { await downloadAndOpenDMG(url: dmgURL, suggestedName: dmgName ?? "SiloWell-\(tag).dmg") }
+                        } else {
+                            NSWorkspace.shared.open(releaseURL)
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: dmgURL != nil ? "arrow.down.circle.fill" : "arrow.up.right.square")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(dmgURL != nil ? t("settings.about.download") : t("settings.about.openRelease"))
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 14)
+                        .frame(height: 32)
+                        .background(DownloadsEditorialPalette.cobalt, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
+                    .accessibilityIdentifier("settings.updates.download")
+
+                    if dmgURL != nil {
+                        Button {
+                            NSWorkspace.shared.open(releaseURL)
+                        } label: {
+                            Text(t("settings.about.openRelease"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(DownloadsEditorialPalette.cobalt)
+                                .padding(.horizontal, 10)
+                                .frame(height: 32)
+                        }
+                        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
+                    }
+                }
             }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(DownloadsEditorialPalette.cobalt.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(DownloadsEditorialPalette.cobalt.opacity(0.28), lineWidth: 0.9)
+            )
+            .padding(.top, 2)
         case let .downloading(name):
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini)
@@ -343,6 +383,7 @@ struct AppearanceSettingsView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
+            .frame(height: 20, alignment: .leading)
         case let .downloaded(fileURL):
             HStack(spacing: 8) {
                 Label(String(format: t("settings.about.downloaded"), locale: locale, fileURL.lastPathComponent), systemImage: "checkmark.circle.fill")
@@ -360,11 +401,13 @@ struct AppearanceSettingsView: View {
                 }
                 .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 5))
             }
+            .frame(height: 20, alignment: .leading)
         case let .failed(message):
             Label(message ?? t("settings.about.checkFailed"), systemImage: "exclamationmark.triangle")
                 .font(.system(size: 11.5))
                 .foregroundStyle(DownloadsEditorialPalette.coral)
                 .lineLimit(1)
+                .frame(height: 20, alignment: .leading)
         }
     }
 
@@ -466,12 +509,14 @@ struct AppearanceSettingsView: View {
             let remoteVersion = normalizedTag.hasPrefix("v") ? String(normalizedTag.dropFirst()) : normalizedTag
             let htmlURL = (json["html_url"] as? String).flatMap(URL.init(string:)) ?? gitHubRepoURL
             let dmgAsset = Self.selectDMGAsset(from: json["assets"] as? [[String: Any]])
+            let releaseNotes = Self.summarizeReleaseNotes(json["body"] as? String)
             if Self.isNewer(remote: remoteVersion, than: currentShortVersion) {
                 updateState = .available(
                     tag: normalizedTag,
                     releaseURL: htmlURL,
                     dmgURL: dmgAsset?.url,
-                    dmgName: dmgAsset?.name
+                    dmgName: dmgAsset?.name,
+                    notes: releaseNotes
                 )
             } else {
                 updateState = .upToDate
@@ -540,6 +585,40 @@ struct AppearanceSettingsView: View {
         return directory.appendingPathComponent("\(UUID().uuidString)-\(preferredName)")
     }
 
+    private static func summarizeReleaseNotes(_ rawBody: String?) -> String? {
+        guard let rawBody else { return nil }
+        var inCodeBlock = false
+        var lines: [String] = []
+        for rawLine in rawBody.components(separatedBy: .newlines) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
+                inCodeBlock.toggle()
+                continue
+            }
+            if inCodeBlock || trimmed.isEmpty { continue }
+            if trimmed.hasPrefix("## ") { continue }
+            if trimmed.hasPrefix("### ") {
+                let heading = trimmed.dropFirst(4).lowercased()
+                if heading.contains("установка") || heading.contains("целостности") || heading.contains("install") || heading.contains("sha-256") {
+                    break
+                }
+                continue
+            }
+            var cleaned = trimmed
+                .replacingOccurrences(of: "**", with: "")
+                .replacingOccurrences(of: "`", with: "")
+            if cleaned.hasPrefix("- ") {
+                cleaned = "• " + cleaned.dropFirst(2)
+            }
+            if cleaned.hasPrefix("*Примечание:") || cleaned.hasPrefix("*Note:") {
+                continue
+            }
+            lines.append(cleaned)
+            if lines.count >= 5 { break }
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
     private static func isNewer(remote: String, than current: String) -> Bool {
         let r = remote.split(separator: ".").compactMap { Int($0) }
         let c = current.split(separator: ".").compactMap { Int($0) }
@@ -557,7 +636,7 @@ private enum UpdateCheckState: Equatable {
     case idle
     case checking
     case upToDate
-    case available(tag: String, releaseURL: URL, dmgURL: URL?, dmgName: String?)
+    case available(tag: String, releaseURL: URL, dmgURL: URL?, dmgName: String?, notes: String?)
     case downloading(String)
     case downloaded(URL)
     case failed(String?)
@@ -603,7 +682,7 @@ private struct AutoSortSettingsRow: View {
     }
 }
 
-private struct SettingsHoverSwitchStyle: ToggleStyle {
+struct SettingsHoverSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         SettingsHoverSwitchBody(configuration: configuration)
     }

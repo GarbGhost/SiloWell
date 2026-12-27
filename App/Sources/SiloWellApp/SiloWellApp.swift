@@ -627,8 +627,7 @@ struct SiloWellMenuContent: View {
                 set: { appState.setAutomaticSorting($0) }
             ))
             .labelsHidden()
-            .toggleStyle(.switch)
-            .controlSize(.small)
+            .toggleStyle(SettingsHoverSwitchStyle())
             .disabled(watcher == nil)
             .accessibilityLabel("Автоматическая сортировка")
             .accessibilityHint(
