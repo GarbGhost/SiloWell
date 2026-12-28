@@ -309,11 +309,16 @@ struct AppearanceSettingsView: View {
             }
             .frame(height: 20, alignment: .leading)
         case .upToDate:
-            Label(t("settings.about.upToDate"), systemImage: "checkmark.circle.fill")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color(red: 0.12, green: 0.56, blue: 0.25))
-                .lineLimit(1)
-                .frame(height: 20, alignment: .leading)
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.22, green: 0.80, blue: 0.42))
+                Text(t("settings.about.upToDate"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.primary.opacity(0.94))
+                    .lineLimit(1)
+            }
+            .frame(height: 20, alignment: .leading)
         case let .available(tag, releaseURL, dmgURL, dmgName, notes):
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
