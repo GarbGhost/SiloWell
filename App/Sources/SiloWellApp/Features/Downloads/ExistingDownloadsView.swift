@@ -47,15 +47,8 @@ final class ExistingDownloadsModel: ObservableObject {
 
     private func run(_ arguments: [String]) async throws -> (Data, Int32) {
         let client = client
-        return try await Task.detached(priority: .utility) {
-            let process = client.makeProcess(arguments: arguments)
-            let output = Pipe()
-            process.standardOutput = output
-            process.standardError = output
-            try process.run()
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return (data, process.terminationStatus)
+        return await Task.detached(priority: .utility) {
+            client.execute(arguments: arguments)
         }.value
     }
 

@@ -58,6 +58,7 @@ struct AppsBackupResultsView: View {
     @State private var dependenciesExpanded = false
     @State private var showBrewfilePreview = false
     @State private var showInfoPopover = false
+    @State private var showHomebrewHintPopover = false
     @State private var selectedRestoreIDs: Set<Int> = []
     @State private var copiedFeedbackKey: String? = nil
 
@@ -284,18 +285,43 @@ struct AppsBackupResultsView: View {
             case .unknown: return isRussian ? "Статус неизвестен" : "Status unknown"
             }
         }()
-        return HStack(spacing: 6) {
-            Circle()
-                .fill(dotColor)
-                .frame(width: 7, height: 7)
-            Text(label)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(DownloadsEditorialPalette.ink.opacity(0.92))
+        return Button {
+            if case .missing = readiness {
+                showHomebrewHintPopover.toggle()
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 7, height: 7)
+                Text(label)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(DownloadsEditorialPalette.ink.opacity(0.92))
+                if case .missing = readiness {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                }
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 28)
+            .background(Color.white.opacity(0.08), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
         }
-        .padding(.horizontal, 11)
-        .frame(height: 28)
-        .background(Color.white.opacity(0.08), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
+        .buttonStyle(.plain)
+        .popover(isPresented: $showHomebrewHintPopover, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 7) {
+                    Circle().fill(Color.orange).frame(width: 8, height: 8)
+                    Text(isRussian ? "Homebrew не установлен" : "Homebrew is not installed")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                }
+                HomebrewInstallHintView(isRussian: isRussian)
+            }
+            .padding(14)
+            .frame(width: 340, alignment: .leading)
+        }
         .accessibilityIdentifier("apps.restore.homebrew.readiness")
     }
 
@@ -900,9 +926,7 @@ struct AppsBackupResultsView: View {
     }
 
     private var homebrewMissingCard: some View {
-        let installCmd = HomebrewInstallationChecker.installCommand
-        let isCopied = copiedFeedbackKey == "homebrew-install"
-        return VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 18))
@@ -913,43 +937,15 @@ struct AppsBackupResultsView: View {
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(DownloadsEditorialPalette.ink)
                     Text(isRussian
-                         ? "Без Homebrew невозможно проверить, какие Cask и формулы из копии уже установлены. Установите Homebrew командой ниже в Терминале:"
-                         : "Without Homebrew, SiloWell cannot check which Casks and formulae from the backup are already installed. Install it using the command below in Terminal:")
+                         ? "Без Homebrew невозможно проверить, какие Cask и формулы из копии уже установлены."
+                         : "Without Homebrew, SiloWell cannot check which Casks and formulae from the backup are already installed.")
                         .font(.system(size: 11.5))
                         .foregroundStyle(DownloadsEditorialPalette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            HStack(spacing: 8) {
-                Text(installCmd)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(DownloadsEditorialPalette.ink.opacity(0.92))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                    .background(Color.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
-
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(installCmd, forType: .string)
-                    triggerCopiedFeedback("homebrew-install")
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(isCopied ? (isRussian ? "Скопировано" : "Copied") : (isRussian ? "Копировать" : "Copy"))
-                            .font(.system(size: 11.5, weight: .semibold))
-                    }
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 11)
-                    .frame(height: 30)
-                    .background(isCopied ? Color.green.opacity(0.85) : DownloadsEditorialPalette.cobalt, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                }
-                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 7))
-            }
+            HomebrewInstallHintView(isRussian: isRussian)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)

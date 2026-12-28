@@ -78,7 +78,7 @@ struct SandboxIndependentHistoryClient {
 
     init(
         context: DownloadsRuntimeContext,
-        pythonCommand: String = PythonRuntimeResolver.command,
+        pythonCommand: String = "python3",
         runtimeDirectory: URL? = nil
     ) {
         self.context = context

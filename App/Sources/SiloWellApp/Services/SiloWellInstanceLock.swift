@@ -111,7 +111,7 @@ final class SiloWellInstanceLease {
         switch mode {
         case .regular:
             return regularLockDirectory
-                .appendingPathComponent("tactra-instance-\(getuid()).lock", isDirectory: false)
+                .appendingPathComponent("silowell-instance-\(getuid()).lock", isDirectory: false)
                 .standardizedFileURL
         case .isolatedTest:
             let project = projectRoot.standardizedFileURL
@@ -133,7 +133,7 @@ final class SiloWellInstanceLease {
                 throw LockError.unsafeProjectRoot(temporaryRoot.path)
             }
             return temporaryRoot
-                .appendingPathComponent("tactra-test-instance-\(digest).lock", isDirectory: false)
+                .appendingPathComponent("silowell-test-instance-\(digest).lock", isDirectory: false)
                 .standardizedFileURL
         }
     }

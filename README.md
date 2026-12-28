@@ -6,8 +6,7 @@
 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-000000?style=flat-square&logo=apple)
 ![Swift 6 / SwiftUI](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-F05138?style=flat-square&logo=swift&logoColor=white)
-![Python 3](https://img.shields.io/badge/Engine-Python%203-3776AB?style=flat-square&logo=python&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.2.0%20(build%20204)-0A84FF?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.0.0%20(build%20210)-0A84FF?style=flat-square)
 ![Localization](https://img.shields.io/badge/RU%20%7C%20EN-localized-34C759?style=flat-square)
 
 </div>
@@ -66,7 +65,7 @@
 - **macOS 13.0 (Ventura)** и новее *(эффекты Liquid Glass и `.scrollEdgeEffectHidden` применяются автоматически на поддерживаемых версиях macOS через `#available`)*.
 - **Apple Silicon (`arm64`)**.
 - **Homebrew** *(опционально — для инвентаризации и команд восстановления Formula/Cask)*.
-- Для сборки из исходников: **Xcode / Swift Command Line Tools** и **Python 3**.
+- Для сборки из исходников: **Xcode / Swift Command Line Tools**. *(Начиная с `v2.0.0`, движок сортировки полностью написан на Swift — Python 3 больше не требуется.)*
 
 ---
 

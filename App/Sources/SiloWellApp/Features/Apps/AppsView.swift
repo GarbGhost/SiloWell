@@ -293,11 +293,17 @@ struct AppsView: View {
                             .textSelection(.enabled)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                    } else if case .missing = homebrewCoordinator.state {
+                        HomebrewInstallHintView(isRussian: locale.language.languageCode?.identifier == "ru")
+                            .padding(.top, 4)
+                    } else if case .installFailed = homebrewCoordinator.state {
+                        HomebrewInstallHintView(isRussian: locale.language.languageCode?.identifier == "ru")
+                            .padding(.top, 4)
                     }
                 }
             }
             .padding(16)
-            .frame(width: 320, alignment: .leading)
+            .frame(width: 340, alignment: .leading)
         }
         .accessibilityLabel(SiloWellLocalization.text(homebrewStatusKey, locale: locale))
     }
@@ -2190,6 +2196,75 @@ private struct AppDetailCloseButton: View {
 }
 
 /// Unified glass pill/chip for every clickable link or copyable command in app details.
+struct HomebrewInstallHintView: View {
+    let isRussian: Bool
+    @State private var copied = false
+
+    var body: some View {
+        let installCmd = HomebrewInstallationChecker.installCommand
+        VStack(alignment: .leading, spacing: 8) {
+            Text(isRussian
+                 ? "Установите Homebrew через официальный сайт или вставьте команду ниже в Терминал:"
+                 : "Install Homebrew from the official site or paste the command below into Terminal:")
+                .font(.system(size: 11))
+                .foregroundStyle(DownloadsEditorialPalette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let brewURL = URL(string: "https://brew.sh") {
+                Link(destination: brewURL) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "globe")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("brew.sh")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundStyle(DownloadsEditorialPalette.cobalt)
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                    .background(DownloadsEditorialPalette.cobalt.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(DownloadsEditorialPalette.cobalt.opacity(0.32), lineWidth: 0.7))
+                }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.96, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 6))
+            }
+
+            HStack(spacing: 6) {
+                Text(installCmd)
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(DownloadsEditorialPalette.ink.opacity(0.92))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, 9)
+                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                    .background(Color.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
+                    .help(installCmd)
+
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(installCmd, forType: .string)
+                    copied = true
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        copied = false
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(copied ? (isRussian ? "Скопировано" : "Copied") : (isRussian ? "Копировать" : "Copy"))
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(copied ? Color.green.opacity(0.85) : DownloadsEditorialPalette.cobalt, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 7))
+            }
+        }
+    }
+}
+
 private struct AppDetailCopyCommandButton: View {
     let command: String
     let isRu: Bool

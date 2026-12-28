@@ -119,7 +119,7 @@ final class SiloWellInstanceLockTests: XCTestCase {
     func testRegularLockFilenameRemainsStableAcrossBrandRename() throws {
         let fixture = try TestFixtureSupport.makeDirectory(for: self, prefix: "instance-lock-brand")
         let url = try SiloWellInstanceLease.lockURL(mode: .regular, projectRoot: fixture)
-        XCTAssertEqual(url.path, "/tmp/tactra-instance-\(getuid()).lock")
+        XCTAssertEqual(url.path, "/tmp/silowell-instance-\(getuid()).lock")
     }
 
     @MainActor

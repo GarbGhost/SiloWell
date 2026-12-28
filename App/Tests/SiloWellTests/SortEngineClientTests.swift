@@ -130,7 +130,7 @@ final class SortEngineClientTests: XCTestCase {
 
         let configuredProcess = client.makeProcess(arguments: ["--history"])
         XCTAssertEqual(configuredProcess.executableURL?.path, "/usr/bin/env")
-        XCTAssertEqual(configuredProcess.arguments?.prefix(2).joined(separator: " "), "\(PythonRuntimeResolver.command) -B")
+        XCTAssertEqual(configuredProcess.arguments?.prefix(2).joined(separator: " "), "python3 -B")
         XCTAssertEqual(configuredProcess.environment?["PYTHONDONTWRITEBYTECODE"], "1")
         XCTAssertEqual(configuredProcess.environment?["SMART_DOWNLOADS_DOWNLOADS"], downloads.path)
         XCTAssertEqual(configuredProcess.environment?["SMART_DOWNLOADS_DATA"], data.path)

@@ -497,57 +497,40 @@ final class SandboxWatcher: ObservableObject {
                 )
             }
         }
-        let process = client.makeProcess(arguments: [
-            "--file", filename,
-            "--expected-file-id", expectedFileID
-        ])
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-
         // Consume the candidate before launching. A different file arriving at the
-        // same path can still be queued while this process is running.
+        // same path can still be queued while this task is running.
         attemptedIdentifiers.insert(expectedIdentifier)
         candidates.removeValue(forKey: url)
         let checker = readinessWorker
         worker.async { checker.forget(url) }
-        do {
-            try process.run()
-            sortLaunchCount += 1
-            activeSortProcess = process
-            processingFilename = filename
-            sortingInProgress = true
-            lastSortResult = "Сортировка файла «\(filename)» выполняется…"
-        } catch {
-            sortingFiles.remove(url)
-            lastSortFailed = true
-            lastSortResult = "Ошибка запуска сортировки: \(error.localizedDescription)"
-            lastSortError = lastSortResult
-            return
-        }
+        sortLaunchCount += 1
+        processingFilename = filename
+        sortingInProgress = true
+        lastSortResult = "Сортировка файла «\(filename)» выполняется…"
 
+        let downloadsDir = client.downloadsDirectory
+        let dataDir = client.dataDirectory
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let bytes = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            let text = String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let response = NativeSortEngine.execute(
+                arguments: ["--file", filename, "--expected-file-id", expectedFileID],
+                downloadsDirectory: downloadsDir,
+                dataDirectory: dataDir
+            )
+            let text = String(data: response.data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.sortingFiles.remove(url)
-                if self.activeSortProcess === process {
+                if self.processingFilename == filename {
                     self.activeSortProcess = nil
                     self.processingFilename = nil
                     self.sortingInProgress = false
                 }
-                if process.terminationReason == .uncaughtSignal {
-                    self.lastSortResult = "Сортировка остановлена. " + text
-                    self.lastSortFailed = true
-                    self.lastSortError = self.lastSortResult
-                } else if process.terminationStatus != 0 {
+                if response.exitCode != 0 {
                     if text.hasPrefix("Повторная сортировка пропущена: файл ранее возвращён вручную — ") {
                         self.lastSortResult = text
                         self.lastSortFailed = false
                     } else {
-                        self.lastSortResult = "Ошибка сортировки: " + (text.isEmpty ? "код \(process.terminationStatus)" : text)
+                        self.lastSortResult = "Ошибка сортировки: " + (text.isEmpty ? "код \(response.exitCode)" : text)
                         self.lastSortFailed = true
                         self.lastSortError = self.lastSortResult
                     }
@@ -1566,16 +1549,7 @@ struct DownloadsView: View {
                 )
 
                 if let error = existingDownloadsModel.error {
-                    let isRussian = locale.language.languageCode?.identifier == "ru"
-                    let displayError: String = {
-                        if error.localizedCaseInsensitiveContains("xcode-select") || error.localizedCaseInsensitiveContains("No developer tools") {
-                            return isRussian
-                                ? "Для сортировки «Загрузок» требуется Python 3 (Command Line Tools). Установите их в системном окне или командой: xcode-select --install"
-                                : "Sorting Downloads requires Python 3 (Command Line Tools). Install them from the system prompt or run: xcode-select --install"
-                        }
-                        return SiloWellLocalization.message(error, locale: locale)
-                    }()
-                    Label(displayError, systemImage: "exclamationmark.triangle")
+                    Label(SiloWellLocalization.message(error, locale: locale), systemImage: "exclamationmark.triangle")
                         .font(.system(size: 11))
                         .foregroundStyle(DownloadsEditorialPalette.coral)
                         .fixedSize(horizontal: false, vertical: true)
@@ -3630,26 +3604,19 @@ struct DownloadsView: View {
         independentSandboxStatuses[item.id] = axis == "name" ? "Переименование…" : "Перемещение…"
         let arguments = manualName.map { ["--independent-rename", item.id, $0] }
             ?? ["--independent-toggle", item.id, axis]
-        let process = SortEngineClient(context: operationContext).makeProcess(arguments: arguments)
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-        do {
-            try process.run()
-        } catch {
-            operationInProgress = false
-            activeIndependentAction = nil
-            independentSandboxStatuses[item.id] = "Ошибка запуска: \(error.localizedDescription)"
-            return
-        }
+        let downloadsDir = operationContext.downloadsDirectory
+        let dataDir = operationContext.dataDirectory
         DispatchQueue.global(qos: .userInitiated).async {
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            let message = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let response = NativeSortEngine.execute(
+                arguments: arguments,
+                downloadsDirectory: downloadsDir,
+                dataDirectory: dataDir
+            )
+            let message = String(data: response.data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             DispatchQueue.main.async {
                 operationInProgress = false
                 activeIndependentAction = nil
-                if process.terminationStatus == 0 {
+                if response.exitCode == 0 {
                     independentSandboxStatuses[item.id] = message.isEmpty ? "Операция выполнена" : message
                     refreshHistory(realMode: realMode)
                     refreshCategoryStatistics()
@@ -3711,27 +3678,20 @@ struct DownloadsView: View {
             historyErrors[realMode ? "real" : "sandbox"] = "История отклонена: путь песочницы небезопасен."
             return
         }
-        let process = SortEngineClient(context: operationContext).makeProcess(arguments: ["--history"])
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
         let historyRoot = operationContext.downloadsDirectory
+        let historyDataDir = operationContext.dataDirectory
         let managedCategories = Set(categories.map(\.name))
 
         let refreshStartedAt = Date()
         isRefreshingHistory = true
-        do {
-            try process.run()
-        } catch {
-            isRefreshingHistory = false
-            hasLoadedHistory = true
-            historyErrors[realMode ? "real" : "sandbox"] = "Не удалось открыть историю: \(error.localizedDescription)"
-            return
-        }
 
         DispatchQueue.global(qos: .utility).async {
-            let bytes = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
+            let response = NativeSortEngine.execute(
+                arguments: ["--history"],
+                downloadsDirectory: historyRoot,
+                dataDirectory: historyDataDir
+            )
+            let bytes = response.data
             let decoded = try? JSONDecoder().decode(SortHistoryResponse.self, from: bytes)
             var appBundleSizeCache: [String: Int64] = [:]
             let sizes = Dictionary(
@@ -3747,12 +3707,12 @@ struct DownloadsView: View {
             )
             let message = String(data: bytes, encoding: .utf8) ?? ""
             let elapsed = Date().timeIntervalSince(refreshStartedAt)
-            let remaining = max(0, 0.35 - elapsed)
+            let remaining = max(0, 0.15 - elapsed)
             DispatchQueue.main.asyncAfter(deadline: .now() + remaining) {
                 isRefreshingHistory = false
                 hasLoadedHistory = true
                 let key = realMode ? "real" : "sandbox"
-                if process.terminationStatus == 0, let decoded {
+                if response.exitCode == 0, let decoded {
                     if realMode {
                         liveSortHistory = decoded.operations
                         liveSortHistorySizes = sizes
@@ -3772,26 +3732,19 @@ struct DownloadsView: View {
         guard !context.isIsolatedTest, !operationInProgress else { return }
         let operationContext = context
         operationInProgress = true
-        let process = SortEngineClient(context: operationContext).makeProcess(arguments: ["--clear-history"])
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-
-        do {
-            try process.run()
-        } catch {
-            operationInProgress = false
-            historyErrors["real"] = "Не удалось очистить историю: \(error.localizedDescription)"
-            return
-        }
+        let downloadsDir = operationContext.downloadsDirectory
+        let dataDir = operationContext.dataDirectory
 
         DispatchQueue.global(qos: .utility).async {
-            let bytes = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            let message = String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let response = NativeSortEngine.execute(
+                arguments: ["--clear-history"],
+                downloadsDirectory: downloadsDir,
+                dataDirectory: dataDir
+            )
+            let message = String(data: response.data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             DispatchQueue.main.async {
                 operationInProgress = false
-                if process.terminationStatus == 0 {
+                if response.exitCode == 0 {
                     liveSortHistory = []
                     historyErrors.removeValue(forKey: "real")
                     refreshHistory(realMode: true)
@@ -3820,36 +3773,25 @@ struct DownloadsView: View {
             previewText = "Отмена отклонена: путь песочницы небезопасен."
             return
         }
-        let process = SortEngineClient(context: operationContext).makeProcess(arguments: ["--undo", entry.id])
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
         resultTitle = "Отмена сортировки"
         previewText = "Отменяю операцию с «\(entry.oldName)»…"
         showingPreview = true
-
-        do {
-            try process.run()
-            activeOperation = process
-            operationInProgress = true
-        } catch {
-            watcher.finishUndo()
-            previewText = "Ошибка запуска: \(error.localizedDescription)"
-            return
-        }
+        operationInProgress = true
+        let downloadsDir = operationContext.downloadsDirectory
+        let dataDir = operationContext.dataDirectory
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let bytes = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            let text = String(data: bytes, encoding: .utf8) ?? ""
+            let response = NativeSortEngine.execute(
+                arguments: ["--undo", entry.id],
+                downloadsDirectory: downloadsDir,
+                dataDirectory: dataDir
+            )
+            let text = String(data: response.data, encoding: .utf8) ?? ""
             DispatchQueue.main.async {
-                guard activeOperation === process else { return }
                 activeOperation = nil
                 operationInProgress = false
                 watcher.finishUndo()
-                if process.terminationReason == .uncaughtSignal {
-                    previewText = "Операция остановлена.\n" + (text.isEmpty ? "" : text)
-                } else if process.terminationStatus != 0 {
+                if response.exitCode != 0 {
                     previewText = "Операция завершилась с ошибкой:\n" + (text.isEmpty ? "" : text)
                 } else {
                     previewText = text.isEmpty ? "Нет результата." : text
@@ -3892,34 +3834,23 @@ struct DownloadsView: View {
             previewText = "Операция отклонена: путь песочницы небезопасен."
             return
         }
-        let process = SortEngineClient(context: operationContext).makeProcess(arguments: arguments)
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-
-        do {
-            try process.run()
-            activeOperation = process
-            operationInProgress = true
-        } catch {
-            if isUndo { sandboxWatcher.finishUndo() }
-            previewText = "Ошибка запуска: \(error.localizedDescription)"
-            return
-        }
+        operationInProgress = true
+        let downloadsDir = operationContext.downloadsDirectory
+        let dataDir = operationContext.dataDirectory
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            let text = String(data: data, encoding: .utf8) ?? ""
+            let response = NativeSortEngine.execute(
+                arguments: arguments,
+                downloadsDirectory: downloadsDir,
+                dataDirectory: dataDir
+            )
+            let text = String(data: response.data, encoding: .utf8) ?? ""
             DispatchQueue.main.async {
-                guard activeOperation === process else { return }
                 activeOperation = nil
                 operationInProgress = false
                 if isUndo { sandboxWatcher.finishUndo() }
                 refreshHistory(realMode: false)
-                if process.terminationReason == .uncaughtSignal {
-                    previewText = "Операция остановлена. Если перемещение успело завершиться, его можно отменить кнопкой «Отменить».\n" + text
-                } else if process.terminationStatus != 0 {
+                if response.exitCode != 0 {
                     previewText = "Операция завершилась с ошибкой:\n" + text
                 } else {
                     previewText = text.isEmpty ? "Нет результата." : text

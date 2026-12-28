@@ -53,7 +53,7 @@ struct AppearanceSettingsView: View {
             .frame(maxWidth: 680, alignment: .topLeading)
             .padding(.top, 2)
             .padding(.bottom, 16)
-            .padding(.horizontal, 2)
+            .padding(.horizontal, 10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.clear)
@@ -433,7 +433,8 @@ struct AppearanceSettingsView: View {
         tint: Color,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
                 Image(systemName: symbol)
                     .font(.system(size: 12.5, weight: .semibold))
@@ -449,7 +450,12 @@ struct AppearanceSettingsView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .silowellGlassCard(cornerRadius: 15, interactive: false)
+        .background(Color.white.opacity(0.06), in: shape)
+        .overlay(
+            shape
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                .allowsHitTesting(false)
+        )
     }
 
     @MainActor
@@ -463,39 +469,24 @@ struct AppearanceSettingsView: View {
         historyStatusMessage = nil
         defer { isClearingHistory = false }
 
-        do {
-            let result = try await Task.detached(priority: .userInitiated) { () -> (Int32, String) in
-                let process = Process()
-                let pipe = Pipe()
-                process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-                process.arguments = [
-                    "python3", "-B",
-                    context.sorterScript.path,
-                    "--clear-history",
-                    "--downloads-dir", context.downloadsDirectory.path,
-                    "--data-dir", context.dataDirectory.path
-                ]
-                var env = ProcessInfo.processInfo.environment
-                env["PYTHONDONTWRITEBYTECODE"] = "1"
-                process.environment = env
-                process.standardOutput = pipe
-                process.standardError = pipe
-                try process.run()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                return (process.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
-            }.value
+        let result = await Task.detached(priority: .userInitiated) { () -> (Int32, String) in
+            let response = NativeSortEngine.execute(
+                arguments: ["--clear-history"],
+                downloadsDirectory: context.downloadsDirectory,
+                dataDirectory: context.dataDirectory
+            )
+            return (
+                response.exitCode,
+                String(decoding: response.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }.value
 
-            if result.0 == 0 {
-                historyStatusIsError = false
-                historyStatusMessage = t("settings.history.cleared")
-            } else {
-                historyStatusIsError = true
-                historyStatusMessage = String(format: t("settings.history.failed"), locale: locale, result.1.isEmpty ? "exit \(result.0)" : result.1)
-            }
-        } catch {
+        if result.0 == 0 {
+            historyStatusIsError = false
+            historyStatusMessage = t("settings.history.cleared")
+        } else {
             historyStatusIsError = true
-            historyStatusMessage = String(format: t("settings.history.failed"), locale: locale, error.localizedDescription)
+            historyStatusMessage = String(format: t("settings.history.failed"), locale: locale, result.1.isEmpty ? "exit \(result.0)" : result.1)
         }
     }
 

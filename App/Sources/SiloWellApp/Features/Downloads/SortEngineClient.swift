@@ -205,7 +205,7 @@ struct SortEngineClient {
 
     init(
         context: DownloadsRuntimeContext,
-        pythonCommand: String = PythonRuntimeResolver.command,
+        pythonCommand: String = "python3",
         baseEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) {
         scriptURL = context.sorterScript
@@ -228,7 +228,7 @@ struct SortEngineClient {
         scriptURL: URL,
         downloadsDirectory: URL,
         dataDirectory: URL,
-        pythonCommand: String = PythonRuntimeResolver.command,
+        pythonCommand: String = "python3",
         baseEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) {
         self.scriptURL = scriptURL
@@ -238,6 +238,14 @@ struct SortEngineClient {
         var environment = baseEnvironment
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
         self.baseEnvironment = environment
+    }
+
+    func execute(arguments: [String]) -> (data: Data, exitCode: Int32) {
+        NativeSortEngine.execute(
+            arguments: arguments,
+            downloadsDirectory: downloadsDirectory,
+            dataDirectory: dataDirectory
+        )
     }
 
     func makeProcess(arguments: [String]) -> Process {

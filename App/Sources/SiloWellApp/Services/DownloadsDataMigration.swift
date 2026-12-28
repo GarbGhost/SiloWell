@@ -229,7 +229,12 @@ struct DownloadsDataMigration {
             guard kind == .directory else { throw MigrationError.destinationAlreadyExists }
             let destination = try openDirectory(named: destinationName, in: destinationParent.fd)
             guard try itemKindIfPresent(named: Self.manifestName, in: destination.value) != nil else {
-                throw MigrationError.destinationAlreadyExists
+                // On a clean install (no legacy store present), SiloWell creates its own
+                // DownloadsAutomation directory and journals without writing a migration manifest.
+                guard sourceAnchor == nil else {
+                    throw MigrationError.destinationAlreadyExists
+                }
+                return .cleanInstall
             }
             return .completedMigration(try verifyCommittedDestination(
                 destination.value, sourceAnchor: sourceAnchor, sourceComparison: sourceComparison))
