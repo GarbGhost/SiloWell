@@ -1566,10 +1566,19 @@ struct DownloadsView: View {
                 )
 
                 if let error = existingDownloadsModel.error {
-                    Label(SiloWellLocalization.message(error, locale: locale), systemImage: "exclamationmark.triangle")
-                        .font(.system(size: 10))
+                    let isRussian = locale.language.languageCode?.identifier == "ru"
+                    let displayError: String = {
+                        if error.localizedCaseInsensitiveContains("xcode-select") || error.localizedCaseInsensitiveContains("No developer tools") {
+                            return isRussian
+                                ? "Для сортировки «Загрузок» требуется Python 3 (Command Line Tools). Установите их в системном окне или командой: xcode-select --install"
+                                : "Sorting Downloads requires Python 3 (Command Line Tools). Install them from the system prompt or run: xcode-select --install"
+                        }
+                        return SiloWellLocalization.message(error, locale: locale)
+                    }()
+                    Label(displayError, systemImage: "exclamationmark.triangle")
+                        .font(.system(size: 11))
                         .foregroundStyle(DownloadsEditorialPalette.coral)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                         .help(error)
                 }
             } // end files tab
