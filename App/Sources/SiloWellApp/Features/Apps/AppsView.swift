@@ -1551,14 +1551,7 @@ struct AppsView: View {
                     Text(isRu ? "Команда установки" : "Install command")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(DownloadsEditorialPalette.muted)
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(cmd, forType: .string)
-                    } label: {
-                        AppDetailLinkChipContent(title: cmd, symbol: "doc.on.doc", monospaced: true)
-                    }
-                    .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.02, pressScale: 0.97, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
-                    .help(isRu ? "Скопировать команду установки через Homebrew" : "Copy Homebrew install command")
+                    AppDetailCopyCommandButton(command: cmd, isRu: isRu)
                 }
             } else {
                 detailLine("apps.details.bundleID", value: item.bundleIdentifier)
@@ -1635,14 +1628,7 @@ struct AppsView: View {
                         }
                         if let token = effectiveCaskToken {
                             let cmd = "brew install --cask \(token)"
-                            Button {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(cmd, forType: .string)
-                            } label: {
-                                AppDetailLinkChipContent(title: cmd, symbol: "doc.on.doc", monospaced: true)
-                            }
-                            .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.02, pressScale: 0.97, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
-                            .help(isRu ? "Скопировать команду установки через Homebrew" : "Copy Homebrew install command")
+                            AppDetailCopyCommandButton(command: cmd, isRu: isRu)
                         }
                     }
                 }
@@ -2204,6 +2190,32 @@ private struct AppDetailCloseButton: View {
 }
 
 /// Unified glass pill/chip for every clickable link or copyable command in app details.
+private struct AppDetailCopyCommandButton: View {
+    let command: String
+    let isRu: Bool
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(command, forType: .string)
+            copied = true
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                copied = false
+            }
+        } label: {
+            AppDetailLinkChipContent(
+                title: copied ? (isRu ? "Скопировано" : "Copied") : command,
+                symbol: copied ? "checkmark" : "doc.on.doc",
+                monospaced: !copied
+            )
+        }
+        .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.02, pressScale: 0.97, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 8))
+        .help(isRu ? "Скопировать команду установки через Homebrew" : "Copy Homebrew install command")
+    }
+}
+
 private struct AppDetailLinkChipContent: View {
     let title: String
     let symbol: String

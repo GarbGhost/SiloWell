@@ -128,7 +128,8 @@ struct AppsBackupResultsView: View {
                     formulaTopMissing: formulaTopMissing,
                     formulaDepsMissing: formulaDepsMissing,
                     formulaInstalled: formulaInstalled,
-                    allPlanRows: planRows
+                    allPlanRows: planRows,
+                    readiness: readiness
                 )
             }
         }
@@ -518,7 +519,8 @@ struct AppsBackupResultsView: View {
         formulaTopMissing: [AppsRestorePlanRow],
         formulaDepsMissing: [AppsRestorePlanRow],
         formulaInstalled: [AppsBackupComparison],
-        allPlanRows: [AppsRestorePlanRow]
+        allPlanRows: [AppsRestorePlanRow],
+        readiness: AppsRestoreHomebrewReadiness?
     ) -> some View {
         let activeMissingSelectable = selectedHomebrewSubTab == .casks
             ? caskMissing
@@ -686,6 +688,7 @@ struct AppsBackupResultsView: View {
                     primaryRows: caskMissing,
                     dependencyRows: [],
                     installedRows: caskInstalled,
+                    readiness: readiness,
                     emptyTitle: isRussian ? "Все Cask-пакеты уже установлены" : "All Casks are already installed"
                 )
             } else {
@@ -693,6 +696,7 @@ struct AppsBackupResultsView: View {
                     primaryRows: formulaTopMissing,
                     dependencyRows: formulaDepsMissing,
                     installedRows: formulaInstalled,
+                    readiness: readiness,
                     emptyTitle: isRussian ? "Все основные пакеты уже установлены" : "All top-level formulae are installed"
                 )
             }
@@ -703,12 +707,15 @@ struct AppsBackupResultsView: View {
         primaryRows: [AppsRestorePlanRow],
         dependencyRows: [AppsRestorePlanRow],
         installedRows: [AppsBackupComparison],
+        readiness: AppsRestoreHomebrewReadiness?,
         emptyTitle: String
     ) -> some View {
         GeometryReader { geometry in
             SiloWellThinScrollView(dynamicTrailingGutter: 18) {
                 VStack(alignment: .leading, spacing: 10) {
-                    if primaryRows.isEmpty && dependencyRows.isEmpty {
+                    if case .missing = readiness, primaryRows.isEmpty && dependencyRows.isEmpty {
+                        homebrewMissingCard
+                    } else if primaryRows.isEmpty && dependencyRows.isEmpty {
                         emptyStateCard(
                             symbol: "checkmark.circle.fill",
                             tint: .green,
@@ -890,6 +897,64 @@ struct AppsBackupResultsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private var homebrewMissingCard: some View {
+        let installCmd = HomebrewInstallationChecker.installCommand
+        let isCopied = copiedFeedbackKey == "homebrew-install"
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Color.orange)
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(isRussian ? "Homebrew не установлен на этом Mac" : "Homebrew is not installed on this Mac")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(DownloadsEditorialPalette.ink)
+                    Text(isRussian
+                         ? "Без Homebrew невозможно проверить, какие Cask и формулы из копии уже установлены. Установите Homebrew командой ниже в Терминале:"
+                         : "Without Homebrew, SiloWell cannot check which Casks and formulae from the backup are already installed. Install it using the command below in Terminal:")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(DownloadsEditorialPalette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Text(installCmd)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(DownloadsEditorialPalette.ink.opacity(0.92))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                    .background(Color.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
+
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(installCmd, forType: .string)
+                    triggerCopiedFeedback("homebrew-install")
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(isCopied ? (isRussian ? "Скопировано" : "Copied") : (isRussian ? "Копировать" : "Copy"))
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 11)
+                    .frame(height: 30)
+                    .background(isCopied ? Color.green.opacity(0.85) : DownloadsEditorialPalette.cobalt, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 7))
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.orange.opacity(0.28), lineWidth: 0.85))
     }
 
     private func emptyStateCard(symbol: String, tint: Color, title: String, subtitle: String) -> some View {
@@ -1127,6 +1192,8 @@ private struct MissingAppRowCard: View {
         AppsSavedRecoveryLink.url(for: row)
     }
 
+    @State private var copiedCaskCommand = false
+
     private var effectiveDetectedURL: URL? {
         if let raw = row.entry.detectedSourceURL, let url = URL(string: raw) {
             return url
@@ -1275,17 +1342,22 @@ private struct MissingAppRowCard: View {
                         Button {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(cmd, forType: .string)
+                            copiedCaskCommand = true
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                                copiedCaskCommand = false
+                            }
                         } label: {
-                            Image(systemName: "doc.on.doc")
+                            Image(systemName: copiedCaskCommand ? "checkmark" : "doc.on.doc")
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(DownloadsEditorialPalette.ink.opacity(0.88))
+                                .foregroundStyle(copiedCaskCommand ? Color.green : DownloadsEditorialPalette.ink.opacity(0.88))
                                 .frame(width: 28, height: 28)
                                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75))
+                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(copiedCaskCommand ? Color.green.opacity(0.45) : Color.white.opacity(0.18), lineWidth: 0.75))
                                 .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         }
                         .buttonStyle(EditorialTactileButtonStyle(hoverScale: 1.03, pressScale: 0.95, hoverOffsetY: 0, tiltDegrees: 0, focusCornerRadius: 7))
-                        .help(cmd)
+                        .help(copiedCaskCommand ? (isRussian ? "Скопировано" : "Copied") : cmd)
                         .accessibilityLabel(cmd)
                     }
                 }
